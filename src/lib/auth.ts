@@ -47,7 +47,7 @@ function shouldSetSecureCookie(request?: NextRequest | Request): boolean {
     return false;
   }
   if (!request) return true;
-  const proto = request.headers.get("x-forwarded-proto");
+  const proto = request.headers.get("x-forwarded-proto")?.split(",")[0].trim();
   if (proto) return proto === "https";
   return request.url.startsWith("https://");
 }
@@ -119,26 +119,38 @@ export async function getAuthContextByToken(
 
   const session = await prisma.session.findUnique({
     where: { tokenHash },
-    include: {
-      user: {
-        select: {
-          id: true,
-          email: true,
-          fullName: true,
-          workspaceName: true,
-          country: true,
-          currency: true,
-          locale: true,
-          timezone: true,
-          language: true,
-          planTier: true,
-          createdAt: true,
-        },
-      },
+    select: {
+      id: true,
+      userId: true,
+      revokedAt: true,
+      expiresAt: true,
+      lastActiveAt: true,
     },
   });
 
   if (!session || session.revokedAt !== null || session.expiresAt <= now) {
+    return null;
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.userId },
+    select: {
+      id: true,
+      email: true,
+      fullName: true,
+      workspaceName: true,
+      country: true,
+      currency: true,
+      locale: true,
+      timezone: true,
+      language: true,
+      planTier: true,
+      createdAt: true,
+    },
+  });
+
+  if (!user) {
+    await prisma.session.deleteMany({ where: { id: session.id } }).catch(() => {});
     return null;
   }
 
@@ -152,7 +164,7 @@ export async function getAuthContextByToken(
   }
 
   return {
-    user: session.user,
+    user,
     sessionId: session.id,
   };
 }

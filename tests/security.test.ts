@@ -6,8 +6,11 @@ import {
   encryptSecret,
   hashPassword,
   maskSecret,
+  signChallengePayload,
+  verifyChallengeSignature,
   verifyPassword,
 } from "../src/lib/crypto";
+import { encodeQrMatrix } from "../src/lib/qr-encoder";
 import {
   formatCurrency,
   getTimeOfDayGreeting,
@@ -92,6 +95,18 @@ describe("Security & Global Formatting Unit Tests", () => {
       },
     });
     assert.equal(validateCsrfOrigin(crossSiteFetch), false);
+
+    const httpsTunnelReq = new NextRequest("http://localhost:3000/api/integrations/whatsapp/signup", {
+      method: "POST",
+      headers: {
+        host: "localhost:3000",
+        "x-forwarded-host": "app-demo.example.com, proxy.internal",
+        "x-forwarded-proto": "https, http",
+        origin: "https://app-demo.example.com",
+        "sec-fetch-site": "same-origin",
+      },
+    });
+    assert.equal(validateCsrfOrigin(httpsTunnelReq), true);
   });
 
   it("enforces sliding-window rate limiting", () => {
@@ -148,5 +163,29 @@ describe("Security & Global Formatting Unit Tests", () => {
       ],
     });
     assert.equal(validRaster.success, true);
+  });
+
+  it("signs and verifies QR challenge payloads and rejects tampering", () => {
+    const payload = "user_123:nonce_abc:1796765000";
+    const sig = signChallengePayload(payload);
+    assert.equal(verifyChallengeSignature(payload, sig), true);
+    assert.equal(verifyChallengeSignature("user_999:nonce_abc:1796765000", sig), false);
+    assert.equal(verifyChallengeSignature(payload, sig.slice(0, -1) + (sig.endsWith("0") ? "1" : "0")), false);
+  });
+
+  it("encodes valid ISO/IEC 18004 square QR matrices with 7x7 finder corners", () => {
+    const url = "https://cielora.ai/automation?wa_pair=sample_token.1796765000.deadbeef";
+    const matrix = encodeQrMatrix(url);
+    const n = matrix.length;
+    assert.ok(n >= 21 && (n - 21) % 4 === 0);
+    assert.ok(matrix.every((row) => row.length === n));
+    // Top-left 7x7 finder outer border must be solid dark modules
+    for (let i = 0; i < 7; i++) {
+      assert.equal(matrix[0][i], true);
+      assert.equal(matrix[6][i], true);
+      assert.equal(matrix[i][0], true);
+      assert.equal(matrix[i][6], true);
+    }
+    assert.throws(() => encodeQrMatrix("x".repeat(300)));
   });
 });

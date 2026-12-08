@@ -1,0 +1,215 @@
+import { z } from "zod";
+import {
+  generateOpaqueToken,
+  sha256Hex,
+  signChallengePayload,
+  verifyChallengeSignature,
+} from "@/lib/crypto";
+import { prisma } from "@/lib/db";
+
+export const QR_CHALLENGE_TTL_MS = 120 * 1000;
+
+export const whatsappLinkConfirmSchema = z.object({
+  sessionId: z.string().trim().min(4).max(64).optional(),
+  token: z.string().trim().min(10).max(512).optional(),
+  deviceName: z.string().trim().min(2).max(120).optional(),
+  platform: z.string().trim().min(2).max(64).optional(),
+  phoneLabel: z.string().trim().min(4).max(32).optional(),
+});
+
+export interface SerializedWhatsAppLinkSession {
+  id: string;
+  status: string;
+  qrPayload: string | null;
+  deviceName: string | null;
+  platform: string | null;
+  phoneLabel: string | null;
+  linkMethod: string;
+  expiresAt: string | null;
+  connectedAt: string | null;
+  lastActiveAt: string | null;
+}
+
+export function serializeLinkSession(session: {
+  id: string;
+  status: string;
+  qrPayload: string | null;
+  deviceName: string | null;
+  platform: string | null;
+  phoneLabel: string | null;
+  linkMethod: string;
+  expiresAt: Date | null;
+  connectedAt: Date | null;
+  lastActiveAt: Date | null;
+} | null): SerializedWhatsAppLinkSession | null {
+  if (!session) return null;
+  return {
+    id: session.id,
+    status: session.status,
+    qrPayload: session.qrPayload,
+    deviceName: session.deviceName,
+    platform: session.platform,
+    phoneLabel: session.phoneLabel,
+    linkMethod: session.linkMethod,
+    expiresAt: session.expiresAt ? session.expiresAt.toISOString() : null,
+    connectedAt: session.connectedAt ? session.connectedAt.toISOString() : null,
+    lastActiveAt: session.lastActiveAt
+      ? session.lastActiveAt.toISOString()
+      : null,
+  };
+}
+
+/**
+ * Derives a readable browser + OS device label from the request User-Agent.
+ */
+export function parseDeviceLabel(userAgent: string): {
+  deviceName: string;
+  platform: string;
+} {
+  const ua = userAgent || "";
+
+  let browser = "Browser";
+  if (/Edg\//i.test(ua)) browser = "Edge";
+  else if (/OPR\//i.test(ua)) browser = "Opera";
+  else if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) browser = "Chrome";
+  else if (/Firefox\//i.test(ua)) browser = "Firefox";
+  else if (/Safari\//i.test(ua) && !/Chrome/i.test(ua)) browser = "Safari";
+
+  let platform = "Web";
+  if (/Windows/i.test(ua)) platform = "Windows";
+  else if (/Macintosh|Mac OS X/i.test(ua)) platform = "macOS";
+  else if (/Android/i.test(ua)) platform = "Android";
+  else if (/iPhone|iPad/i.test(ua)) platform = "iOS";
+  else if (/Linux/i.test(ua)) platform = "Linux";
+
+  return {
+    deviceName: `${browser} (${platform})`.slice(0, 120),
+    platform: platform.slice(0, 64),
+  };
+}
+
+/**
+ * Transitions stale QR_READY/PAIRING challenges whose TTL elapsed cleanly to EXPIRED.
+ */
+export async function syncExpiredQrSessions(userId: string): Promise<void> {
+  const now = new Date();
+  await prisma.whatsAppLinkSession.updateMany({
+    where: {
+      userId,
+      status: { in: ["QR_READY", "PAIRING"] },
+      expiresAt: { lte: now },
+    },
+    data: {
+      status: "EXPIRED",
+      qrPayload: null,
+    },
+  });
+}
+
+export function isBridgeConfigured(): boolean {
+  return Boolean(
+    process.env.WHATSAPP_LINK_BRIDGE_URL?.trim() &&
+      process.env.WHATSAPP_LINK_BRIDGE_TOKEN?.trim()
+  );
+}
+
+/**
+ * Mints a signed challenge payload and computes its SHA-256 digest at rest.
+ */
+export function buildSignedQrChallenge(
+  userId: string,
+  origin: string
+): {
+  nonce: string;
+  tokenHash: string;
+  qrPayload: string;
+  expiresAt: Date;
+} {
+  const nonce = generateOpaqueToken(24);
+  const issuedAtSec = Math.floor(Date.now() / 1000);
+  const expiresAt = new Date(Date.now() + QR_CHALLENGE_TTL_MS);
+  const canonical = `${userId}:${nonce}:${issuedAtSec}`;
+  const sig = signChallengePayload(canonical);
+  const packedToken = `${nonce}.${issuedAtSec}.${sig}`;
+  const cleanOrigin = origin.replace(/\/$/, "");
+
+  return {
+    nonce,
+    tokenHash: sha256Hex(nonce),
+    qrPayload: `${cleanOrigin}/automation?wa_pair=${encodeURIComponent(packedToken)}`,
+    expiresAt,
+  };
+}
+
+/**
+ * Validates packed challenge tokens (`nonce.issuedAtSec.sig`) in constant time.
+ */
+export function verifyPackedChallengeToken(
+  userId: string,
+  packedToken: string
+): { valid: boolean; tokenHash?: string } {
+  const parts = packedToken.split(".");
+  if (parts.length !== 3) return { valid: false };
+  const [nonce, issuedAtSec, sig] = parts;
+  if (!nonce || !/^\d+$/.test(issuedAtSec) || !sig) {
+    return { valid: false };
+  }
+  const canonical = `${userId}:${nonce}:${issuedAtSec}`;
+  if (!verifyChallengeSignature(canonical, sig)) {
+    return { valid: false };
+  }
+  return { valid: true, tokenHash: sha256Hex(nonce) };
+}
+
+/**
+ * Requests a live QR reference from an optional external Multi-Device bridge daemon.
+ */
+export async function fetchBridgeQrPayload(
+  userId: string,
+  sessionNonce: string
+): Promise<string | null> {
+  const bridgeUrl = process.env.WHATSAPP_LINK_BRIDGE_URL?.trim();
+  const bridgeToken = process.env.WHATSAPP_LINK_BRIDGE_TOKEN?.trim();
+  if (!bridgeUrl || !bridgeToken) return null;
+
+  try {
+    const res = await fetch(
+      `${bridgeUrl.replace(/\/$/, "")}/v1/sessions/${encodeURIComponent(userId)}/qr`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${bridgeToken}`,
+        },
+        body: JSON.stringify({ challenge: sessionNonce }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { qr?: unknown };
+    return typeof data.qr === "string" && data.qr.trim() ? data.qr.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function disconnectBridgeSession(userId: string): Promise<void> {
+  const bridgeUrl = process.env.WHATSAPP_LINK_BRIDGE_URL?.trim();
+  const bridgeToken = process.env.WHATSAPP_LINK_BRIDGE_TOKEN?.trim();
+  if (!bridgeUrl || !bridgeToken) return;
+
+  try {
+    await fetch(
+      `${bridgeUrl.replace(/\/$/, "")}/v1/sessions/${encodeURIComponent(userId)}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${bridgeToken}` },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+  } catch {
+    // Bridge disconnect best-effort; DB revocation remains authoritative.
+  }
+}

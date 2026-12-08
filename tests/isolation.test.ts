@@ -33,6 +33,16 @@ import {
 import { PUT as integrationPutRoute } from "../src/app/api/integrations/[provider]/route";
 import { GET as searchRoute } from "../src/app/api/search/route";
 import { GET as reportsRoute } from "../src/app/api/reports/route";
+import {
+  GET as aiReplySettingsGetRoute,
+  PUT as aiReplySettingsPutRoute,
+} from "../src/app/api/ai-replies/settings/route";
+import {
+  DELETE as waLinkDisconnectRoute,
+  GET as waLinkGetRoute,
+  POST as waLinkMintRoute,
+} from "../src/app/api/whatsapp-link/session/route";
+import { POST as waLinkConfirmRoute } from "../src/app/api/whatsapp-link/confirm/route";
 
 function makeReq(
   url: string,
@@ -369,5 +379,158 @@ describe("User-Wise Isolation & Zero-Dummy-Data Integration Tests", () => {
     const csvText = await csvRes.text();
     assert.equal(csvText.trim().split("\n").length, 1);
     assert.ok(!csvText.includes("Enterprise Buyer"));
+
+    // AI reply settings load & save strictly isolated per user
+    const aiGetAInitial = await aiReplySettingsGetRoute(
+      makeReq("http://localhost:3000/api/ai-replies/settings", { cookie: cookieA })
+    );
+    assert.equal(aiGetAInitial.status, 200);
+
+    const aiPutA = await aiReplySettingsPutRoute(
+      makeReq("http://localhost:3000/api/ai-replies/settings", {
+        method: "PUT",
+        cookie: cookieA,
+        body: {
+          enabled: false,
+          mode: "REVIEW",
+          confidenceThreshold: 0.8,
+          businessDescription: `Alice private catalog ${runId}`,
+          tone: "FRIENDLY",
+          instructions: "Keep answers concise.",
+          handoffKeywords: ["human"],
+          handoffMessage: "Connecting you to support.",
+          rules: [
+            {
+              title: "Hours",
+              terms: ["timing", "open"],
+              replyText: "We are open 9am-6pm EST.",
+              priority: 1,
+              isActive: true,
+            },
+          ],
+          examples: [],
+        },
+      })
+    );
+    assert.equal(aiPutA.status, 200);
+
+    const aiGetB = await (
+      await aiReplySettingsGetRoute(
+        makeReq("http://localhost:3000/api/ai-replies/settings", { cookie: cookieB })
+      )
+    ).json();
+    assert.equal(aiGetB.settings.businessDescription, "");
+    assert.equal(aiGetB.rules.length, 0);
+
+    // Connect WhatsApp Linked Devices lifecycle: zero seed data, mint -> cross-user block -> confirm -> enable AI -> disconnect
+    const waInitialA = await (
+      await waLinkGetRoute(
+        makeReq("http://localhost:3000/api/whatsapp-link/session", { cookie: cookieA })
+      )
+    ).json();
+    assert.equal(waInitialA.session, null);
+
+    const waMintRes = await waLinkMintRoute(
+      makeReq("http://localhost:3000/api/whatsapp-link/session", {
+        method: "POST",
+        cookie: cookieA,
+      })
+    );
+    assert.equal(waMintRes.status, 201);
+    const waMintJson = await waMintRes.json();
+    assert.equal(waMintJson.session.status, "QR_READY");
+    assert.ok(waMintJson.session.qrPayload?.includes("wa_pair="));
+    const packedToken = new URL(waMintJson.session.qrPayload).searchParams.get("wa_pair");
+    assert.ok(packedToken);
+
+    // Cross-user IDOR isolation on pairing confirmation
+    const waCrossToken = await waLinkConfirmRoute(
+      makeReq("http://localhost:3000/api/whatsapp-link/confirm", {
+        method: "POST",
+        cookie: cookieB,
+        body: { sessionId: waMintJson.session.id, token: packedToken },
+      })
+    );
+    assert.equal(waCrossToken.status, 403);
+
+    const waCrossSessionOnly = await waLinkConfirmRoute(
+      makeReq("http://localhost:3000/api/whatsapp-link/confirm", {
+        method: "POST",
+        cookie: cookieB,
+        body: { sessionId: waMintJson.session.id },
+      })
+    );
+    assert.equal(waCrossSessionOnly.status, 404);
+
+    // Legitimate owner confirms pairing
+    const waConfirmA = await waLinkConfirmRoute(
+      makeReq("http://localhost:3000/api/whatsapp-link/confirm", {
+        method: "POST",
+        cookie: cookieA,
+        body: {
+          sessionId: waMintJson.session.id,
+          token: packedToken,
+          deviceName: "Chrome (Windows)",
+          platform: "Windows",
+        },
+      })
+    );
+    assert.equal(waConfirmA.status, 200);
+    const waConfirmJson = await waConfirmA.json();
+    assert.equal(waConfirmJson.session.status, "CONNECTED");
+    assert.equal(waConfirmJson.session.qrPayload, null);
+    assert.equal(waConfirmJson.session.deviceName, "Chrome (Windows)");
+
+    // Enabling AI Automation now succeeds for User A while User B remains disconnected
+    const aiEnableA = await aiReplySettingsPutRoute(
+      makeReq("http://localhost:3000/api/ai-replies/settings", {
+        method: "PUT",
+        cookie: cookieA,
+        body: {
+          enabled: true,
+          mode: "REVIEW",
+          confidenceThreshold: 0.78,
+          businessDescription: `Alice private catalog ${runId}`,
+          tone: "FRIENDLY",
+          instructions: "Keep answers concise.",
+          handoffKeywords: ["human"],
+          handoffMessage: "Connecting you to support.",
+          rules: [],
+          examples: [],
+        },
+      })
+    );
+    assert.equal(aiEnableA.status, 200);
+
+    const waInitialB = await (
+      await waLinkGetRoute(
+        makeReq("http://localhost:3000/api/whatsapp-link/session", { cookie: cookieB })
+      )
+    ).json();
+    assert.equal(waInitialB.session, null);
+
+    // Disconnecting revokes the link session and disables AI Automation cleanly
+    const waDelA = await waLinkDisconnectRoute(
+      makeReq("http://localhost:3000/api/whatsapp-link/session", {
+        method: "DELETE",
+        cookie: cookieA,
+      })
+    );
+    assert.equal(waDelA.status, 200);
+
+    const aiAfterDisconnectA = await (
+      await aiReplySettingsGetRoute(
+        makeReq("http://localhost:3000/api/ai-replies/settings", { cookie: cookieA })
+      )
+    ).json();
+    assert.equal(aiAfterDisconnectA.settings.enabled, false);
+    assert.equal(aiAfterDisconnectA.linkSession, null);
+
+    const waAfterDelA = await (
+      await waLinkGetRoute(
+        makeReq("http://localhost:3000/api/whatsapp-link/session", { cookie: cookieA })
+      )
+    ).json();
+    assert.equal(waAfterDelA.session?.status, "DISCONNECTED");
   });
 });

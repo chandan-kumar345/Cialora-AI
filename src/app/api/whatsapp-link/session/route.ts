@@ -1,0 +1,198 @@
+import { NextRequest } from "next/server";
+import {
+  extractRequestMeta,
+  withProtectedRoute,
+  writeAuditLog,
+} from "@/lib/auth";
+import { isAiReplySchemaReady, prisma } from "@/lib/db";
+import { apiError, apiOk, checkRateLimit } from "@/lib/security";
+import {
+  buildSignedQrChallenge,
+  disconnectBridgeSession,
+  fetchBridgeQrPayload,
+  isBridgeConfigured,
+  QR_CHALLENGE_TTL_MS,
+  serializeLinkSession,
+  syncExpiredQrSessions,
+} from "@/lib/whatsapp-link";
+
+function resolveAppOrigin(request: NextRequest): string {
+  const configured = process.env.APP_ORIGIN?.trim();
+  const host =
+    request.headers.get("x-forwarded-host")?.split(",")[0].trim() ||
+    request.headers.get("host");
+  const proto =
+    request.headers.get("x-forwarded-proto")?.split(",")[0].trim() ||
+    (request.url.startsWith("https://") ? "https" : "http");
+  if (host) return `${proto}://${host}`;
+  return configured || new URL(request.url).origin;
+}
+
+export async function GET(request: NextRequest) {
+  return withProtectedRoute(request, async ({ user }) => {
+    if (!isAiReplySchemaReady()) {
+      return apiError(
+        "WhatsApp Link database models are not loaded yet. Stop and restart `npm run dev` after running `npx prisma db push && npx prisma generate`.",
+        503
+      );
+    }
+
+    await syncExpiredQrSessions(user.id);
+
+    const active = await prisma.whatsAppLinkSession.findFirst({
+      where: {
+        userId: user.id,
+        status: { in: ["CONNECTED", "PAIRING", "QR_READY"] },
+        revokedAt: null,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    const latest =
+      active ??
+      (await prisma.whatsAppLinkSession.findFirst({
+        where: { userId: user.id },
+        orderBy: { createdAt: "desc" },
+      }));
+
+    return apiOk({
+      session: serializeLinkSession(latest),
+      bridgeConfigured: isBridgeConfigured(),
+    });
+  });
+}
+
+export async function POST(request: NextRequest) {
+  return withProtectedRoute(request, async ({ user }) => {
+    if (!isAiReplySchemaReady()) {
+      return apiError(
+        "WhatsApp Link database models are not loaded yet. Stop and restart `npm run dev`.",
+        503
+      );
+    }
+
+    const qrRl = checkRateLimit(`wa_link_qr:${user.id}`, 20, 60_000);
+    if (!qrRl.allowed) {
+      return apiError(
+        "Too many QR refresh attempts. Please wait a few seconds.",
+        429
+      );
+    }
+
+    const existingConnected = await prisma.whatsAppLinkSession.findFirst({
+      where: { userId: user.id, status: "CONNECTED", revokedAt: null },
+    });
+    if (existingConnected) {
+      return apiError(
+        "Disconnect the current WhatsApp device before generating a new QR code.",
+        409
+      );
+    }
+
+    const challenge = buildSignedQrChallenge(user.id, resolveAppOrigin(request));
+    const bridgeQr = await fetchBridgeQrPayload(user.id, challenge.nonce);
+    const qrPayload = bridgeQr ?? challenge.qrPayload;
+
+    const session = await prisma.$transaction(async (tx) => {
+      await tx.whatsAppLinkSession.updateMany({
+        where: {
+          userId: user.id,
+          status: { in: ["QR_READY", "PAIRING"] },
+          revokedAt: null,
+        },
+        data: {
+          status: "EXPIRED",
+          qrPayload: null,
+          revokedAt: new Date(),
+        },
+      });
+
+      return tx.whatsAppLinkSession.create({
+        data: {
+          userId: user.id,
+          status: "QR_READY",
+          tokenHash: challenge.tokenHash,
+          qrPayload,
+          linkMethod: "LINKED_DEVICES",
+          expiresAt: challenge.expiresAt,
+        },
+      });
+    });
+
+    const meta = extractRequestMeta(request);
+    await writeAuditLog({
+      userId: user.id,
+      actorEmail: user.email,
+      action: "WHATSAPP_LINK_QR_CREATED",
+      entityType: "WhatsAppLinkSession",
+      entityId: session.id,
+      ...meta,
+    });
+
+    return apiOk(
+      {
+        session: serializeLinkSession(session),
+        ttlSeconds: Math.round(QR_CHALLENGE_TTL_MS / 1000),
+        bridgeConfigured: isBridgeConfigured(),
+      },
+      201
+    );
+  });
+}
+
+export async function DELETE(request: NextRequest) {
+  return withProtectedRoute(request, async ({ user }) => {
+    if (!isAiReplySchemaReady()) {
+      return apiError(
+        "WhatsApp Link database models are not loaded yet. Stop and restart `npm run dev`.",
+        503
+      );
+    }
+
+    await disconnectBridgeSession(user.id);
+    const now = new Date();
+
+    await prisma.$transaction(async (tx) => {
+      await tx.whatsAppLinkSession.updateMany({
+        where: {
+          userId: user.id,
+          status: { in: ["CONNECTED", "QR_READY", "PAIRING"] },
+          revokedAt: null,
+        },
+        data: {
+          status: "DISCONNECTED",
+          qrPayload: null,
+          revokedAt: now,
+        },
+      });
+
+      const cloudConnected = await tx.integrationConnection.findFirst({
+        where: {
+          userId: user.id,
+          provider: "WHATSAPP_CLOUD",
+          status: "CONNECTED",
+          providerAccountId: { not: null },
+        },
+        select: { id: true },
+      });
+
+      if (!cloudConnected) {
+        await tx.aiReplySettings.updateMany({
+          where: { userId: user.id, enabled: true },
+          data: { enabled: false },
+        });
+      }
+    });
+
+    const meta = extractRequestMeta(request);
+    await writeAuditLog({
+      userId: user.id,
+      actorEmail: user.email,
+      action: "WHATSAPP_LINK_DISCONNECTED",
+      entityType: "WhatsAppLinkSession",
+      ...meta,
+    });
+
+    return apiOk({ disconnected: true });
+  });
+}

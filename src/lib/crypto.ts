@@ -116,3 +116,27 @@ export function maskSecret(secret: string): string {
   }
   return `••••••••${trimmed.slice(-4)}`;
 }
+
+/**
+ * Computes a domain-separated HMAC-SHA256 signature using the workspace key.
+ */
+export function signChallengePayload(payload: string): string {
+  return crypto
+    .createHmac("sha256", getAesKey())
+    .update(`wa-link:${payload}`, "utf8")
+    .digest("base64url");
+}
+
+/**
+ * Verifies an HMAC-SHA256 challenge signature in constant time.
+ */
+export function verifyChallengeSignature(
+  payload: string,
+  signature: string
+): boolean {
+  const expected = signChallengePayload(payload);
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(signature, "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}

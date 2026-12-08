@@ -80,10 +80,11 @@ export function validateCsrfOrigin(request: NextRequest | Request): boolean {
     return false;
   }
 
-  const host =
-    request.headers.get("x-forwarded-host") ??
-    request.headers.get("host") ??
-    "";
+  const forwardedHost = request.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    .trim();
+  const host = forwardedHost || request.headers.get("host")?.trim() || "";
   const configuredOrigin = process.env.APP_ORIGIN?.trim();
 
   const originHeader = request.headers.get("origin");

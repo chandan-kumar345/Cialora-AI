@@ -1,0 +1,72 @@
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { withProtectedRoute, writeAuditLog } from "@/lib/auth";
+import { getWhatsAppCredentials, sendWhatsAppText } from "@/lib/ai-reply-engine";
+import { isAiReplySchemaReady, prisma } from "@/lib/db";
+import { apiError, apiOk } from "@/lib/security";
+
+const actionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("send"), reply: z.string().trim().min(1).max(1024) }),
+  z.object({ action: z.literal("dismiss") }),
+]);
+
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  return withProtectedRoute(request, async ({ user }) => {
+    if (!isAiReplySchemaReady()) {
+      return apiError(
+        "AI reply models are not loaded in the running server yet. Stop and restart `npm run dev`.",
+        503
+      );
+    }
+    const { id } = await context.params;
+    const payload = actionSchema.parse(await request.json());
+    const event = await prisma.aiReplyEvent.findFirst({ where: { id, userId: user.id } });
+    if (!event) return apiError("Reply review item not found.", 404);
+    if (event.status !== "PENDING_REVIEW") return apiError("This reply has already been handled.", 409);
+
+    if (payload.action === "dismiss") {
+      const claim = await prisma.aiReplyEvent.updateMany({
+        where: { id, userId: user.id, status: "PENDING_REVIEW" },
+        data: { status: "DISMISSED" },
+      });
+      if (claim.count !== 1) return apiError("This reply has already been handled.", 409);
+      return apiOk({ status: "DISMISSED" });
+    }
+
+    if (Date.now() - event.customerMessageAt.getTime() >= 24 * 60 * 60 * 1000) {
+      return apiError("The WhatsApp customer service window has expired. Use an approved message template.", 409);
+    }
+    const credentials = await getWhatsAppCredentials(user.id, event.phoneNumberId);
+    if (!credentials) return apiError("The WhatsApp connection is no longer available.", 409);
+
+    const claim = await prisma.aiReplyEvent.updateMany({
+      where: { id, userId: user.id, status: "PENDING_REVIEW" },
+      data: { status: "SENDING", sentReply: payload.reply, source: "HUMAN" },
+    });
+    if (claim.count !== 1) return apiError("This reply has already been handled.", 409);
+
+    const sent = await sendWhatsAppText({
+      phoneNumberId: event.phoneNumberId,
+      recipient: event.contactWaId,
+      accessToken: credentials.accessToken,
+      text: payload.reply,
+    });
+    await prisma.aiReplyEvent.update({
+      where: { id },
+      data: { status: sent ? "SENT" : "SEND_FAILED", errorCode: sent ? null : "PROVIDER_SEND_FAILED" },
+    });
+
+    if (!sent) return apiError("WhatsApp could not confirm delivery. Check the conversation before retrying.", 502);
+    await writeAuditLog({
+      userId: user.id,
+      actorEmail: user.email,
+      action: "AI_REPLY_REVIEW_SENT",
+      entityType: "AiReplyEvent",
+      entityId: event.id,
+    });
+    return apiOk({ status: "SENT" });
+  });
+}

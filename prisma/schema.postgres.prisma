@@ -35,6 +35,11 @@ model User {
   bulkMessages        BulkMessage[]
   leads               Lead[]
   automationWorkflows AutomationWorkflow[]
+  aiReplySettings     AiReplySettings?
+  aiReplyRules        AiReplyRule[]
+  aiReplyExamples     AiReplyExample[]
+  aiReplyEvents       AiReplyEvent[]
+  whatsappLinkSessions WhatsAppLinkSession[]
   integrations        IntegrationConnection[]
   notifications       Notification[]
   auditLogs           AuditLog[]
@@ -238,20 +243,113 @@ model AutomationWorkflow {
 }
 
 model IntegrationConnection {
-  id              String    @id @default(cuid())
-  userId          String
-  provider        String
-  displayName     String
-  status          String    @default("DISCONNECTED")
-  encryptedConfig String?
-  configPreview   String?
-  lastSyncedAt    DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  id                String    @id @default(cuid())
+  userId            String
+  provider          String
+  providerAccountId String?
+  displayName       String
+  status            String    @default("DISCONNECTED")
+  encryptedConfig   String?
+  configPreview     String?
+  lastSyncedAt      DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, provider])
+  @@unique([provider, providerAccountId])
+}
+
+model AiReplySettings {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  enabled             Boolean  @default(false)
+  mode                String   @default("REVIEW")
+  confidenceThreshold Float    @default(0.78)
+  businessDescription String   @default("")
+  tone                String   @default("FRIENDLY")
+  instructions        String   @default("")
+  handoffKeywordsJson String   @default("[\"human\",\"agent\",\"complaint\",\"refund\"]")
+  handoffMessage      String   @default("I’m bringing a team member into this conversation.")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AiReplyRule {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  termsJson String
+  replyText String
+  priority  Int      @default(100)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive, priority])
+}
+
+model AiReplyExample {
+  id              String   @id @default(cuid())
+  userId          String
+  customerMessage String
+  approvedReply   String
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive])
+}
+
+model AiReplyEvent {
+  id                String   @id @default(cuid())
+  userId            String
+  metaMessageId     String   @unique
+  phoneNumberId     String
+  contactWaId       String
+  customerMessage   String
+  customerMessageAt DateTime @default(now())
+  suggestedReply    String?
+  sentReply         String?
+  source            String   @default("AI")
+  status            String   @default("PENDING_REVIEW")
+  confidence        Float?
+  errorCode         String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
+}
+
+model WhatsAppLinkSession {
+  id           String    @id @default(cuid())
+  userId       String
+  status       String    @default("DISCONNECTED")
+  tokenHash    String?   @unique
+  qrPayload    String?
+  deviceName   String?
+  platform     String?
+  phoneLabel   String?
+  linkMethod   String    @default("LINKED_DEVICES")
+  expiresAt    DateTime?
+  connectedAt  DateTime?
+  lastActiveAt DateTime?
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
 }
 
 model Notification {

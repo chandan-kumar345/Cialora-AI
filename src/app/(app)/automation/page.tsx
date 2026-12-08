@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ArrowRight,
   BarChart2,
+  Bot,
   Calendar,
   Check,
   CheckCircle2,
@@ -39,6 +40,7 @@ import {
 } from "@/components/SocialBrandIcons";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { formatDate, formatNumber } from "@/lib/format";
+import AiReplyAutomation from "@/components/AiReplyAutomation";
 
 interface WorkflowItem {
   id: string;
@@ -81,7 +83,8 @@ type PipelineTab =
   | "scheduled"
   | "library"
   | "analytics"
-  | "settings";
+  | "settings"
+  | "ai-replies";
 
 const TRIGGER_OPTIONS = [
   {
@@ -568,6 +571,7 @@ export default function AutomationPage() {
     count?: number;
   }> = [
     { key: "pipeline", label: "Automation Pipeline", icon: GitFork },
+    { key: "ai-replies", label: "AI Replies", icon: Bot },
     { key: "workflows", label: "Workflows", icon: Layers, count: workflows.length },
     {
       key: "scheduled",
@@ -583,7 +587,7 @@ export default function AutomationPage() {
   return (
     <div className="space-y-4">
       {/* 1. Top 5 KPI Cards */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      {activeTab !== "ai-replies" && <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {kpis.map((kpi) => {
           const Icon = kpi.icon;
           return (
@@ -614,7 +618,7 @@ export default function AutomationPage() {
             </div>
           );
         })}
-      </section>
+      </section>}
 
       {/* 2. Pill Navigation Strip */}
       <nav
@@ -675,6 +679,8 @@ export default function AutomationPage() {
       )}
 
       {/* 3. Main Content Area */}
+      {activeTab === "ai-replies" && <AiReplyAutomation />}
+
       {activeTab === "pipeline" && (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-12 items-start">
           {/* Left + Center (9 cols) */}

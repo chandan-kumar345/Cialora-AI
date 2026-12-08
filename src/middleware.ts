@@ -26,7 +26,7 @@ function applySecurityHeaders(response: NextResponse): NextResponse {
     [
       "default-src 'self'",
       "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://connect.facebook.net",
-      "frame-src 'self' https://www.facebook.com https://web.facebook.com",
+      "frame-src 'self' https://www.facebook.com https://web.facebook.com https://business.facebook.com",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: https:",
       "font-src 'self' data:",

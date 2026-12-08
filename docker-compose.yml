@@ -29,8 +29,30 @@ services:
       ENCRYPTION_SECRET: ${ENCRYPTION_SECRET}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      META_APP_ID: ${META_APP_ID:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      META_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-}
+      META_PARTNER_SOLUTION_ID: ${META_PARTNER_SOLUTION_ID:-}
+      META_GRAPH_VERSION: ${META_GRAPH_VERSION:-v27.0}
+      META_WEBHOOK_VERIFY_TOKEN: ${META_WEBHOOK_VERIFY_TOKEN:-}
+      AI_REPLY_SERVICE_URL: ${AI_REPLY_SERVICE_URL:-http://ai-reply:8000}
+      AI_REPLY_SERVICE_TOKEN: ${AI_REPLY_SERVICE_TOKEN:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+
+  ai-reply:
+    build: ./services/ai_reply
+    restart: unless-stopped
+    profiles: ["ai-replies"]
+    environment:
+      AI_REPLY_SERVICE_TOKEN: ${AI_REPLY_SERVICE_TOKEN:-}
+      AI_REPLY_MODEL: ${AI_REPLY_MODEL:-gemini-3.8-flash}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
 
 volumes:
   postgres_data:

@@ -6,24 +6,38 @@ import { prisma } from "@/lib/db";
 import { apiError, apiOk } from "@/lib/security";
 
 const id = z.string().regex(/^\d{1,32}$/);
-const signup = z.object({ code: z.string().min(1).max(8192), wabaId: id, phoneNumberId: id });
+const signup = z.object({
+  code: z.string().min(1).max(8192),
+  wabaId: id,
+  phoneNumberId: id.optional(),
+});
 
 function configuration() {
   const publicConfig = z.object({
-    appId: id, configId: id, solutionId: id, version: z.string().regex(/^v\d+\.\d+$/),
+    appId: id,
+    configId: id,
+    solutionId: id.optional(),
+    version: z.string().regex(/^v\d+\.\d+$/),
   }).safeParse({
     appId: process.env.META_APP_ID,
     configId: process.env.META_LOGIN_CONFIG_ID,
-    solutionId: process.env.META_PARTNER_SOLUTION_ID,
+    solutionId: process.env.META_PARTNER_SOLUTION_ID?.trim() || undefined,
     version: process.env.META_GRAPH_VERSION || "v27.0",
   });
-  return publicConfig.success && process.env.META_APP_SECRET ? publicConfig.data : null;
+  return publicConfig.success && process.env.META_APP_SECRET?.trim()
+    ? publicConfig.data
+    : null;
 }
 
 export async function GET(request: NextRequest) {
   return withProtectedRoute(request, async () => {
     const config = configuration();
-    return config ? apiOk(config) : apiError("Ask your administrator to configure Meta partner signup.", 503);
+    return config
+      ? apiOk(config)
+      : apiError(
+          "Set META_APP_ID, META_APP_SECRET, and META_LOGIN_CONFIG_ID in the server environment. META_PARTNER_SOLUTION_ID is optional for independent Tech Providers.",
+          503
+        );
   });
 }
 
@@ -33,10 +47,16 @@ export async function POST(request: NextRequest) {
       return apiError("Expected JSON.", 415);
     }
     const config = configuration();
-    if (!config) return apiError("Meta partner signup is not configured.", 503);
-    const { code, wabaId, phoneNumberId } = signup.parse(await request.json());
+    if (!config) {
+      return apiError(
+        "Meta signup configuration is incomplete. Set META_APP_ID, META_APP_SECRET, and META_LOGIN_CONFIG_ID on the server.",
+        503
+      );
+    }
+    const { code, wabaId, phoneNumberId: requestedPhoneNumberId } = signup.parse(await request.json());
     const graph = "https://graph.facebook.com/" + config.version;
     let token: string;
+    let phoneNumberId = requestedPhoneNumberId;
     try {
       const exchange = await fetch(graph + "/oauth/access_token", {
         method: "POST",
@@ -50,7 +70,7 @@ export async function POST(request: NextRequest) {
       }
       token = result.access_token;
       const numbers = new URL(graph + "/" + wabaId + "/phone_numbers");
-      numbers.searchParams.set("fields", "id");
+      numbers.searchParams.set("fields", "id,display_phone_number,verified_name");
       numbers.searchParams.set("limit", "100");
       const seen = new Set<string>();
       for (;;) {
@@ -59,7 +79,19 @@ export async function POST(request: NextRequest) {
         });
         if (!response.ok) return apiError("Meta could not verify access to this WhatsApp account.", 400);
         const page = await response.json();
-        if (Array.isArray(page.data) && page.data.some((phone: { id: string }) => phone.id === phoneNumberId)) break;
+        if (Array.isArray(page.data)) {
+          const candidates = page.data as Array<{ id: string; display_phone_number?: string; verified_name?: string }>;
+          const selected = phoneNumberId
+            ? candidates.find((phone) => phone.id === phoneNumberId)
+            : candidates.length === 1 ? candidates[0] : undefined;
+          if (selected) {
+            phoneNumberId = selected.id;
+            break;
+          }
+          if (!phoneNumberId && candidates.length > 1) {
+            return apiError("Select a WhatsApp phone number in Meta signup and try again.", 400);
+          }
+        }
         const after = page.paging?.cursors?.after;
         if (!page.paging?.next || typeof after !== "string" || seen.has(after)) {
           return apiError("The selected phone number could not be verified for this WhatsApp account.", 400);
@@ -67,19 +99,49 @@ export async function POST(request: NextRequest) {
         seen.add(after);
         numbers.searchParams.set("after", after);
       }
+      if (!phoneNumberId) return apiError("The WhatsApp phone number could not be resolved.", 400);
+
+      const subscribe = await fetch(graph + "/" + wabaId + "/subscribed_apps", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!subscribe.ok) {
+        return apiError(
+          "Meta could not subscribe this WhatsApp account to webhooks. Check the app’s webhook setup and permissions, then retry.",
+          502
+        );
+      }
     } catch {
       return apiError("Unable to reach Meta. Restart signup and try again.", 502);
     }
     const provider = "WHATSAPP_CLOUD";
     const data = {
+      providerAccountId: phoneNumberId,
       encryptedConfig: encryptSecret(JSON.stringify({ apiKey: token, accountId: phoneNumberId, wabaId, solutionId: config.solutionId })),
       configPreview: maskSecret(token), lastSyncedAt: new Date(), status: "CONNECTED",
     };
-    await prisma.integrationConnection.upsert({
-      where: { userId_provider: { userId: user.id, provider } },
-      update: data,
-      create: { userId: user.id, provider, displayName: "WhatsApp Cloud API", ...data },
-    });
+    try {
+      await prisma.integrationConnection.upsert({
+        where: { userId_provider: { userId: user.id, provider } },
+        update: data,
+        create: { userId: user.id, provider, displayName: "WhatsApp Cloud API", ...data },
+      });
+    } catch (error) {
+      if (
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        error.code === "P2002"
+      ) {
+        return apiError(
+          "This WhatsApp phone number is already connected to another workspace.",
+          409
+        );
+      }
+      throw error;
+    }
     await writeAuditLog({ userId: user.id, actorEmail: user.email, action: "INTEGRATION_CONNECTED",
       entityType: "IntegrationConnection", entityId: provider, ...extractRequestMeta(request) });
     return apiOk({ connected: true });
