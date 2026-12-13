@@ -174,8 +174,9 @@ describe("Security & Global Formatting Unit Tests", () => {
   });
 
   it("encodes valid ISO/IEC 18004 square QR matrices with 7x7 finder corners", () => {
-    const url = "https://cielora.ai/automation?wa_pair=sample_token.1796765000.deadbeef";
-    const matrix = encodeQrMatrix(url);
+    const whatsappUri =
+      "https://wa.me/settings/linked_devices#2@RefTokenSample1234567890,NoiseKeyBase64Sample123456789012345678901234=,IdentityKeySample12345678901234567890123456=,AdvSecretSample12345678901234567890123456=,1";
+    const matrix = encodeQrMatrix(whatsappUri);
     const n = matrix.length;
     assert.ok(n >= 21 && (n - 21) % 4 === 0);
     assert.ok(matrix.every((row) => row.length === n));
@@ -186,6 +187,6 @@ describe("Security & Global Formatting Unit Tests", () => {
       assert.equal(matrix[i][0], true);
       assert.equal(matrix[i][6], true);
     }
-    assert.throws(() => encodeQrMatrix("x".repeat(300)));
+    assert.throws(() => encodeQrMatrix("x".repeat(500)));
   });
 });

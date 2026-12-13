@@ -1,5 +1,5 @@
 /**
- * Pure TypeScript ISO/IEC 18004 QR Code Matrix Generator (Byte mode, Error Correction Level M, Versions 1-9).
+ * Pure TypeScript ISO/IEC 18004 QR Code Matrix Generator (Byte mode, Error Correction Level M, Versions 1-15).
  * Produces deterministic boolean[][] module grids ready for XSS-safe JSX SVG rendering.
  */
 
@@ -23,6 +23,12 @@ const VERSIONS_M: VersionSpec[] = [
   { version: 7, size: 45, dataCodewords: 124, ecPerBlock: 18, groups: [{ blocks: 4, dataCw: 31 }], alignCenters: [6, 22, 38], remBits: 0 },
   { version: 8, size: 49, dataCodewords: 154, ecPerBlock: 22, groups: [{ blocks: 2, dataCw: 38 }, { blocks: 2, dataCw: 39 }], alignCenters: [6, 24, 42], remBits: 0 },
   { version: 9, size: 53, dataCodewords: 182, ecPerBlock: 22, groups: [{ blocks: 3, dataCw: 36 }, { blocks: 2, dataCw: 37 }], alignCenters: [6, 26, 46], remBits: 0 },
+  { version: 10, size: 57, dataCodewords: 216, ecPerBlock: 26, groups: [{ blocks: 4, dataCw: 43 }, { blocks: 1, dataCw: 44 }], alignCenters: [6, 28, 50], remBits: 0 },
+  { version: 11, size: 61, dataCodewords: 254, ecPerBlock: 30, groups: [{ blocks: 1, dataCw: 50 }, { blocks: 4, dataCw: 51 }], alignCenters: [6, 30, 54], remBits: 0 },
+  { version: 12, size: 65, dataCodewords: 290, ecPerBlock: 22, groups: [{ blocks: 6, dataCw: 36 }, { blocks: 2, dataCw: 37 }], alignCenters: [6, 32, 58], remBits: 0 },
+  { version: 13, size: 69, dataCodewords: 334, ecPerBlock: 22, groups: [{ blocks: 8, dataCw: 37 }, { blocks: 1, dataCw: 38 }], alignCenters: [6, 34, 62], remBits: 0 },
+  { version: 14, size: 73, dataCodewords: 365, ecPerBlock: 24, groups: [{ blocks: 4, dataCw: 40 }, { blocks: 5, dataCw: 41 }], alignCenters: [6, 26, 46, 66], remBits: 3 },
+  { version: 15, size: 77, dataCodewords: 415, ecPerBlock: 24, groups: [{ blocks: 5, dataCw: 41 }, { blocks: 5, dataCw: 42 }], alignCenters: [6, 26, 48, 70], remBits: 3 },
 ];
 
 // GF(256) with primitive polynomial 0x11D
@@ -82,9 +88,10 @@ function encodeBits(bytes: Uint8Array, spec: VersionSpec): number[] {
     for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
   };
 
-  // Mode indicator 0100 (Byte), 8-bit character count (Versions 1-9)
+  // Mode indicator 0100 (Byte), 8-bit count for Versions 1-9, 16-bit count for Versions 10-26
+  const countBits = spec.version >= 10 ? 16 : 8;
   pushBits(0b0100, 4);
-  pushBits(bytes.length, 8);
+  pushBits(bytes.length, countBits);
   for (const b of bytes) pushBits(b, 8);
 
   const maxBits = spec.dataCodewords * 8;
@@ -338,7 +345,10 @@ function penaltyScore(grid: number[][]): number {
 
 export function encodeQrMatrix(text: string): boolean[][] {
   const bytes = new TextEncoder().encode(text);
-  const spec = VERSIONS_M.find((v) => v.dataCodewords >= bytes.length + 3);
+  const spec = VERSIONS_M.find((v) => {
+    const headerCw = v.version >= 10 ? 3 : 2;
+    return v.dataCodewords >= bytes.length + headerCw;
+  });
   if (!spec) {
     throw new Error("QR payload exceeds maximum supported version length.");
   }

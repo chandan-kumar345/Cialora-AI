@@ -147,8 +147,10 @@ export default function AiReplyAutomation() {
   const [eventDrafts, setEventDrafts] = useState<Record<string, string>>({});
   const [handlingEvent, setHandlingEvent] = useState<string | null>(null);
 
-  const loadState = useCallback(async () => {
-    setLoading(true);
+  const loadState = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) {
+      setLoading(true);
+    }
     try {
       const response = await fetch("/api/ai-replies/settings", { cache: "no-store" });
       const result = await response.json();
@@ -170,7 +172,9 @@ export default function AiReplyAutomation() {
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Unable to load AI reply settings.");
     } finally {
-      setLoading(false);
+      if (!options?.silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -203,7 +207,7 @@ export default function AiReplyAutomation() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Unable to save AI reply settings.");
       setNotice({ tone: "ok", text: "AI reply settings saved to this workspace." });
-      await loadState();
+      await loadState({ silent: true });
     } catch (error) {
       setNotice({ tone: "error", text: error instanceof Error ? error.message : "Unable to save AI reply settings." });
     } finally {
@@ -244,7 +248,7 @@ export default function AiReplyAutomation() {
         tone: "ok",
         text: nextEnabled ? "AI Automation turned on." : "AI Automation paused.",
       });
-      await loadState();
+      await loadState({ silent: true });
     } catch (error) {
       updateSettings("enabled", !nextEnabled);
       setNotice({
@@ -329,7 +333,7 @@ export default function AiReplyAutomation() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Unable to update this reply.");
       setNotice({ tone: "ok", text: action === "send" ? "Your reply was sent." : "Reply dismissed." });
-      await loadState();
+      await loadState({ silent: true });
     } catch (error) {
       setNotice({ tone: "error", text: error instanceof Error ? error.message : "Unable to update this reply." });
     } finally {
@@ -475,8 +479,7 @@ export default function AiReplyAutomation() {
         <ConnectWhatsAppPanel
           linkSession={data.linkSession}
           cloudConnection={data.connection}
-          bridgeConfigured={Boolean(data.capabilities.bridgeConfigured)}
-          onChanged={loadState}
+          onChanged={() => loadState({ silent: true })}
         />
       )}
 

@@ -43,6 +43,7 @@ import {
   POST as waLinkMintRoute,
 } from "../src/app/api/whatsapp-link/session/route";
 import { POST as waLinkConfirmRoute } from "../src/app/api/whatsapp-link/confirm/route";
+import { setBaileysTestProvider } from "../src/lib/whatsapp-baileys";
 
 function makeReq(
   url: string,
@@ -422,13 +423,38 @@ describe("User-Wise Isolation & Zero-Dummy-Data Integration Tests", () => {
     assert.equal(aiGetB.settings.businessDescription, "");
     assert.equal(aiGetB.rules.length, 0);
 
-    // Connect WhatsApp Linked Devices lifecycle: zero seed data, mint -> cross-user block -> confirm -> enable AI -> disconnect
+    // Connect WhatsApp Linked Devices lifecycle: fail closed when WA socket unreachable,
+    // then mint real WA multi-device QR -> cross-user block -> dynamic confirm -> enable AI -> disconnect
+    setBaileysTestProvider({
+      startQr: async () => {
+        throw new Error("WhatsApp WebSocket unavailable offline.");
+      },
+    });
+    const offlineMintRes = await waLinkMintRoute(
+      makeReq("http://localhost:3000/api/whatsapp-link/session", {
+        method: "POST",
+        cookie: cookieA,
+      })
+    );
+    assert.equal(offlineMintRes.status, 503);
+
+    const sampleWaQr =
+      "https://wa.me/settings/linked_devices#2@RefTest1234567890,NoiseKeyTest123456789012345678901234567890=,IdentityTest123456789012345678901234567890=,AdvKeyTest123456789012345678901234567890=,1";
+    setBaileysTestProvider({
+      startQr: async () => ({
+        qr: sampleWaQr,
+        expiresAt: new Date(Date.now() + 60_000),
+      }),
+    });
+
     const waInitialA = await (
       await waLinkGetRoute(
         makeReq("http://localhost:3000/api/whatsapp-link/session", { cookie: cookieA })
       )
     ).json();
-    assert.equal(waInitialA.session, null);
+    // Stale EXPIRED session from offline fail-closed attempt has no active qrPayload
+    assert.notEqual(waInitialA.session?.status, "CONNECTED");
+    assert.equal(waInitialA.session?.qrPayload ?? null, null);
 
     const waMintRes = await waLinkMintRoute(
       makeReq("http://localhost:3000/api/whatsapp-link/session", {
@@ -439,20 +465,13 @@ describe("User-Wise Isolation & Zero-Dummy-Data Integration Tests", () => {
     assert.equal(waMintRes.status, 201);
     const waMintJson = await waMintRes.json();
     assert.equal(waMintJson.session.status, "QR_READY");
-    assert.ok(waMintJson.session.qrPayload?.includes("wa_pair="));
-    const packedToken = new URL(waMintJson.session.qrPayload).searchParams.get("wa_pair");
-    assert.ok(packedToken);
+    assert.ok(
+      waMintJson.session.qrPayload?.startsWith(
+        "https://wa.me/settings/linked_devices#"
+      )
+    );
 
     // Cross-user IDOR isolation on pairing confirmation
-    const waCrossToken = await waLinkConfirmRoute(
-      makeReq("http://localhost:3000/api/whatsapp-link/confirm", {
-        method: "POST",
-        cookie: cookieB,
-        body: { sessionId: waMintJson.session.id, token: packedToken },
-      })
-    );
-    assert.equal(waCrossToken.status, 403);
-
     const waCrossSessionOnly = await waLinkConfirmRoute(
       makeReq("http://localhost:3000/api/whatsapp-link/confirm", {
         method: "POST",
@@ -462,16 +481,16 @@ describe("User-Wise Isolation & Zero-Dummy-Data Integration Tests", () => {
     );
     assert.equal(waCrossSessionOnly.status, 404);
 
-    // Legitimate owner confirms pairing
+    // Real linked WhatsApp account metadata persists dynamically
     const waConfirmA = await waLinkConfirmRoute(
       makeReq("http://localhost:3000/api/whatsapp-link/confirm", {
         method: "POST",
         cookie: cookieA,
         body: {
           sessionId: waMintJson.session.id,
-          token: packedToken,
-          deviceName: "Chrome (Windows)",
-          platform: "Windows",
+          deviceName: "Alice Boutique (+919876543210)",
+          platform: "WhatsApp Business (Android)",
+          phoneLabel: "+919876543210",
         },
       })
     );
@@ -479,7 +498,8 @@ describe("User-Wise Isolation & Zero-Dummy-Data Integration Tests", () => {
     const waConfirmJson = await waConfirmA.json();
     assert.equal(waConfirmJson.session.status, "CONNECTED");
     assert.equal(waConfirmJson.session.qrPayload, null);
-    assert.equal(waConfirmJson.session.deviceName, "Chrome (Windows)");
+    assert.equal(waConfirmJson.session.deviceName, "Alice Boutique (+919876543210)");
+    assert.equal(waConfirmJson.session.phoneLabel, "+919876543210");
 
     // Enabling AI Automation now succeeds for User A while User B remains disconnected
     const aiEnableA = await aiReplySettingsPutRoute(
@@ -532,5 +552,6 @@ describe("User-Wise Isolation & Zero-Dummy-Data Integration Tests", () => {
       )
     ).json();
     assert.equal(waAfterDelA.session?.status, "DISCONNECTED");
+    setBaileysTestProvider(undefined);
   });
 });

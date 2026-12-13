@@ -53,12 +53,13 @@ function QrMatrixSvg({
   if (!matrix) return null;
 
   const n = matrix.length;
-  const quiet = 2;
+  const quiet = 3;
   const viewSize = n + quiet * 2;
 
   return (
     <svg
       viewBox={`0 0 ${viewSize} ${viewSize}`}
+      shapeRendering="crispEdges"
       className={`h-full w-full ${dimmed ? "opacity-20 blur-[1.5px]" : ""}`}
       role="img"
       aria-label="WhatsApp Linked Devices QR Code"
@@ -71,8 +72,8 @@ function QrMatrixSvg({
               key={`${r}-${c}`}
               x={c + quiet}
               y={r + quiet}
-              width={1.03}
-              height={1.03}
+              width={1}
+              height={1}
               fill="#0F172A"
             />
           ) : null
@@ -85,12 +86,10 @@ function QrMatrixSvg({
 export default function ConnectWhatsAppPanel({
   linkSession,
   cloudConnection,
-  bridgeConfigured,
   onChanged,
 }: {
   linkSession: SerializedWhatsAppLinkSession | null;
   cloudConnection: { displayName: string; providerAccountId: string | null } | null;
-  bridgeConfigured: boolean;
   onChanged: () => Promise<void> | void;
 }) {
   const { user } = useWorkspace();
@@ -98,7 +97,7 @@ export default function ConnectWhatsAppPanel({
   const [localSession, setLocalSession] =
     useState<SerializedWhatsAppLinkSession | null>(linkSession);
   const [busyAction, setBusyAction] = useState<
-    "refresh" | "confirm" | "disconnect" | null
+    "refresh" | "disconnect" | null
   >(null);
   const [error, setError] = useState<string | null>(null);
   const [remainingSec, setRemainingSec] = useState<number>(0);
@@ -137,42 +136,58 @@ export default function ConnectWhatsAppPanel({
     return () => window.clearInterval(timer);
   }, [localSession?.expiresAt, localSession?.status]);
 
-  // Handle authenticated mobile QR scan redirect (`?wa_pair=...`) cleanly
+  // Live background polling while awaiting WhatsApp phone scan or handshake
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const pairToken = params.get("wa_pair");
-    if (!pairToken) return;
+    if (
+      localSession?.status !== "QR_READY" &&
+      localSession?.status !== "PAIRING"
+    ) {
+      return;
+    }
 
-    let cancelled = false;
-    (async () => {
-      setBusyAction("confirm");
-      setError(null);
+    let active = true;
+    const pollSession = async () => {
       try {
-        const res = await fetch("/api/whatsapp-link/confirm", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token: pairToken }),
+        const res = await fetch("/api/whatsapp-link/session", {
+          cache: "no-store",
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error ?? "QR pairing failed.");
-        if (!cancelled) {
-          setLocalSession(data.session);
-          window.history.replaceState({}, "", window.location.pathname);
+        if (!res.ok || !active) return;
+        const data = (await res.json()) as {
+          session?: SerializedWhatsAppLinkSession | null;
+        };
+        if (!active || !data.session) return;
+
+        const next = data.session;
+        setLocalSession((prev) => {
+          if (
+            prev &&
+            prev.id === next.id &&
+            prev.status === next.status &&
+            prev.qrPayload === next.qrPayload &&
+            prev.expiresAt === next.expiresAt
+          ) {
+            return prev;
+          }
+          return next;
+        });
+
+        if (next.status === "CONNECTED") {
           await onChanged();
         }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "QR pairing failed.");
-        }
-      } finally {
-        if (!cancelled) setBusyAction(null);
+      } catch {
+        // Ignore transient network errors and retry on next poll interval.
       }
-    })();
+    };
+
+    const interval = window.setInterval(() => {
+      void pollSession();
+    }, 2500);
 
     return () => {
-      cancelled = true;
+      active = false;
+      window.clearInterval(interval);
     };
-  }, [onChanged]);
+  }, [localSession?.status, onChanged]);
 
   // Heartbeat when connected so Last Active stays current
   useEffect(() => {
@@ -200,35 +215,14 @@ export default function ConnectWhatsAppPanel({
       const res = await fetch("/api/whatsapp-link/session", { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not generate QR code.");
+      // Only update QR session state locally so surrounding sections never reload
       setLocalSession(data.session);
-      await onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not generate QR code.");
     } finally {
       setBusyAction(null);
     }
-  }, [onChanged]);
-
-  const handleConfirmLink = async () => {
-    if (!localSession?.id) return;
-    setBusyAction("confirm");
-    setError(null);
-    try {
-      const res = await fetch("/api/whatsapp-link/confirm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId: localSession.id }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Failed to complete device link.");
-      setLocalSession(data.session);
-      await onChanged();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to complete device link.");
-    } finally {
-      setBusyAction(null);
-    }
-  };
+  }, []);
 
   const handleDisconnect = async () => {
     setBusyAction("disconnect");
@@ -257,16 +251,16 @@ export default function ConnectWhatsAppPanel({
   };
 
   const isLinkConnected = localSession?.status === "CONNECTED";
+  const isPairing = localSession?.status === "PAIRING";
   const isCloudConnected = Boolean(cloudConnection?.providerAccountId);
   const isConnected = isLinkConnected || isCloudConnected;
   const isQrReady =
-    (localSession?.status === "QR_READY" || localSession?.status === "PAIRING") &&
+    localSession?.status === "QR_READY" &&
     Boolean(localSession?.qrPayload) &&
     remainingSec > 0;
   const isExpired =
     localSession?.status === "EXPIRED" ||
-    ((localSession?.status === "QR_READY" || localSession?.status === "PAIRING") &&
-      remainingSec === 0);
+    (localSession?.status === "QR_READY" && remainingSec === 0);
 
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
   const ss = String(remainingSec % 60).padStart(2, "0");
@@ -365,15 +359,36 @@ export default function ConnectWhatsAppPanel({
                   className="pointer-events-none absolute bottom-2.5 right-2.5 h-7 w-7 rounded-br-xl border-b-[3.5px] border-r-[3.5px] border-[#7C3AED]"
                 />
 
-                {isQrReady && localSession?.qrPayload ? (
-                  <div className="relative h-full w-full p-1">
-                    <QrMatrixSvg payload={localSession.qrPayload} />
-                    {/* Small centered emerald WhatsApp badge keeping >=85% QR readable area */}
-                    <span className="absolute top-1/2 left-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white p-1 shadow-md ring-1 ring-emerald-100">
-                      <span className="flex h-full w-full items-center justify-center rounded-full bg-[#22C55E] text-white">
-                        <MessageCircle className="h-4 w-4" strokeWidth={2.4} />
+                {isPairing ? (
+                  <div className="flex flex-col items-center justify-center gap-2 px-3 text-center">
+                    <RefreshCw className="h-9 w-9 animate-spin text-[#7C3AED]" />
+                    <p className="text-xs font-extrabold text-[#140D33]">
+                      Linking WhatsApp...
+                    </p>
+                    <p className="text-[11px] leading-snug text-slate-500">
+                      Confirming encrypted keys with your phone.
+                    </p>
+                  </div>
+                ) : isQrReady && localSession?.qrPayload ? (
+                  <div className="relative h-full w-full p-0.5">
+                    <QrMatrixSvg
+                      payload={localSession.qrPayload}
+                      dimmed={busyAction === "refresh"}
+                    />
+                    {busyAction === "refresh" ? (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 rounded-2xl bg-white/75 backdrop-blur-[1px]">
+                        <RefreshCw className="h-6 w-6 animate-spin text-[#7C3AED]" />
+                        <span className="text-[11px] font-bold text-[#6D28D9]">
+                          Refreshing QR...
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="pointer-events-none absolute top-1/2 left-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white p-0.5 shadow-sm ring-1 ring-emerald-100">
+                        <span className="flex h-full w-full items-center justify-center rounded-full bg-[#22C55E] text-white">
+                          <MessageCircle className="h-3 w-3" strokeWidth={2.5} />
+                        </span>
                       </span>
-                    </span>
+                    )}
                   </div>
                 ) : isLinkConnected ? (
                   <div className="flex flex-col items-center justify-center gap-2 px-3 text-center">
@@ -390,15 +405,23 @@ export default function ConnectWhatsAppPanel({
                 ) : (
                   <div className="relative flex h-full w-full flex-col items-center justify-center">
                     <QrMatrixSvg
-                      payload="https://cielora.ai/whatsapp-link-inactive"
+                      payload="https://wa.me/settings/linked_devices"
                       dimmed
                     />
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-3 text-center">
                       <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/95 text-[#7C3AED] shadow-sm ring-1 ring-violet-200">
-                        <QrCode className="h-6 w-6" />
+                        {busyAction === "refresh" ? (
+                          <RefreshCw className="h-5 w-5 animate-spin" />
+                        ) : (
+                          <QrCode className="h-6 w-6" />
+                        )}
                       </span>
                       <p className="text-[11px] font-bold text-slate-800">
-                        {isExpired ? "QR Code Expired" : "No Active QR Session"}
+                        {busyAction === "refresh"
+                          ? "Connecting to WhatsApp..."
+                          : isExpired
+                            ? "QR Code Expired"
+                            : "No Active QR Session"}
                       </p>
                       <button
                         type="button"
@@ -407,7 +430,7 @@ export default function ConnectWhatsAppPanel({
                         className="cielora-ai-btn rounded-full px-3.5 py-1.5 text-[11px] font-bold text-white shadow-sm disabled:opacity-50"
                       >
                         {busyAction === "refresh"
-                          ? "Generating..."
+                          ? "Generating QR..."
                           : "Generate QR"}
                       </button>
                     </div>
@@ -428,7 +451,7 @@ export default function ConnectWhatsAppPanel({
               <div className="mt-3.5 flex w-full max-w-[238px] items-center gap-2.5">
                 <button
                   type="button"
-                  disabled={busyAction !== null || isLinkConnected}
+                  disabled={busyAction !== null || isLinkConnected || isPairing}
                   onClick={() => void handleRefreshQr()}
                   className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 shadow-2xs transition hover:border-violet-300 hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -443,7 +466,7 @@ export default function ConnectWhatsAppPanel({
                   type="button"
                   disabled={
                     busyAction !== null ||
-                    (!isLinkConnected && !isQrReady)
+                    (!isLinkConnected && !isQrReady && !isPairing)
                   }
                   onClick={() => void handleDisconnect()}
                   className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/75 px-3 py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-45"
@@ -452,19 +475,6 @@ export default function ConnectWhatsAppPanel({
                   <span>Disconnect</span>
                 </button>
               </div>
-
-              {isQrReady && !bridgeConfigured && (
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={() => void handleConfirmLink()}
-                  className="mt-2.5 text-[11px] font-semibold text-[#6D28D9] underline underline-offset-2 hover:text-[#5B21B6] disabled:opacity-50"
-                >
-                  {busyAction === "confirm"
-                    ? "Linking device..."
-                    : "Complete link handshake from this session"}
-                </button>
-              )}
             </div>
 
             {/* Right 4-Step Linked Devices Instructions */}
@@ -578,16 +588,20 @@ export default function ConnectWhatsAppPanel({
               <h4 className="text-[15.5px] font-extrabold text-[#140D33]">
                 {isConnected
                   ? "WhatsApp Connected"
-                  : isQrReady
-                    ? "Ready for QR Scan"
-                    : "WhatsApp Not Connected"}
+                  : isPairing
+                    ? "Finalizing WhatsApp Link"
+                    : isQrReady
+                      ? "Ready for QR Scan"
+                      : "WhatsApp Not Connected"}
               </h4>
               <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                 {isConnected
                   ? "Your WhatsApp is now linked and ready for automation."
-                  : isQrReady
-                    ? "Scan the generated QR code using Linked Devices to activate."
-                    : "Generate a fresh QR code or link via Official Meta Cloud API."}
+                  : isPairing
+                    ? "Your phone scanned the code — completing encrypted handshake..."
+                    : isQrReady
+                      ? "Scan the live WhatsApp QR code on the left with Linked Devices."
+                      : "Generate a live QR code or connect via Official Meta Cloud API."}
               </p>
             </div>
           </div>
@@ -613,7 +627,7 @@ export default function ConnectWhatsAppPanel({
                 </dt>
                 <dd className="truncate font-bold text-[#140D33]">
                   {isLinkConnected
-                    ? localSession?.deviceName ?? "Linked Browser"
+                    ? localSession?.deviceName ?? localSession?.phoneLabel ?? "WhatsApp Linked Device"
                     : isCloudConnected
                       ? cloudConnection?.displayName ?? "Cloud API"
                       : "—"}
@@ -678,9 +692,11 @@ export default function ConnectWhatsAppPanel({
                     />
                     {isConnected
                       ? "Connected"
-                      : isQrReady
-                        ? "Awaiting Scan"
-                        : "Disconnected"}
+                      : isPairing
+                        ? "Pairing..."
+                        : isQrReady
+                          ? "Awaiting Scan"
+                          : "Disconnected"}
                   </span>
                 </dd>
               </div>

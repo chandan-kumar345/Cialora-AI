@@ -4,6 +4,10 @@ import { withProtectedRoute, writeAuditLog } from "@/lib/auth";
 import { getWhatsAppCredentials, sendWhatsAppText } from "@/lib/ai-reply-engine";
 import { isAiReplySchemaReady, prisma } from "@/lib/db";
 import { apiError, apiOk } from "@/lib/security";
+import { sendLinkedWhatsAppMessage } from "@/lib/whatsapp-baileys";
+import { LINKED_DEVICES_PHONE_ID } from "@/lib/whatsapp-baileys-replies";
+
+export const runtime = "nodejs";
 
 const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("send"), reply: z.string().trim().min(1).max(1024) }),
@@ -36,11 +40,25 @@ export async function PATCH(
       return apiOk({ status: "DISMISSED" });
     }
 
-    if (Date.now() - event.customerMessageAt.getTime() >= 24 * 60 * 60 * 1000) {
-      return apiError("The WhatsApp customer service window has expired. Use an approved message template.", 409);
+    const isLinkedDeviceEvent = event.phoneNumberId === LINKED_DEVICES_PHONE_ID;
+    let accessToken = "";
+
+    if (isLinkedDeviceEvent) {
+      const activeLink = await prisma.whatsAppLinkSession.findFirst({
+        where: { userId: user.id, status: "CONNECTED", revokedAt: null },
+        select: { id: true },
+      });
+      if (!activeLink) {
+        return apiError("The WhatsApp Linked Device session is disconnected.", 409);
+      }
+    } else {
+      if (Date.now() - event.customerMessageAt.getTime() >= 24 * 60 * 60 * 1000) {
+        return apiError("The WhatsApp customer service window has expired. Use an approved message template.", 409);
+      }
+      const credentials = await getWhatsAppCredentials(user.id, event.phoneNumberId);
+      if (!credentials) return apiError("The WhatsApp connection is no longer available.", 409);
+      accessToken = credentials.accessToken;
     }
-    const credentials = await getWhatsAppCredentials(user.id, event.phoneNumberId);
-    if (!credentials) return apiError("The WhatsApp connection is no longer available.", 409);
 
     const claim = await prisma.aiReplyEvent.updateMany({
       where: { id, userId: user.id, status: "PENDING_REVIEW" },
@@ -48,12 +66,14 @@ export async function PATCH(
     });
     if (claim.count !== 1) return apiError("This reply has already been handled.", 409);
 
-    const sent = await sendWhatsAppText({
-      phoneNumberId: event.phoneNumberId,
-      recipient: event.contactWaId,
-      accessToken: credentials.accessToken,
-      text: payload.reply,
-    });
+    const sent = isLinkedDeviceEvent
+      ? await sendLinkedWhatsAppMessage(user.id, event.contactWaId, payload.reply)
+      : await sendWhatsAppText({
+          phoneNumberId: event.phoneNumberId,
+          recipient: event.contactWaId,
+          accessToken,
+          text: payload.reply,
+        });
     await prisma.aiReplyEvent.update({
       where: { id },
       data: { status: sent ? "SENT" : "SEND_FAILED", errorCode: sent ? null : "PROVIDER_SEND_FAILED" },

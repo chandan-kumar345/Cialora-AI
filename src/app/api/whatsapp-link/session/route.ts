@@ -7,6 +7,11 @@ import {
 import { isAiReplySchemaReady, prisma } from "@/lib/db";
 import { apiError, apiOk, checkRateLimit } from "@/lib/security";
 import {
+  disconnectWhatsAppSocket,
+  ensureConnectedWhatsAppSocket,
+  startWhatsAppQrSession,
+} from "@/lib/whatsapp-baileys";
+import {
   buildSignedQrChallenge,
   disconnectBridgeSession,
   fetchBridgeQrPayload,
@@ -15,6 +20,8 @@ import {
   serializeLinkSession,
   syncExpiredQrSessions,
 } from "@/lib/whatsapp-link";
+
+export const runtime = "nodejs";
 
 function resolveAppOrigin(request: NextRequest): string {
   const configured = process.env.APP_ORIGIN?.trim();
@@ -47,6 +54,13 @@ export async function GET(request: NextRequest) {
       },
       orderBy: { createdAt: "desc" },
     });
+
+    if (
+      active?.status === "CONNECTED" &&
+      active.linkMethod === "LINKED_DEVICES"
+    ) {
+      ensureConnectedWhatsAppSocket(user.id, active.id);
+    }
 
     const latest =
       active ??
@@ -90,8 +104,7 @@ export async function POST(request: NextRequest) {
     }
 
     const challenge = buildSignedQrChallenge(user.id, resolveAppOrigin(request));
-    const bridgeQr = await fetchBridgeQrPayload(user.id, challenge.nonce);
-    const qrPayload = bridgeQr ?? challenge.qrPayload;
+    const bridgeConfigured = isBridgeConfigured();
 
     const session = await prisma.$transaction(async (tx) => {
       await tx.whatsAppLinkSession.updateMany({
@@ -112,11 +125,53 @@ export async function POST(request: NextRequest) {
           userId: user.id,
           status: "QR_READY",
           tokenHash: challenge.tokenHash,
-          qrPayload,
+          qrPayload: null,
           linkMethod: "LINKED_DEVICES",
           expiresAt: challenge.expiresAt,
         },
       });
+    });
+
+    let resolvedQr: string | null = null;
+    let resolvedExpiresAt = challenge.expiresAt;
+
+    if (bridgeConfigured) {
+      resolvedQr = await fetchBridgeQrPayload(user.id, challenge.nonce);
+      if (!resolvedQr) {
+        await prisma.whatsAppLinkSession.update({
+          where: { id: session.id },
+          data: { status: "EXPIRED", qrPayload: null, revokedAt: new Date() },
+        });
+        return apiError(
+          "WhatsApp Linked Devices bridge did not return a QR code. Check the bridge service and click Refresh QR.",
+          503
+        );
+      }
+    } else {
+      try {
+        const liveResult = await startWhatsAppQrSession(user.id, session.id);
+        resolvedQr = liveResult.qr;
+        resolvedExpiresAt = liveResult.expiresAt;
+      } catch (err) {
+        await prisma.whatsAppLinkSession.update({
+          where: { id: session.id },
+          data: { status: "EXPIRED", qrPayload: null, revokedAt: new Date() },
+        });
+        return apiError(
+          err instanceof Error
+            ? err.message
+            : "Could not obtain a live WhatsApp QR code. Check server internet connectivity and click Refresh QR.",
+          503
+        );
+      }
+    }
+
+    const updated = await prisma.whatsAppLinkSession.update({
+      where: { id: session.id },
+      data: {
+        qrPayload: resolvedQr,
+        expiresAt: resolvedExpiresAt,
+      },
     });
 
     const meta = extractRequestMeta(request);
@@ -125,15 +180,21 @@ export async function POST(request: NextRequest) {
       actorEmail: user.email,
       action: "WHATSAPP_LINK_QR_CREATED",
       entityType: "WhatsAppLinkSession",
-      entityId: session.id,
+      entityId: updated.id,
       ...meta,
     });
 
+    const ttlSeconds = Math.max(
+      15,
+      Math.round((resolvedExpiresAt.getTime() - Date.now()) / 1000) ||
+        Math.round(QR_CHALLENGE_TTL_MS / 1000)
+    );
+
     return apiOk(
       {
-        session: serializeLinkSession(session),
-        ttlSeconds: Math.round(QR_CHALLENGE_TTL_MS / 1000),
-        bridgeConfigured: isBridgeConfigured(),
+        session: serializeLinkSession(updated),
+        ttlSeconds,
+        bridgeConfigured,
       },
       201
     );
@@ -149,7 +210,10 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    await disconnectBridgeSession(user.id);
+    await Promise.all([
+      disconnectBridgeSession(user.id),
+      disconnectWhatsAppSocket(user.id),
+    ]);
     const now = new Date();
 
     await prisma.$transaction(async (tx) => {

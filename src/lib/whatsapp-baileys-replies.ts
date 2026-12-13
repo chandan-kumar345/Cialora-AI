@@ -1,0 +1,98 @@
+import { suggestReply } from "@/lib/ai-reply-engine";
+import { prisma } from "@/lib/db";
+
+export const LINKED_DEVICES_PHONE_ID = "LINKED_DEVICES";
+
+/**
+ * Evaluates an inbound Linked Devices message against the workspace's FAQ rules
+ * and AI configuration, auto-sending confident replies or queueing for review.
+ */
+export async function sendLinkedReplyDecision(input: {
+  userId: string;
+  remoteJid: string;
+  messageId: string;
+  body: string;
+  customerMessageAt: Date;
+  sendText: (targetJid: string, replyText: string) => Promise<boolean>;
+}): Promise<void> {
+  const { userId, remoteJid, messageId, body, customerMessageAt, sendText } = input;
+  const now = new Date();
+
+  await prisma.whatsAppLinkSession
+    .updateMany({
+      where: { userId, status: "CONNECTED", revokedAt: null },
+      data: { lastActiveAt: now },
+    })
+    .catch(() => undefined);
+
+  const [settings, rules, examples] = await Promise.all([
+    prisma.aiReplySettings.findUnique({ where: { userId } }),
+    prisma.aiReplyRule.findMany({
+      where: { userId, isActive: true },
+      orderBy: { priority: "asc" },
+    }),
+    prisma.aiReplyExample.findMany({
+      where: { userId, isActive: true },
+      orderBy: { createdAt: "desc" },
+      take: 12,
+    }),
+  ]);
+
+  if (!settings?.enabled) return;
+
+  const suggestion = await suggestReply({
+    customerMessage: body,
+    settings,
+    rules,
+    examples,
+  });
+
+  const sendAutomatically =
+    settings.mode === "AUTO" &&
+    !suggestion.needsReview &&
+    Boolean(suggestion.reply.trim()) &&
+    suggestion.confidence >= settings.confidenceThreshold;
+
+  const uniqueMsgId = `wa_link:${userId}:${messageId}`;
+  let eventId: string | null = null;
+
+  try {
+    const created = await prisma.aiReplyEvent.create({
+      data: {
+        userId,
+        metaMessageId: uniqueMsgId,
+        phoneNumberId: LINKED_DEVICES_PHONE_ID,
+        contactWaId: remoteJid,
+        customerMessage: body,
+        customerMessageAt,
+        suggestedReply: suggestion.reply || null,
+        source: suggestion.source,
+        status: sendAutomatically ? "SENDING" : "PENDING_REVIEW",
+        confidence: suggestion.confidence,
+        errorCode: suggestion.reason?.slice(0, 120) ?? null,
+      },
+      select: { id: true },
+    });
+    eventId = created.id;
+  } catch (err) {
+    // Ignore duplicate message events (P2002)
+    if (err && typeof err === "object" && "code" in err && err.code === "P2002") {
+      return;
+    }
+    throw err;
+  }
+
+  if (!sendAutomatically || !eventId) return;
+
+  const sent = await sendText(remoteJid, suggestion.reply);
+  await prisma.aiReplyEvent
+    .update({
+      where: { id: eventId },
+      data: {
+        status: sent ? "SENT" : "SEND_FAILED",
+        sentReply: sent ? suggestion.reply : null,
+        errorCode: sent ? null : "LINKED_DEVICE_SEND_FAILED",
+      },
+    })
+    .catch(() => undefined);
+}
