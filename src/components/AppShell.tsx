@@ -9,6 +9,7 @@ import {
   Bell,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Globe,
   Home,
@@ -27,10 +28,8 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import {
-  BotEmblem,
-  CieloraLogo,
-} from "@/components/BrandArtwork";
+import { BotEmblem } from "@/components/BrandArtwork";
+import { CieloraJellyLogo } from "@/components/landing/CieloraJellyLogo";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import {
   formatDate,
@@ -87,6 +86,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     user,
     setUser,
     aiOpen,
+    openAiAssistant,
     closeAiAssistant,
     aiInitialPrompt,
     upgradeOpen,
@@ -272,36 +272,56 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <div
         data-collapsed={collapsed ? "true" : "false"}
-        className={`cielora-sidebar-bg no-scrollbar flex h-full w-full flex-col justify-between gap-2 overflow-hidden px-3 py-2.5 text-white ${
+        className={`cielora-sidebar-bg no-scrollbar flex h-full w-full flex-col justify-between gap-2 overflow-hidden px-3 py-2.5 text-[#2B1B54] ${
           isMobile
             ? ""
-            : "rounded-[22px] shadow-[0_16px_38px_-12px_rgba(109,40,217,0.32)]"
+            : "rounded-[26px]"
         }`}
       >
         <div className="no-scrollbar -mx-1 flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-1">
-          <button
-            type="button"
-            data-sidebar-toggle="true"
-            onClick={() => (isMobile ? setMobileNavOpen(false) : toggleSidebar())}
-            aria-expanded={!collapsed}
-            aria-label={
-              isMobile
-                ? "Close navigation menu"
-                : collapsed
-                  ? "Expand sidebar"
-                  : "Collapse sidebar"
-            }
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="flex w-full shrink-0 cursor-pointer items-center justify-center border-b border-white/20 px-0 pt-0.5 pb-2.5 transition-colors duration-200"
-          >
-            <CieloraLogo compact iconOnly={collapsed} />
-          </button>
+          <div className="flex w-full shrink-0 items-center justify-between gap-2 rounded-2xl border border-white bg-gradient-to-b from-white to-violet-50/85 p-1.5 shadow-[inset_0_1.5px_0_rgba(255,255,255,1),0_8px_18px_-10px_rgba(91,33,182,0.18)] backdrop-blur-md">
+            <Link
+              href="/dashboard"
+              onClick={() => setMobileNavOpen(false)}
+              className={`flex min-w-0 items-center focus:outline-none ${
+                collapsed ? "mx-auto justify-center" : "pl-1"
+              }`}
+            >
+              <CieloraJellyLogo size="sm" showWordmark={!collapsed} />
+            </Link>
+            {!collapsed && (
+              <button
+                type="button"
+                data-sidebar-toggle="true"
+                onClick={() => (isMobile ? setMobileNavOpen(false) : toggleSidebar())}
+                aria-expanded={!collapsed}
+                aria-label={isMobile ? "Close navigation menu" : "Collapse sidebar"}
+                title={isMobile ? "Close menu" : "Collapse sidebar"}
+                className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-violet-200/75 bg-violet-50 text-violet-700 transition hover:bg-violet-100"
+              >
+                <ChevronLeft className="h-4 w-4" strokeWidth={2.4} />
+              </button>
+            )}
+          </div>
+          {collapsed && (
+            <button
+              type="button"
+              data-sidebar-toggle="true"
+              onClick={() => toggleSidebar()}
+              aria-expanded={false}
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+              className="mx-auto flex h-7 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-violet-200/80 bg-white/90 text-violet-700 shadow-[inset_0_1px_0_#fff,0_4px_10px_-4px_rgba(109,40,217,0.2)] transition hover:scale-105 hover:bg-violet-50"
+            >
+              <ChevronRight className="h-4 w-4" strokeWidth={2.4} />
+            </button>
+          )}
 
           <div className="shrink-0">
             <div className="relative h-5 overflow-hidden px-2.5">
               <p
                 aria-hidden={collapsed}
-                className={`text-[10px] font-semibold uppercase tracking-[0.14em] text-white/80 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`text-[10px] font-bold uppercase tracking-[0.14em] text-[#7C69A6] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   collapsed
                     ? "-translate-x-2 opacity-0"
                     : "translate-x-0 opacity-100"
@@ -311,7 +331,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </p>
               <div
                 aria-hidden="true"
-                className={`absolute inset-x-0 top-1/2 mx-auto h-px w-8 -translate-y-1/2 bg-white/25 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`absolute inset-x-0 top-1/2 mx-auto h-px w-8 -translate-y-1/2 bg-violet-200/80 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   collapsed ? "scale-x-100 opacity-100" : "scale-x-50 opacity-0"
                 }`}
               />
@@ -328,8 +348,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       <div
                         className={`flex items-center justify-between whitespace-nowrap rounded-xl text-[12px] font-medium ${
                           active
-                            ? "cielora-nav-active text-white font-semibold"
-                            : "text-white/90 hover:bg-white/15 hover:text-white"
+                            ? "cielora-nav-active font-semibold"
+                            : ""
                         }`}
                       >
                         <Link
@@ -338,7 +358,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           aria-label={item.label}
                           onClick={() => setMobileNavOpen(false)}
                           className={`flex min-w-0 flex-1 items-center whitespace-nowrap transition-[gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                            collapsed ? "gap-0" : "gap-2.5"
+                            collapsed ? "justify-center gap-0" : "gap-2.5"
                           }`}
                         >
                           <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={2} />
@@ -352,25 +372,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             {item.label}
                           </span>
                         </Link>
-                        <button
-                          type="button"
-                          aria-label="Toggle Social Marketing menu"
-                          tabIndex={collapsed ? -1 : 0}
-                          aria-hidden={collapsed}
-                          onClick={() => setSocialExpanded((v) => !v)}
-                          className={`shrink-0 overflow-hidden opacity-85 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-100 ${
-                            collapsed
-                              ? "pointer-events-none max-w-0 p-0 opacity-0"
-                              : "max-w-7 p-0.5"
-                          }`}
-                        >
-                          <ChevronRight
-                            className={`h-4 w-4 transition-transform duration-200 ${
-                              socialExpanded ? "rotate-90" : ""
-                            }`}
-                            strokeWidth={2.2}
-                          />
-                        </button>
+                        {!collapsed && (
+                          <button
+                            type="button"
+                            aria-label="Toggle Social Marketing menu"
+                            onClick={() => setSocialExpanded((v) => !v)}
+                            className="max-w-7 shrink-0 overflow-hidden p-0.5 opacity-85 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-100"
+                          >
+                            <ChevronRight
+                              className={`h-4 w-4 transition-transform duration-200 ${
+                                socialExpanded ? "rotate-90" : ""
+                              }`}
+                              strokeWidth={2.2}
+                            />
+                          </button>
+                        )}
                       </div>
                       <div
                         aria-hidden={collapsed || !socialExpanded}
@@ -381,14 +397,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         }`}
                       >
                         <div className="overflow-hidden">
-                          <div className="ml-6 space-y-0.5 border-l border-white/25 pl-2.5">
+                          <div className="ml-6 space-y-0.5 border-l border-violet-200/90 pl-2.5">
                             {item.children.map((sub) => (
                               <Link
                                 key={sub.label}
                                 href={sub.href}
                                 tabIndex={socialExpanded && !collapsed ? 0 : -1}
                                 onClick={() => setMobileNavOpen(false)}
-                                className="block whitespace-nowrap rounded-lg px-2 py-1 text-[11px] text-white/85 transition-colors hover:bg-white/15 hover:text-white"
+                                className="block whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium text-[#5B438E] transition-colors hover:bg-violet-100/70 hover:text-[#2B1B54]"
                               >
                                 {sub.label}
                               </Link>
@@ -408,8 +424,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     onClick={() => setMobileNavOpen(false)}
                     className={`flex items-center whitespace-nowrap rounded-xl text-[12px] font-medium ${
                       active
-                        ? "cielora-nav-active text-white font-semibold"
-                        : "text-white/90 hover:bg-white/15 hover:text-white"
+                        ? "cielora-nav-active font-semibold"
+                        : ""
                     }`}
                   >
                     <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={2} />
@@ -432,7 +448,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="relative h-5 overflow-hidden px-2.5">
               <p
                 aria-hidden={collapsed}
-                className={`text-[10px] font-semibold uppercase tracking-[0.14em] text-white/80 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`text-[10px] font-bold uppercase tracking-[0.14em] text-[#7C69A6] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   collapsed
                     ? "-translate-x-2 opacity-0"
                     : "translate-x-0 opacity-100"
@@ -442,7 +458,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </p>
               <div
                 aria-hidden="true"
-                className={`absolute inset-x-0 top-1/2 mx-auto h-px w-8 -translate-y-1/2 bg-white/25 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`absolute inset-x-0 top-1/2 mx-auto h-px w-8 -translate-y-1/2 bg-violet-200/80 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   collapsed ? "scale-x-100 opacity-100" : "scale-x-50 opacity-0"
                 }`}
               />
@@ -460,8 +476,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     onClick={() => setMobileNavOpen(false)}
                     className={`flex items-center whitespace-nowrap rounded-xl text-[12px] font-medium ${
                       active
-                        ? "cielora-nav-active text-white font-semibold"
-                        : "text-white/90 hover:bg-white/15 hover:text-white"
+                        ? "cielora-nav-active font-semibold"
+                        : ""
                     }`}
                   >
                     <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={2} />
@@ -500,7 +516,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   : "Upgrade to Pro"
             }
             aria-label="Upgrade to Pro"
-            className={`mx-auto flex h-[44px] w-[46px] shrink-0 cursor-pointer items-center justify-center rounded-[14px] border border-white/30 bg-gradient-to-b from-white/25 to-violet-500/35 shadow-[0_8px_18px_-4px_rgba(91,33,182,0.3)] backdrop-blur-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-105 hover:bg-white/30 ${
+            className={`mx-auto flex h-[44px] w-[46px] shrink-0 cursor-pointer items-center justify-center rounded-[15px] border border-amber-200/80 bg-gradient-to-b from-white to-amber-50/90 shadow-[inset_0_1.5px_0_#fff,0_8px_18px_-6px_rgba(124,58,237,0.2)] backdrop-blur-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-105 ${
               collapsed
                 ? "relative z-10 scale-100 opacity-100"
                 : "pointer-events-none absolute inset-x-0 top-0 scale-75 opacity-0"
@@ -516,13 +532,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <div
             aria-hidden={collapsed}
-            className={`sidebar-plan rounded-2xl border border-white/30 bg-gradient-to-b from-white/22 to-violet-500/30 p-2.5 backdrop-blur-md shadow-[0_8px_20px_-6px_rgba(91,33,182,0.28)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`sidebar-plan rounded-2xl border border-violet-200/80 p-2.5 backdrop-blur-md shadow-[inset_0_1.5px_0_#fff,0_10px_22px_-10px_rgba(91,33,182,0.18)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               collapsed
                 ? "pointer-events-none translate-y-2 scale-95 opacity-0"
                 : "translate-y-0 scale-100 opacity-100"
             }`}
           >
-            <div className="flex items-center gap-2 text-[12px] font-bold text-white whitespace-nowrap">
+            <div className="flex items-center gap-2 text-[12px] font-bold text-[#1E0E42] whitespace-nowrap">
               <img
                 src="/images/crown-3d.png"
                 alt=""
@@ -537,7 +553,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : "Upgrade to Pro"}
               </span>
             </div>
-            <p className="mt-1 text-[10px] leading-tight text-white/90">
+            <p className="mt-1 text-[10px] leading-tight text-[#5B438E]">
               Unlock automation, AI tools and higher limits.
             </p>
             <button
@@ -565,11 +581,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       searchResults.adCampaigns.length > 0);
 
   return (
-    <div className="workspace-shell flex min-h-screen overflow-x-clip bg-[#F4F5FA] text-slate-900">
-      {/* Floating Rounded Desktop Sidebar matching reference image */}
+    <div
+      className="workspace-shell relative flex min-h-screen overflow-x-clip bg-[#FAF8FF] text-slate-900"
+      style={
+        {
+          background:
+            "radial-gradient(circle at 86% 12%, rgba(196, 181, 253, 0.24) 0%, transparent 45%), radial-gradient(circle at 12% 92%, rgba(233, 213, 255, 0.28) 0%, transparent 48%), #FAF8FF",
+          "--goo-dark-top": "#2D1563",
+          "--goo-dark-mid": "#190C36",
+          "--goo-dark-bot": "#13082E",
+        } as React.CSSProperties
+      }
+    >
+      {/* Floating Jelly Dock Desktop Sidebar */}
       <aside
         data-collapsed={sidebarCollapsed ? "true" : "false"}
-        className="hidden lg:block lg:shrink-0 lg:sticky lg:top-0 lg:h-screen lg:p-2.5"
+        className="relative z-10 hidden lg:block lg:shrink-0 lg:sticky lg:top-0 lg:h-screen lg:p-2.5"
       >
         {renderSidebarCard(false)}
       </aside>
@@ -598,61 +625,62 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Curved Floating Top Header */}
-        <div className="sticky top-0 z-30 bg-gradient-to-b from-[#faf8ff] via-[#faf8ff]/95 to-transparent px-4 pt-2.5 pb-2 sm:px-6 lg:pl-[12px] lg:pr-[18px]">
-          <header className="cielora-header-card relative rounded-[26px] border border-violet-200/80 px-4 py-3 backdrop-blur-md sm:px-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col">
+        {/* Wet-Glass 3D Jelly Capsule Top Header */}
+        <div className="sticky top-0 z-30 bg-transparent px-4 pt-2.5 pb-2 sm:px-6 lg:pl-[12px] lg:pr-[18px]">
+          <header className="cielora-header-card relative rounded-[26px] px-4 py-2 backdrop-blur-xl sm:px-5 lg:rounded-full">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 lg:flex-nowrap">
+              <div className="flex min-w-0 items-center gap-3">
                 <button
                   type="button"
                   aria-label="Open navigation menu"
                   onClick={() => setMobileNavOpen(true)}
-                  className="flex h-11 w-11 items-center justify-center rounded-2xl border border-violet-200/80 bg-white text-slate-700 shadow-xs transition hover:bg-violet-50/70 hover:text-violet-700 lg:hidden"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white bg-gradient-to-b from-white to-violet-50 text-violet-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_6px_14px_-6px_rgba(91,33,182,0.22)] transition hover:scale-105 lg:hidden"
                 >
-                  <Menu className="h-6 w-6" strokeWidth={2} />
+                  <Menu className="h-5 w-5" strokeWidth={2.1} />
                 </button>
-                <div>
-                  <h1 className="text-[19px] font-bold tracking-tight text-slate-900 sm:text-[21px]">
+                <div className="min-w-0">
+                  <h1 className="font-display truncate text-[17px] font-black tracking-tight text-slate-900 sm:text-[19px]">
                     {greeting},{" "}
-                    <span className="text-[#7C3AED]">{firstName}</span>{" "}
-                    <span aria-hidden="true" className="inline-block text-[1.12em]">
+                    <span className="bg-gradient-to-r from-[#6D28D9] via-[#9333EA] to-[#EC4899] bg-clip-text text-transparent">
+                      {firstName}
+                    </span>{" "}
+                    <span aria-hidden="true" className="inline-block text-[1.06em]">
                       👋
                     </span>
                   </h1>
-                  <p className="text-xs text-slate-500">
+                  <p className="truncate text-[11px] font-medium text-slate-500">
                     Here&apos;s what&apos;s happening with your marketing today.
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-3">
-                {/* Search Pill */}
-                <div className="group relative hidden md:block w-68 xl:w-80">
-                  <Search
-                    className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-violet-500/85 transition-colors group-focus-within:text-violet-600"
-                    strokeWidth={2.1}
-                  />
+              <div className="flex shrink-0 items-center gap-2">
+                {/* Recessed Wet-Glass Search Pill */}
+                <div className="group relative hidden md:block md:w-44 lg:w-48 xl:w-56 2xl:w-64">
+                  <span className="pointer-events-none absolute left-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-gradient-to-br from-[#7C3AED] to-[#C026D3] text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.5),0_4px_10px_-2px_rgba(124,58,237,0.45)] transition-transform group-focus-within:scale-105">
+                    <Search className="h-3.5 w-3.5" strokeWidth={2.4} />
+                  </span>
                   <input
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search campaigns, leads, reports..."
+                    placeholder="Search campaigns, leads..."
                     aria-label="Global workspace search"
-                    className="h-11 w-full rounded-full border border-violet-200/90 bg-white/95 pl-11 pr-9 text-[13px] text-slate-800 shadow-[0_2px_10px_rgba(109,40,217,0.05)] placeholder:text-slate-400 transition focus:border-violet-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-violet-500/10"
+                    className="h-10 w-full rounded-full border border-white/95 bg-gradient-to-b from-violet-50/70 to-white/95 pl-10 pr-8 text-[12.5px] font-medium text-slate-800 shadow-[inset_0_2px_6px_rgba(91,33,182,0.08),0_2px_8px_rgba(109,40,217,0.05)] placeholder:text-slate-400 transition focus:border-violet-300 focus:bg-white focus:outline-none focus:ring-4 focus:ring-violet-500/12"
                   />
                   {searchQuery.trim().length > 0 && (
                     <button
                       type="button"
                       aria-label="Clear workspace search"
                       onClick={() => setSearchQuery("")}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-violet-100 hover:text-violet-700"
                     >
                       <X className="h-4 w-4" strokeWidth={2.2} />
                     </button>
                   )}
                   {searchQuery.trim().length > 0 && (
-                    <div className="absolute left-0 right-0 top-13 z-40 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl">
+                    <div className="absolute left-0 right-0 top-13 z-40 rounded-2xl border border-white bg-white/95 p-3 shadow-[0_20px_40px_-14px_rgba(91,33,182,0.28)] backdrop-blur-xl">
                       {searching ? (
                         <p className="text-xs text-slate-500">Searching...</p>
                       ) : !hasSearchHits ? (
@@ -733,7 +761,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   )}
                 </div>
 
-                {/* Bell Icon */}
+                {/* Glossy AI Copilot Quick Pill */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifOpen(false);
+                    setProfileMenuOpen(false);
+                    openAiAssistant();
+                  }}
+                  className="cielora-header-gloss-btn font-display hidden h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12.5px] font-extrabold text-white sm:inline-flex"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-fuchsia-200" strokeWidth={2.2} />
+                  <span>Ask Cielora</span>
+                </button>
+
+                {/* 3D Wet-Glass Bell Sphere */}
                 <div className="relative">
                   <button
                     type="button"
@@ -742,15 +784,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       setNotifOpen((v) => !v);
                       setProfileMenuOpen(false);
                     }}
-                    className="relative flex h-11 w-11 items-center justify-center rounded-full border border-violet-200/90 bg-white/95 text-slate-700 shadow-[0_2px_10px_rgba(109,40,217,0.05)] transition hover:border-violet-300 hover:bg-violet-50/70 hover:text-violet-700"
+                    className="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white bg-gradient-to-b from-white to-violet-50/90 text-violet-700 shadow-[inset_0_2px_0_rgba(255,255,255,0.98),0_8px_18px_-8px_rgba(91,33,182,0.28)] transition duration-200 hover:-translate-y-0.5 hover:scale-105 hover:text-violet-900"
                   >
-                    <Bell className="h-[22px] w-[22px]" strokeWidth={2} />
+                    <Bell className="h-[19px] w-[19px]" strokeWidth={2.1} />
                     {unreadCount > 0 && (
-                      <span className="absolute top-2.5 right-2.5 h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-white" />
+                      <span className="absolute top-2 right-2.5 h-2 w-2 rounded-full bg-gradient-to-r from-[#FF4CA6] to-[#E11D48] ring-2 ring-white shadow-[0_0_8px_rgba(244,63,94,0.65)]" />
                     )}
                   </button>
                   {notifOpen && (
-                    <div className="absolute right-0 mt-2.5 w-80 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl z-40">
+                    <div className="absolute right-0 z-40 mt-2.5 w-80 rounded-2xl border border-white bg-white/95 p-4 shadow-[0_20px_40px_-14px_rgba(91,33,182,0.28)] backdrop-blur-xl">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-slate-900">
                           Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
@@ -795,7 +837,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   )}
                 </div>
 
-                {/* Profile Menu Pill */}
+                {/* Wet-Glass Profile Jelly Pill */}
                 <div className="relative">
                   <button
                     type="button"
@@ -803,24 +845,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       setProfileMenuOpen((v) => !v);
                       setNotifOpen(false);
                     }}
-                    className="flex h-11 items-center gap-2.5 rounded-full border border-violet-200/90 bg-white/95 py-1 pl-1 pr-3.5 shadow-[0_2px_10px_rgba(109,40,217,0.05)] transition hover:border-violet-300 hover:bg-white"
+                    className="flex h-10 cursor-pointer items-center gap-2 rounded-full border border-white bg-gradient-to-b from-white to-violet-50/90 py-1 pl-1 pr-3 shadow-[inset_0_2px_0_rgba(255,255,255,0.98),0_8px_18px_-8px_rgba(91,33,182,0.26)] transition duration-200 hover:-translate-y-0.5 hover:border-violet-200"
                   >
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#6D28D9] via-[#7C3AED] to-[#A855F7] text-xs font-bold text-white shadow-xs ring-2 ring-violet-100">
+                    <span className="relative flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#FF4CA6] via-[#9333EA] to-[#6D28D9] text-[11px] font-extrabold text-white shadow-[inset_0_2px_2px_rgba(255,255,255,0.55),0_4px_10px_-2px_rgba(147,51,234,0.55)] ring-2 ring-white">
                       {initials}
                     </span>
-                    <div className="hidden sm:block text-left leading-tight">
-                      <div className="text-[12.5px] font-bold text-slate-900">
+                    <div className="hidden text-left leading-tight sm:block">
+                      <div className="max-w-[120px] truncate text-[12px] font-bold text-slate-900">
                         {user.fullName}
                       </div>
-                      <div className="text-[10.5px] font-medium text-slate-500">
-                        {user.workspaceName}
+                      <div className="max-w-[120px] truncate text-[10px] font-semibold text-violet-600/85">
+                        {user.email}
                       </div>
                     </div>
                     <ChevronDown
-                      className={`h-[18px] w-[18px] text-slate-500 transition-transform ${
+                      className={`h-4 w-4 text-violet-500 transition-transform duration-200 ${
                         profileMenuOpen ? "rotate-180" : ""
                       }`}
-                      strokeWidth={2.2}
+                      strokeWidth={2.3}
                     />
                   </button>
 

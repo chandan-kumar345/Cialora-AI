@@ -25,6 +25,9 @@ interface WorkspaceContextValue {
   aiInitialPrompt: string;
   upgradeOpen: boolean;
   setUpgradeOpen: (open: boolean) => void;
+  themeKey: string;
+  setThemeKey: (key: string) => void;
+  colorWaveTick: number;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -40,6 +43,13 @@ export function WorkspaceProvider({
   const [aiOpen, setAiOpen] = useState(false);
   const [aiInitialPrompt, setAiInitialPrompt] = useState("");
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [themeKey, setThemeKeyState] = useState("lavender");
+  const [colorWaveTick, setColorWaveTick] = useState(0);
+
+  const setThemeKey = (key: string) => {
+    setThemeKeyState(key);
+    setColorWaveTick((c) => c + 1);
+  };
 
   const openAiAssistant = (prompt?: string) => {
     if (prompt) setAiInitialPrompt(prompt);
@@ -59,6 +69,9 @@ export function WorkspaceProvider({
         aiInitialPrompt,
         upgradeOpen,
         setUpgradeOpen,
+        themeKey,
+        setThemeKey,
+        colorWaveTick,
       }}
     >
       {children}

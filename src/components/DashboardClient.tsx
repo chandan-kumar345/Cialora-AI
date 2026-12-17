@@ -11,10 +11,6 @@ import {
   ChevronDown,
   ChevronRight,
   Eye,
-  Layers,
-  LayoutGrid,
-  Megaphone,
-  MessageSquare,
   MoreHorizontal,
   MousePointerClick,
   Send,
@@ -23,9 +19,16 @@ import {
   Trash2,
   Users,
   X,
-  Zap,
 } from "lucide-react";
-import { BotEmblem } from "@/components/BrandArtwork";
+import { BestIcon } from "@/components/landing/BestIcons";
+import {
+  PALETTES,
+  RoleIconKey,
+  RolePalette,
+} from "@/components/landing/cialoraData";
+import { GooSurface } from "@/components/landing/GooSurface";
+import { JellyCanvas } from "@/components/landing/JellyCanvas";
+import { SplitHeadline } from "@/components/landing/SplitTextReveal";
 import {
   CampaignDonutChart,
   PerformanceSeriesPoint,
@@ -75,96 +78,105 @@ interface OverviewPayload {
   drafts: number;
 }
 
-function AdsTriangleIcon({
-  className = "h-[26px] w-[26px]",
-}: {
-  className?: string;
-  strokeWidth?: number | string;
-}) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      className={className}
-      aria-hidden="true"
-    >
-      <line
-        x1="12"
-        y1="5.2"
-        x2="17.6"
-        y2="17.6"
-        stroke="#16A34A"
-        strokeWidth="4.2"
-        strokeLinecap="round"
-      />
-      <line
-        x1="12"
-        y1="5.2"
-        x2="6.4"
-        y2="17.6"
-        stroke="#22C55E"
-        strokeWidth="4.2"
-        strokeLinecap="round"
-      />
-      <circle cx="6.4" cy="17.6" r="2.7" fill="#15803D" />
-    </svg>
-  );
+interface DashboardModuleCard {
+  id: string;
+  themeKey: string;
+  title: string;
+  word: string;
+  desc: string;
+  href: string;
+  ctaLabel: string;
+  icon: RoleIconKey;
+  palette: RolePalette;
+  softJellyA: string;
+  softJellyB: string;
+  softWordColor: string;
 }
 
-const QUICK_MODULES = [
+const QUICK_MODULES: DashboardModuleCard[] = [
   {
+    id: "campaigns",
+    themeKey: "rose",
     title: "Campaigns",
-    desc: "Create & manage marketing campaigns",
+    word: "CAMPAIGN",
+    desc: "Create & launch omnichannel campaigns",
     href: "/campaigns",
-    icon: Megaphone,
-    bg: "from-[#F3EEFF] via-[#FAF7FF] to-white border-[#E5DBFF]",
-    iconBg:
-      "bg-gradient-to-br from-[#EFE6FF] to-[#DFCEFF] text-[#7C3AED] ring-1 ring-[#D4BCFF]/80 shadow-[0_6px_14px_-4px_rgba(124,58,237,0.28)]",
+    ctaLabel: "Create Campaign",
+    icon: "megaphone",
+    palette: PALETTES.rose,
+    softJellyA: "#FF5C9D",
+    softJellyB: "#DB2777",
+    softWordColor: "rgba(190, 24, 93, 0.36)",
   },
   {
-    title: "Social Marketing",
-    desc: "Plan, publish & track social media content",
+    id: "social",
+    themeKey: "berry",
+    title: "Viral Reels",
+    word: "REELS",
+    desc: "Script, publish & schedule vertical reels",
     href: "/social",
-    icon: Layers,
-    bg: "from-[#FFEFF6] via-[#FFF7FA] to-white border-[#FBD7E8]",
-    iconBg:
-      "bg-gradient-to-br from-[#FCE7F3] to-[#FAD1E6] text-[#DB2777] ring-1 ring-[#F7B5D5]/80 shadow-[0_6px_14px_-4px_rgba(236,72,153,0.26)]",
+    ctaLabel: "Open Reels Studio",
+    icon: "reels",
+    palette: PALETTES.berry,
+    softJellyA: "#9D7BFF",
+    softJellyB: "#6D28D9",
+    softWordColor: "rgba(91, 33, 182, 0.38)",
   },
   {
+    id: "ads",
+    themeKey: "ice",
     title: "Ads Manager",
-    desc: "Run & optimize paid ads (Meta, Google)",
+    word: "ADS RUN",
+    desc: "Run & optimize Meta and Google ad budgets",
     href: "/ads",
-    icon: AdsTriangleIcon,
-    bg: "from-[#E9FDF1] via-[#F4FEF8] to-white border-[#C8F5DB]",
-    iconBg:
-      "bg-gradient-to-br from-[#DCFCE7] to-[#BEF7D3] text-[#16A34A] ring-1 ring-[#8CEAB0]/80 shadow-[0_6px_14px_-4px_rgba(22,163,74,0.24)]",
+    ctaLabel: "Manage Paid Ads",
+    icon: "ads",
+    palette: PALETTES.ice,
+    softJellyA: "#38BDF8",
+    softJellyB: "#1D4ED8",
+    softWordColor: "rgba(29, 78, 216, 0.36)",
   },
   {
-    title: "Bulk Messaging",
-    desc: "Send WhatsApp, SMS & Email in bulk",
+    id: "messaging",
+    themeKey: "mint",
+    title: "Messaging",
+    word: "MESSAGING",
+    desc: "Send WhatsApp, SMS & Email broadcasts",
     href: "/messaging",
-    icon: MessageSquare,
-    bg: "from-[#EBF6FF] via-[#F5FAFF] to-white border-[#CFE9FF]",
-    iconBg:
-      "bg-gradient-to-br from-[#E0F2FE] to-[#C2E6FD] text-[#0284C7] ring-1 ring-[#8CD4FC]/80 shadow-[0_6px_14px_-4px_rgba(2,132,199,0.24)]",
+    ctaLabel: "Open Broadcasts",
+    icon: "message",
+    palette: PALETTES.mint,
+    softJellyA: "#2DD4BF",
+    softJellyB: "#059669",
+    softWordColor: "rgba(4, 120, 87, 0.36)",
   },
   {
+    id: "leads",
+    themeKey: "sunshine",
     title: "Leads CRM",
-    desc: "Capture, manage & convert your leads",
+    word: "LEADS",
+    desc: "Capture, qualify & convert hot buyers",
     href: "/leads",
-    icon: Users,
-    bg: "from-[#FFF4E5] via-[#FFFAF2] to-white border-[#FCE2BA]",
-    iconBg:
-      "bg-gradient-to-br from-[#FEF3C7] to-[#FDE29A] text-[#D97706] ring-1 ring-[#FCD06B]/80 shadow-[0_6px_14px_-4px_rgba(217,119,6,0.24)]",
+    ctaLabel: "View Leads CRM",
+    icon: "leads",
+    palette: PALETTES.sunshine,
+    softJellyA: "#FBBF24",
+    softJellyB: "#D97706",
+    softWordColor: "rgba(180, 83, 9, 0.36)",
   },
   {
+    id: "automation",
+    themeKey: "lavender",
     title: "Automation",
-    desc: "Set up auto messages & customer journeys",
+    word: "AUTOMATE",
+    desc: "Trigger instant 24/7 customer journeys",
     href: "/automation",
-    icon: Zap,
-    bg: "from-[#F5EEFF] via-[#FAF7FF] to-white border-[#E4D7FF]",
-    iconBg:
-      "bg-gradient-to-br from-[#EDE9FE] to-[#D9CEFD] text-[#6D28D9] ring-1 ring-[#C3B1FC]/80 shadow-[0_6px_14px_-4px_rgba(109,40,217,0.26)]",
+    ctaLabel: "Build Flows",
+    icon: "automation",
+    palette: PALETTES.lavender,
+    softJellyA: "#818CF8",
+    softJellyB: "#4338CA",
+    softWordColor: "rgba(67, 56, 202, 0.36)",
   },
 ];
 
@@ -186,6 +198,8 @@ export function DashboardClient({
     useState<CampaignRecord[]>(initialCampaigns);
   const [loadingPerf, setLoadingPerf] = useState(false);
 
+  const [activeModIdx, setActiveModIdx] = useState(0);
+  const [morphSignal, setMorphSignal] = useState(0);
   const [featuresOpen, setFeaturesOpen] = useState(false);
   const [rangeMenuOpen, setRangeMenuOpen] = useState(false);
   const [detailCampaign, setDetailCampaign] =
@@ -193,6 +207,40 @@ export function DashboardClient({
   const [telemetryCampaign, setTelemetryCampaign] =
     useState<CampaignRecord | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+
+  const activeMod = QUICK_MODULES[activeModIdx];
+  // Calm Pearl-Glass dashboard chrome; only the 3D Hero jelly morphs smoothly across pastel module tints
+  const palette = {
+    bg: "#F6F3FF",
+    spot: "#ECE4FF",
+    wall: "#FAF8FF",
+    ink: "#160A36",
+    muted: "#4A337D",
+    jellyA: activeMod.softJellyA,
+    jellyB: activeMod.softJellyB,
+    jellyRim: "#EDE9FE",
+    darkPill: "#1A0D3D",
+    darkPillEdge: "#351A73",
+    accent: "#6D28D9",
+    wordColor: activeMod.softWordColor,
+    wordStrokeColor: "rgba(255, 255, 255, 0.85)",
+  };
+
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      setActiveModIdx((prev) => (prev + 1) % QUICK_MODULES.length);
+      setMorphSignal((s) => s + 1);
+    }, 10000);
+
+    return () => window.clearInterval(timer);
+  }, []);
 
   const refreshAll = useCallback(
     async (selectedRange = range) => {
@@ -248,8 +296,8 @@ export function DashboardClient({
         (performance.deltas.sentPct ?? 0) >= 0
           ? "text-emerald-600"
           : "text-rose-600",
-      cardBg: "bg-[#F5F2FF] border-[#E7E0FF]",
-      iconBg: "bg-white text-violet-600 ring-1 ring-violet-200/80 shadow-xs",
+      cardBg: "from-[#F5F0FF]/90 to-white/90 border-white",
+      iconBg: "bg-gradient-to-br from-[#8B5CF6] to-[#6D28D9] text-white",
       icon: Send,
     },
     {
@@ -257,8 +305,8 @@ export function DashboardClient({
       value: formatNumber(performance.totals.delivered, user.locale),
       sub: `${performance.totals.deliveryRate}%`,
       subTone: "text-emerald-600",
-      cardBg: "bg-[#ECFCF3] border-[#CFF7E0]",
-      iconBg: "bg-[#16A34A] text-white shadow-sm",
+      cardBg: "from-[#E8FCF1]/90 to-white/90 border-white",
+      iconBg: "bg-gradient-to-br from-[#10B981] to-[#059669] text-white",
       icon: CheckCircle2,
     },
     {
@@ -269,8 +317,8 @@ export function DashboardClient({
         (performance.deltas.clicksPct ?? 0) >= 0
           ? "text-emerald-600"
           : "text-rose-600",
-      cardBg: "bg-[#F2F5FF] border-[#DEE5FF]",
-      iconBg: "bg-white text-indigo-600 ring-1 ring-indigo-200/80 shadow-xs",
+      cardBg: "from-[#EAF3FF]/90 to-white/90 border-white",
+      iconBg: "bg-gradient-to-br from-[#0EA5E9] to-[#2563EB] text-white",
       icon: MousePointerClick,
     },
     {
@@ -281,8 +329,8 @@ export function DashboardClient({
         (performance.deltas.leadsPct ?? 0) >= 0
           ? "text-emerald-600"
           : "text-rose-600",
-      cardBg: "bg-[#FFF8EB] border-[#FDE9C2]",
-      iconBg: "bg-white text-amber-600 ring-1 ring-amber-200/80 shadow-xs",
+      cardBg: "from-[#FFF6DB]/90 to-white/90 border-white",
+      iconBg: "bg-gradient-to-br from-[#F59E0B] to-[#EA580C] text-white",
       icon: Users,
     },
     {
@@ -297,114 +345,170 @@ export function DashboardClient({
         (performance.deltas.revenuePct ?? 0) >= 0
           ? "text-emerald-600"
           : "text-rose-600",
-      cardBg: "bg-[#FFF3E8] border-[#FEDFC5]",
-      iconBg: "bg-[#F59E0B] text-white shadow-sm",
+      cardBg: "from-[#FFE8F2]/90 to-white/90 border-white",
+      iconBg: "bg-gradient-to-br from-[#FF3B8E] to-[#C026D3] text-white",
       currencyBadge: currencyMeta.symbol,
     },
   ];
 
   return (
-    <div className="space-y-3.5">
-      {/* 1. Hero Banner in clean purple & white shades */}
-      <section className="cielora-hero-bg relative overflow-hidden rounded-[22px] border border-violet-200/80 px-6 py-4 text-slate-900 shadow-[0_14px_38px_-14px_rgba(124,58,237,0.2)] sm:px-7">
-        <div className="relative z-10 flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
-          <div className="max-w-[530px] py-0.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-200 bg-white/90 px-3.5 py-1 text-[11px] font-semibold text-[#6D28D9] shadow-xs backdrop-blur">
-              <span>AI-Powered Marketing Suite</span>
-              <Sparkles className="h-4 w-4 text-[#7C3AED]" />
-            </span>
+    <div className="space-y-4">
+      {/* 1. Interactive Jelly-Morphism AI Command Hero Banner */}
+      <GooSurface
+        variant="tinted"
+        shape="card"
+        tintColor={`${palette.wall}F2`}
+        accentColor={`${palette.bg}D8`}
+        bulge={2.4}
+        className="backdrop-blur-xl transition-colors duration-700"
+        contentClassName="px-5 py-5 sm:px-8 sm:py-6"
+      >
+        <div className="grid grid-cols-1 items-center gap-5 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <SplitHeadline
+              as="h2"
+              text="Run Smarter Campaigns, Grow Your Business"
+              className="font-display text-[clamp(1.6rem,3vw,2.45rem)] font-black leading-[1.06] tracking-[-0.03em]"
+            />
 
-            <h2 className="mt-2.5 text-2xl font-extrabold tracking-tight text-[#160C2E] sm:text-[31px] sm:leading-[1.12]">
-              Run Smarter Campaigns,
-              <span className="block bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#9333EA] bg-clip-text text-transparent">
-                Grow Your Business
-              </span>
-            </h2>
-
-            <p className="mt-2 text-[12.5px] leading-relaxed text-slate-600">
-              Create, automate and track marketing campaigns across WhatsApp,
-              SMS, Email, Social Media and Paid Ads — all in one place.
+            <p
+              className="mt-2.5 max-w-[540px] text-xs font-medium leading-relaxed sm:text-[13.5px]"
+              style={{ color: palette.muted }}
+            >
+              {activeMod.desc} &mdash; Cielora orchestrates every campaign channel automatically.
             </p>
 
-            <div className="mt-3.5 flex flex-wrap items-center gap-3">
-              <Link
-                href="/campaigns/new"
-                className="cielora-ai-btn inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold text-white transition"
-              >
-                <span>Create Campaign</span>
-                <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <Link href="/campaigns/new" className="focus:outline-none">
+                <GooSurface
+                  variant="dark"
+                  shape="pill"
+                  interactive
+                  tintColor={palette.darkPillEdge}
+                  accentColor={palette.darkPill}
+                  contentClassName="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-black text-white"
+                >
+                  <span className="font-display">Create Campaign</span>
+                  <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
+                </GooSurface>
               </Link>
+
+              {activeMod.href !== "/campaigns" && (
+                <Link href={activeMod.href} className="focus:outline-none">
+                  <GooSurface
+                    variant="light"
+                    shape="pill"
+                    interactive
+                    contentClassName="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-extrabold"
+                  >
+                    <span style={{ color: palette.ink }}>{activeMod.ctaLabel}</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </GooSurface>
+                </Link>
+              )}
+
               <button
                 type="button"
                 onClick={() => setFeaturesOpen(true)}
-                className="inline-flex items-center gap-2 rounded-full border border-violet-200 bg-white/90 px-5 py-2.5 text-xs font-semibold text-[#4C1D95] shadow-xs transition hover:bg-white"
+                className="cursor-pointer focus:outline-none"
               >
-                <span>Explore Features</span>
-                <LayoutGrid className="h-4 w-4 text-[#7C3AED]" />
+                <GooSurface
+                  variant="light"
+                  shape="pill"
+                  interactive
+                  contentClassName="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold"
+                >
+                  <span style={{ color: palette.ink }}>Explore Features</span>
+                </GooSurface>
               </button>
             </div>
           </div>
 
-          <div className="hidden md:flex shrink-0 items-center justify-end md:w-[44%] lg:w-[46%]">
-            <img
-              src="/images/hero-showcase-3d.png"
-              alt="Cielora AI omnichannel marketing suite"
-              className="h-[200px] lg:h-[220px] w-auto max-w-full object-contain drop-shadow-[0_14px_28px_rgba(109,40,217,0.18)] select-none"
+          {/* Right Live Interactive 3D Sculpted Jelly Showcase */}
+          <div className="relative h-[240px] w-full sm:h-[275px] lg:col-span-5">
+            <JellyCanvas
+              mode="companion"
+              colorA={palette.jellyA}
+              colorB={palette.jellyB}
+              bgWord={activeMod.word}
+              bgWordColor={palette.wordColor}
+              bgWordStrokeColor={palette.wordStrokeColor}
+              icon={activeMod.icon}
+              roleLabel={activeMod.title}
+              morphSignal={morphSignal}
+              showFluidBackdrop={false}
+              enableColorWave={false}
+              fluidColor={palette.spot}
+              showEyes
+              interactive
             />
           </div>
         </div>
-      </section>
+      </GooSurface>
 
-      {/* 2. 6 Quick Action Cards Row */}
+      {/* 2. 6 Wet-Glass Quick Module Shortcut Cards */}
       <section aria-label="Quick module shortcuts">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-          {QUICK_MODULES.map((mod) => {
-            const Icon = mod.icon;
-            return (
-              <Link
-                key={mod.title}
-                href={mod.href}
-                className={`group rounded-2xl border bg-gradient-to-b ${mod.bg} p-4 shadow-[0_4px_18px_rgba(15,23,42,0.03)] transition hover:-translate-y-0.5 hover:shadow-md`}
-              >
-                <div className="flex items-center justify-between">
-                  <span
-                    className={`flex h-12 w-12 items-center justify-center rounded-2xl transition-transform duration-200 group-hover:scale-105 ${mod.iconBg}`}
-                  >
-                    <Icon className="h-[26px] w-[26px]" strokeWidth={2} />
-                  </span>
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/85 text-slate-400 ring-1 ring-slate-200/70 transition group-hover:bg-violet-600 group-hover:text-white group-hover:ring-violet-600">
-                    <ChevronRight
-                      className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
-                      strokeWidth={2.2}
-                    />
-                  </span>
-                </div>
-                <h3 className="mt-3 text-[13.5px] font-bold text-slate-900">
-                  {mod.title}
-                </h3>
-                <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
-                  {mod.desc}
-                </p>
-              </Link>
-            );
-          })}
+          {QUICK_MODULES.map((mod) => (
+            <Link
+              key={mod.id}
+              href={mod.href}
+              className="group relative overflow-hidden rounded-[24px] border border-white/90 bg-white/75 p-4 shadow-[0_10px_28px_-14px_rgba(31,15,66,0.14)] backdrop-blur-md transition-all duration-300 hover:-translate-y-1 hover:bg-white/90 hover:shadow-[0_18px_36px_-14px_rgba(31,15,66,0.2)]"
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full opacity-45 blur-xl transition-opacity group-hover:opacity-75"
+                style={{ backgroundColor: mod.palette.spot }}
+              />
+              <div className="relative flex items-center justify-between">
+                <span
+                  className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/90 shadow-sm transition-transform duration-300 group-hover:scale-110"
+                  style={{
+                    background: `linear-gradient(145deg, ${mod.palette.wall}, ${mod.palette.spot})`,
+                  }}
+                >
+                  <BestIcon
+                    icon={mod.icon}
+                    className="h-6 w-6"
+                    accentA={mod.palette.jellyA}
+                    accentB={mod.palette.jellyB}
+                  />
+                </span>
+                <span className="flex h-7 w-7 items-center justify-center rounded-full border border-white/90 bg-white/85 text-slate-500 transition-colors group-hover:bg-slate-900 group-hover:text-white">
+                  <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
+                </span>
+              </div>
+              <h3 className="relative mt-3 font-display text-sm font-black tracking-tight text-slate-900">
+                {mod.title}
+              </h3>
+              <p className="relative mt-0.5 text-[11px] leading-snug text-slate-600">
+                {mod.desc}
+              </p>
+            </Link>
+          ))}
         </div>
       </section>
 
       {/* 3. Row 1: Marketing Performance (8 cols) + Campaign Overview (4 cols) */}
-      <section className="grid grid-cols-1 gap-4 xl:grid-cols-12 items-stretch">
-        {/* Marketing Performance Card */}
-        <div className="xl:col-span-8 rounded-[22px] border border-slate-200/80 bg-white p-4.5 sm:p-5 shadow-[0_6px_26px_rgba(15,23,42,0.03)]">
+      <section className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-12">
+        {/* Marketing Performance Glass Card */}
+        <div className="xl:col-span-8 rounded-[28px] border border-white/90 bg-white/80 p-5 shadow-[0_14px_34px_-16px_rgba(31,15,66,0.14)] backdrop-blur-lg">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-2xl border border-violet-200/80 bg-gradient-to-br from-violet-50 to-purple-100/80 text-[#7C3AED] shadow-xs">
+              <span
+                className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white shadow-xs"
+                style={{
+                  background: `linear-gradient(145deg, ${palette.wall}, ${palette.spot})`,
+                  color: palette.accent,
+                }}
+              >
                 <BarChart2 className="h-5 w-5" strokeWidth={2} />
               </span>
-              <h2 className="text-[15.5px] font-bold text-slate-900">
+              <h2 className="font-display text-base font-black text-slate-900 sm:text-lg">
                 Marketing Performance
               </h2>
               {loadingPerf && (
-                <span className="text-[11px] font-medium text-violet-600">
+                <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-bold text-violet-600 shadow-2xs">
                   Syncing...
                 </span>
               )}
@@ -416,7 +520,7 @@ export function DashboardClient({
                 aria-label="Analytics time range"
                 aria-expanded={rangeMenuOpen}
                 onClick={() => setRangeMenuOpen((v) => !v)}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus:border-violet-500 focus:outline-none"
+                className="inline-flex items-center gap-2 rounded-full border border-white/90 bg-white/90 px-4 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-white focus:outline-none"
               >
                 <Calendar className="h-4 w-4 text-slate-500" />
                 <span>
@@ -431,7 +535,7 @@ export function DashboardClient({
                 <ChevronDown className="h-4 w-4 text-slate-500" />
               </button>
               {rangeMenuOpen && (
-                <div className="absolute right-0 top-10 z-20 w-36 rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
+                <div className="absolute right-0 top-11 z-20 w-40 rounded-2xl border border-white/90 bg-white/95 p-1.5 shadow-xl backdrop-blur-md">
                   {[
                     { value: "7d", label: "Last 7 Days" },
                     { value: "30d", label: "Last 30 Days" },
@@ -445,10 +549,10 @@ export function DashboardClient({
                         setRange(opt.value);
                         setRangeMenuOpen(false);
                       }}
-                      className={`block w-full rounded-lg px-2.5 py-1.5 text-left text-xs font-medium ${
+                      className={`block w-full rounded-xl px-3 py-1.5 text-left text-xs font-bold ${
                         range === opt.value
-                          ? "bg-violet-50 font-semibold text-violet-700"
-                          : "text-slate-700 hover:bg-slate-50"
+                          ? "bg-slate-900 text-white"
+                          : "text-slate-700 hover:bg-slate-100"
                       }`}
                     >
                       {opt.label}
@@ -459,55 +563,63 @@ export function DashboardClient({
             </div>
           </div>
 
-          {/* 5 Compact Horizontal KPI Cards matching reference image */}
-          <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+          {/* 5 Wet-Glass KPI Capsules */}
+          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
             {kpiCards.map((card) => {
               const Icon = card.icon;
               return (
                 <div
                   key={card.label}
-                  className={`flex items-center gap-2.5 rounded-2xl border px-2.5 py-2.5 ${card.cardBg}`}
+                  className={`flex flex-col justify-between rounded-2xl border bg-gradient-to-br ${card.cardBg} px-3 py-2.5 shadow-xs`}
                 >
-                  <span
-                    className={`flex h-9 w-9 2xl:h-10 2xl:w-10 shrink-0 items-center justify-center rounded-full text-[15px] font-extrabold ${card.iconBg}`}
-                  >
-                    {card.currencyBadge ? (
-                      card.currencyBadge
-                    ) : Icon ? (
-                      <Icon className="h-[19px] w-[19px]" strokeWidth={2.1} />
-                    ) : null}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="truncate text-[10.5px] font-medium text-slate-600">
-                      {card.label}
-                    </div>
-                    <div className="text-[15px] font-extrabold tracking-tight text-slate-900 tabular-nums leading-tight">
-                      {card.value}
-                    </div>
-                    <div className={`text-[10px] font-bold ${card.subTone}`}>
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black shadow-sm ${card.iconBg}`}
+                    >
+                      {card.currencyBadge ? (
+                        card.currencyBadge
+                      ) : Icon ? (
+                        <Icon className="h-3.5 w-3.5" strokeWidth={2.3} />
+                      ) : null}
+                    </span>
+                    <span className={`text-[10.5px] font-extrabold ${card.subTone}`}>
                       {card.sub}
-                    </div>
+                    </span>
+                  </div>
+                  <div className="mt-2 font-display text-lg font-black leading-none tracking-tight text-slate-900 tabular-nums">
+                    {card.value}
+                  </div>
+                  <div className="mt-1 text-[11px] font-bold leading-tight text-slate-600">
+                    {card.label}
                   </div>
                 </div>
               );
             })}
           </div>
 
-          <PerformanceSplineChart
-            series={performance.series}
-            hasData={performance.hasData}
-            locale={user.locale}
-            timezone={user.timezone}
-          />
+          <div className="mt-2">
+            <PerformanceSplineChart
+              series={performance.series}
+              hasData={performance.hasData}
+              locale={user.locale}
+              timezone={user.timezone}
+            />
+          </div>
         </div>
 
-        {/* Campaign Overview Donut Card */}
-        <div className="xl:col-span-4 flex flex-col justify-center rounded-[22px] border border-slate-200/80 bg-white p-5 shadow-[0_6px_26px_rgba(15,23,42,0.03)]">
+        {/* Campaign Overview Donut Glass Card */}
+        <div className="xl:col-span-4 flex flex-col justify-center rounded-[28px] border border-white/90 bg-white/80 p-5 shadow-[0_14px_34px_-16px_rgba(31,15,66,0.14)] backdrop-blur-lg">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl border border-violet-200/80 bg-gradient-to-br from-violet-50 to-purple-100/80 text-[#7C3AED] shadow-xs">
+            <span
+              className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white shadow-xs"
+              style={{
+                background: `linear-gradient(145deg, ${palette.wall}, ${palette.spot})`,
+                color: palette.accent,
+              }}
+            >
               <Target className="h-5 w-5" strokeWidth={2} />
             </span>
-            <h2 className="text-[15.5px] font-bold text-slate-900">
+            <h2 className="font-display text-base font-black text-slate-900 sm:text-lg">
               Campaign Overview
             </h2>
           </div>
@@ -518,64 +630,85 @@ export function DashboardClient({
         </div>
       </section>
 
-      {/* 4. Row 2: Recent Campaigns (8 cols) + Cielora AI Assistant (4 cols) */}
-      <section className="grid grid-cols-1 gap-4 xl:grid-cols-12 items-stretch">
-        {/* Recent Campaigns Table */}
-        <div className="xl:col-span-8 rounded-[22px] border border-slate-200/80 bg-white p-4.5 sm:p-5 shadow-[0_6px_26px_rgba(15,23,42,0.03)]">
+      {/* 4. Row 2: Recent Campaigns (8 cols) + Cielora Jelly AI Assistant (4 cols) */}
+      <section className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-12">
+        {/* Recent Campaigns Glass Table */}
+        <div className="xl:col-span-8 rounded-[28px] border border-white/90 bg-white/80 p-5 shadow-[0_14px_34px_-16px_rgba(31,15,66,0.14)] backdrop-blur-lg">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-2xl border border-violet-200/80 bg-gradient-to-br from-violet-50 to-purple-100/80 text-[#7C3AED] shadow-xs">
-                <Layers className="h-5 w-5" strokeWidth={2} />
+              <span
+                className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white shadow-xs"
+                style={{
+                  background: `linear-gradient(145deg, ${palette.wall}, ${palette.spot})`,
+                  color: palette.accent,
+                }}
+              >
+                <BestIcon
+                  icon="megaphone"
+                  className="h-5 w-5"
+                  accentA={palette.jellyA}
+                  accentB={palette.jellyB}
+                />
               </span>
-              <h2 className="text-[15.5px] font-bold text-slate-900">
+              <h2 className="font-display text-base font-black text-slate-900 sm:text-lg">
                 Recent Campaigns
               </h2>
             </div>
 
             <Link
               href="/campaigns"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#7C3AED] hover:text-violet-800"
+              className="inline-flex items-center gap-1 rounded-full bg-white/90 px-3 py-1.5 text-xs font-extrabold shadow-2xs transition hover:bg-white"
+              style={{ color: palette.accent }}
             >
               <span>View All</span>
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
           {campaigns.length === 0 ? (
-            <div className="mt-3.5 rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 px-6 py-6 text-center">
-              <p className="text-sm font-bold text-slate-800">
+            <div className="mt-4 rounded-3xl border border-dashed border-slate-300/80 bg-white/60 px-6 py-7 text-center">
+              <p className="font-display text-base font-black text-slate-800">
                 Your workspace has no campaigns yet
               </p>
-              <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
+              <p className="mx-auto mt-1 max-w-md text-xs text-slate-600">
                 No dummy data is preloaded into your account. Create your first
                 real campaign to track deliveries, clicks, leads, and revenue in{" "}
                 {user.currency}.
               </p>
               <Link
                 href="/campaigns/new"
-                className="cielora-gradient-btn mt-3.5 inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-bold text-white"
+                className="mt-4 inline-block focus:outline-none"
               >
-                <span>Create First Campaign</span>
-                <ArrowRight className="h-3.5 w-3.5" />
+                <GooSurface
+                  variant="dark"
+                  shape="pill"
+                  interactive
+                  tintColor={palette.darkPillEdge}
+                  accentColor={palette.darkPill}
+                  contentClassName="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-black text-white"
+                >
+                  <span className="font-display">Create First Campaign</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </GooSurface>
               </Link>
             </div>
           ) : (
             <div className="mt-3 overflow-x-auto">
-              <table className="w-full text-left text-[10.5px]">
+              <table className="w-full text-left text-[11px]">
                 <thead>
-                  <tr className="border-b border-slate-100 text-[10px] font-semibold text-slate-500">
+                  <tr className="border-b border-slate-200/70 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                     <th className="py-2 pr-1.5">Campaign Name</th>
-                    <th className="py-2 px-1">Channel</th>
-                    <th className="py-2 px-1">Type</th>
-                    <th className="py-2 px-1 text-right">Sent</th>
-                    <th className="py-2 px-1 text-right">Delivered</th>
-                    <th className="py-2 px-1 text-right">Clicks</th>
-                    <th className="py-2 px-1 text-right">Leads</th>
-                    <th className="py-2 px-1">Status</th>
+                    <th className="px-1 py-2">Channel</th>
+                    <th className="px-1 py-2">Type</th>
+                    <th className="px-1 py-2 text-right">Sent</th>
+                    <th className="px-1 py-2 text-right">Delivered</th>
+                    <th className="px-1 py-2 text-right">Clicks</th>
+                    <th className="px-1 py-2 text-right">Leads</th>
+                    <th className="px-1 py-2">Status</th>
                     <th className="py-2 pl-1 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-200/50">
                   {campaigns.map((camp) => {
                     const delPct =
                       camp.sentCount > 0
@@ -584,7 +717,7 @@ export function DashboardClient({
                           ) / 10
                         : 0;
                     return (
-                      <tr key={camp.id} className="hover:bg-slate-50/70">
+                      <tr key={camp.id} className="hover:bg-white/65">
                         <td className="py-2 pr-1.5">
                           <div className="flex items-center gap-2">
                             <CampaignThumbnail
@@ -592,10 +725,10 @@ export function DashboardClient({
                               className="h-7 w-9 rounded-lg"
                             />
                             <div className="min-w-0">
-                              <div className="truncate font-bold text-slate-900 max-w-[118px]">
+                              <div className="max-w-[126px] truncate font-bold text-slate-900">
                                 {camp.name}
                               </div>
-                              <div className="text-[9.5px] text-slate-400 whitespace-nowrap">
+                              <div className="whitespace-nowrap text-[9.5px] text-slate-500">
                                 {formatDate(
                                   camp.createdAt,
                                   user.timezone,
@@ -605,24 +738,24 @@ export function DashboardClient({
                             </div>
                           </div>
                         </td>
-                        <td className="py-2 px-1">
+                        <td className="px-1 py-2">
                           <ChannelBadge channel={camp.channel} />
                         </td>
-                        <td className="py-2 px-1">
+                        <td className="px-1 py-2">
                           <TypeBadge type={camp.type} />
                         </td>
-                        <td className="py-2 px-1 text-right font-semibold text-slate-800 tabular-nums whitespace-nowrap">
+                        <td className="whitespace-nowrap px-1 py-2 text-right font-semibold tabular-nums text-slate-800">
                           {camp.sentCount > 0
                             ? formatNumber(camp.sentCount, user.locale)
                             : "—"}
                         </td>
-                        <td className="py-2 px-1 text-right tabular-nums whitespace-nowrap">
+                        <td className="whitespace-nowrap px-1 py-2 text-right tabular-nums">
                           {camp.deliveredCount > 0 ? (
                             <div>
                               <div className="font-semibold text-slate-800">
                                 {formatNumber(camp.deliveredCount, user.locale)}
                               </div>
-                              <div className="text-[9px] text-slate-400">
+                              <div className="text-[9px] text-slate-500">
                                 ({delPct}%)
                               </div>
                             </div>
@@ -630,22 +763,22 @@ export function DashboardClient({
                             "—"
                           )}
                         </td>
-                        <td className="py-2 px-1 text-right font-semibold text-slate-800 tabular-nums whitespace-nowrap">
+                        <td className="whitespace-nowrap px-1 py-2 text-right font-semibold tabular-nums text-slate-800">
                           {formatNumber(camp.clickCount, user.locale)}
                         </td>
-                        <td className="py-2 px-1 text-right font-semibold text-slate-800 tabular-nums whitespace-nowrap">
+                        <td className="whitespace-nowrap px-1 py-2 text-right font-semibold tabular-nums text-slate-800">
                           {formatNumber(camp.leadCount, user.locale)}
                         </td>
-                        <td className="py-2 px-1">
+                        <td className="px-1 py-2">
                           <StatusBadge status={camp.status} />
                         </td>
-                        <td className="relative py-2 pl-1 text-right whitespace-nowrap">
+                        <td className="relative whitespace-nowrap py-2 pl-1 text-right">
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
                               title="View campaign details"
                               onClick={() => setDetailCampaign(camp)}
-                              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                              className="rounded-lg p-1.5 text-slate-500 hover:bg-white hover:text-slate-900"
                             >
                               <Eye className="h-4 w-4" />
                             </button>
@@ -657,20 +790,20 @@ export function DashboardClient({
                                   cur === camp.id ? null : camp.id
                                 )
                               }
-                              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                              className="rounded-lg p-1.5 text-slate-500 hover:bg-white hover:text-slate-900"
                             >
                               <MoreHorizontal className="h-4 w-4" />
                             </button>
                           </div>
                           {openMenuId === camp.id && (
-                            <div className="absolute right-0 top-10 z-20 w-40 rounded-xl border border-slate-200 bg-white p-1.5 text-left shadow-lg">
+                            <div className="absolute right-0 top-10 z-20 w-40 rounded-2xl border border-white/90 bg-white/95 p-1.5 text-left shadow-xl backdrop-blur-md">
                               <button
                                 type="button"
                                 onClick={() => {
                                   setOpenMenuId(null);
                                   setTelemetryCampaign(camp);
                                 }}
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-violet-50 hover:text-violet-700"
+                                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-violet-50 hover:text-violet-700"
                               >
                                 <Activity className="h-3.5 w-3.5" />
                                 <span>Record Telemetry</span>
@@ -678,7 +811,7 @@ export function DashboardClient({
                               <button
                                 type="button"
                                 onClick={() => handleDeleteCampaign(camp.id)}
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                                 <span>Delete Campaign</span>
@@ -695,18 +828,35 @@ export function DashboardClient({
           )}
         </div>
 
-        {/* Cielora AI Assistant Card */}
-        <div className="xl:col-span-4 cielora-ai-card flex flex-col justify-between rounded-[22px] border border-violet-100 p-5 shadow-[0_8px_28px_rgba(124,58,237,0.08)]">
-          <div className="flex items-center gap-4">
-            <BotEmblem size="md" />
+        {/* Cielora Jelly AI Assistant Card */}
+        <GooSurface
+          variant="tinted"
+          shape="card"
+          tintColor={`${palette.wall}EE`}
+          accentColor={`${palette.bg}E6`}
+          bulge={2}
+          className="xl:col-span-4 backdrop-blur-xl transition-colors duration-700"
+          contentClassName="flex h-full flex-col justify-between p-5"
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="h-[84px] w-[84px] shrink-0">
+              <JellyCanvas
+                mode="companion"
+                colorA={palette.jellyA}
+                colorB={palette.jellyB}
+                icon="crown"
+                showEyes
+                interactive
+              />
+            </div>
             <div>
-              <h2 className="text-[15.5px] font-bold text-slate-900">
+              <h2 className="font-display text-lg font-black text-slate-900">
                 Cielora AI{" "}
-                <span className="text-[#7C3AED]">Assistant</span>
+                <span style={{ color: palette.accent }}>Assistant</span>
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                Get smart suggestions, optimize campaigns, and grow faster with
-                AI.
+              <p className="mt-1 text-xs leading-relaxed text-slate-700">
+                Ask for live ROI analysis, WhatsApp reply scripts, or ad budget
+                optimization across your isolated data.
               </p>
             </div>
           </div>
@@ -714,12 +864,21 @@ export function DashboardClient({
           <button
             type="button"
             onClick={() => openAiAssistant()}
-            className="cielora-ai-btn mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full py-2.5 text-xs font-bold text-white transition"
+            className="mt-4 w-full cursor-pointer focus:outline-none"
           >
-            <span>Ask Cielora AI</span>
-            <Sparkles className="h-4 w-4 text-amber-300" />
+            <GooSurface
+              variant="dark"
+              shape="pill"
+              interactive
+              tintColor={palette.darkPillEdge}
+              accentColor={palette.darkPill}
+              contentClassName="flex items-center justify-center gap-2 py-2.5 text-xs font-black text-white"
+            >
+              <span className="font-display">Ask Cielora AI</span>
+              <Sparkles className="h-4 w-4 text-amber-300" />
+            </GooSurface>
           </button>
-        </div>
+        </GooSurface>
       </section>
 
       <RecordTelemetryModal
@@ -743,15 +902,15 @@ export function DashboardClient({
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
             onClick={() => setFeaturesOpen(false)}
           />
-          <div className="relative z-10 w-full max-w-2xl rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
+          <div className="relative z-10 w-full max-w-2xl rounded-3xl border border-white/90 bg-white/95 p-6 shadow-2xl backdrop-blur-xl">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-bold text-slate-900">
+                <h2 className="font-display text-lg font-black text-slate-900">
                   Cielora AI Global Suite Modules
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-600">
                   Every module below operates on live APIs isolated to{" "}
-                  <span className="font-semibold text-violet-600">
+                  <span className="font-bold text-violet-700">
                     {user.workspaceName}
                   </span>
                   .
@@ -766,31 +925,36 @@ export function DashboardClient({
               </button>
             </div>
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {QUICK_MODULES.map((mod) => {
-                const Icon = mod.icon;
-                return (
-                  <Link
-                    key={mod.title}
-                    href={mod.href}
-                    onClick={() => setFeaturesOpen(false)}
-                    className="flex items-start gap-3 rounded-2xl border border-slate-200 p-3.5 hover:border-violet-300 hover:bg-violet-50/40"
+              {QUICK_MODULES.map((mod) => (
+                <Link
+                  key={mod.id}
+                  href={mod.href}
+                  onClick={() => setFeaturesOpen(false)}
+                  className="flex items-start gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 transition hover:border-violet-300 hover:bg-violet-50/40"
+                >
+                  <span
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white shadow-xs"
+                    style={{
+                      background: `linear-gradient(145deg, ${mod.palette.wall}, ${mod.palette.spot})`,
+                    }}
                   >
-                    <span
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${mod.iconBg}`}
-                    >
-                      <Icon className="h-6 w-6" strokeWidth={2} />
-                    </span>
-                    <div>
-                      <div className="text-xs font-bold text-slate-900">
-                        {mod.title}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        {mod.desc}
-                      </div>
+                    <BestIcon
+                      icon={mod.icon}
+                      className="h-6 w-6"
+                      accentA={mod.palette.jellyA}
+                      accentB={mod.palette.jellyB}
+                    />
+                  </span>
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">
+                      {mod.title}
                     </div>
-                  </Link>
-                );
-              })}
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      {mod.desc}
+                    </div>
+                  </div>
+                </Link>
+              ))}
             </div>
           </div>
         </div>

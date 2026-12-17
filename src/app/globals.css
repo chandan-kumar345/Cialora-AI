@@ -1,8 +1,98 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Bagel Fat One";
+  src: url("/fonts/BagelFatOne-Regular.woff2") format("woff2");
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Figtree";
+  src: url("/fonts/Figtree-Variable.woff2") format("woff2");
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme {
-  --font-sans: "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-sans: "Figtree", "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Bagel Fat One", ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Plus Jakarta Sans", system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.font-display {
+  font-family: var(--font-display);
+  font-weight: 400;
+}
+
+@keyframes jellyFloat {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-7px) scale(1.018);
+  }
+}
+
+@keyframes jellyCharWobble {
+  0% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  26% {
+    transform: translate3d(0, 1px, 0) scale3d(1.08, 0.92, 1);
+  }
+  56% {
+    transform: translate3d(0, -2.5px, 0) scale3d(0.95, 1.06, 1);
+  }
+  80% {
+    transform: translate3d(0, 0.5px, 0) scale3d(1.02, 0.98, 1);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes jellyCharRipple {
+  0% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  35% {
+    transform: translate3d(0, -1.2px, 0) scale3d(0.97, 1.035, 1);
+  }
+  70% {
+    transform: translate3d(0, 0.5px, 0) scale3d(1.02, 0.985, 1);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.animate-jelly-float {
+  animation: jellyFloat 4.2s ease-in-out infinite;
+}
+
+.jelly-hover-char {
+  display: inline-block;
+  transform-origin: center bottom;
+  will-change: transform;
+}
+
+.jelly-hover-char[data-jelly-state="hit"] {
+  animation: jellyCharWobble 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.jelly-hover-char[data-jelly-state="ripple"] {
+  animation: jellyCharRipple 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-jelly-float,
+  .jelly-hover-char[data-jelly-state="hit"],
+  .jelly-hover-char[data-jelly-state="ripple"] {
+    animation: none;
+  }
 }
 
 :root {
@@ -128,19 +218,37 @@ body {
 
 /* Workspace chrome */
 .workspace-shell {
-  background: radial-gradient(ellipse at 82% 7%, #eee9fc, transparent 38%), #faf8ff;
+  background: #faf8ff;
   color: #100c27;
 }
+
+@keyframes workspaceColorWave {
+  0% {
+    clip-path: circle(8% at 72% 26%);
+    opacity: 0.96;
+  }
+  70% {
+    clip-path: circle(120% at 72% 26%);
+    opacity: 0.72;
+  }
+  100% {
+    clip-path: circle(160% at 72% 26%);
+    opacity: 0.42;
+  }
+}
+
+.animate-workspace-wave {
+  animation: workspaceColorWave 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 .workspace-shell header.cielora-header-card {
   background:
-    radial-gradient(circle at 90% 10%, rgba(167, 139, 250, 0.16) 0%, rgba(167, 139, 250, 0) 48%),
-    radial-gradient(circle at 12% 100%, rgba(236, 72, 153, 0.06) 0%, rgba(236, 72, 153, 0) 42%),
-    linear-gradient(120deg, rgba(255, 255, 255, 0.97) 0%, rgba(250, 247, 255, 0.95) 60%, rgba(244, 238, 255, 0.93) 100%);
+    linear-gradient(125deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.56) 100%);
   border-radius: 26px;
   box-shadow:
-    0 12px 32px -14px rgba(91, 33, 182, 0.16),
+    0 12px 32px -14px rgba(31, 15, 66, 0.16),
     0 2px 8px -2px rgba(15, 23, 42, 0.04),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
 }
 .workspace-shell header h1 { font-size: clamp(1.22rem, 1.5vw, 1.6rem); font-weight: 800; }
 .workspace-shell header h1 + p { color: #3b3354; font-size: .92rem; }
@@ -149,15 +257,49 @@ body {
   -webkit-appearance: none;
   appearance: none;
 }
+.cielora-header-card {
+  position: relative;
+  overflow: visible;
+  background:
+    radial-gradient(ellipse at 14% 0%, rgba(255, 255, 255, 0.98) 0%, transparent 55%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(246, 241, 255, 0.84) 55%, rgba(255, 255, 255, 0.9) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -3px 12px -4px rgba(109, 40, 217, 0.12),
+    0 18px 38px -16px rgba(91, 33, 182, 0.24),
+    0 4px 12px -4px rgba(124, 58, 237, 0.08);
+}
+
+.cielora-header-gloss-btn {
+  background: linear-gradient(145deg, #2e1065 0%, #5b21b6 52%, #9333ea 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, 0.45),
+    0 10px 22px -6px rgba(109, 40, 217, 0.55);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
+}
+
+.cielora-header-gloss-btn:hover {
+  transform: translateY(-1px) scale(1.02);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.55),
+    0 14px 28px -6px rgba(124, 58, 237, 0.65);
+}
+
 .cielora-sidebar-bg {
   background:
-    radial-gradient(ellipse at 105% 0%, rgba(233, 213, 255, 0.42) 0%, transparent 54%),
-    radial-gradient(ellipse at 12% 96%, rgba(244, 114, 182, 0.26) 0%, transparent 56%),
-    radial-gradient(ellipse at 86% 78%, rgba(192, 132, 252, 0.34) 0%, transparent 60%),
-    linear-gradient(165deg, #6941b5 0%, #7c51cb 52%, #865bd6 100%);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  border-radius: 26px;
+    radial-gradient(ellipse at 20% 4%, rgba(255, 255, 255, 0.98) 0%, transparent 56%),
+    radial-gradient(ellipse at 85% 96%, rgba(233, 213, 255, 0.56) 0%, transparent 58%),
+    linear-gradient(172deg, rgba(255, 255, 255, 0.96) 0%, rgba(246, 242, 255, 0.93) 56%, rgba(250, 245, 255, 0.97) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.98);
+  border-radius: 28px;
   padding: clamp(10px, .85vw, 14px) 11px;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 1),
+    inset 1.5px 0 0 rgba(255, 255, 255, 0.8),
+    0 20px 44px -18px rgba(91, 33, 182, 0.18);
+  backdrop-filter: blur(22px);
   transition: padding 340ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 340ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .cielora-sidebar-bg[data-collapsed="true"] {
@@ -167,61 +309,80 @@ body {
 .cielora-sidebar-bg nav > a, .cielora-sidebar-bg nav > div > div:first-child {
   margin: 0;
   width: 100%;
-  background-color: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(245, 240, 255, 0.72) 100%);
+  border: 1px solid rgba(221, 214, 254, 0.62);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    0 4px 12px -6px rgba(109, 40, 217, 0.14);
   display: flex;
   align-items: center;
   gap: 12px;
-  color: white;
-  font-size: clamp(.86rem, .96vw, .98rem);
-  font-weight: 600;
-  border-radius: 15px;
-  min-height: clamp(35px, 4.75vh, 48px);
-  padding: 4px 14px;
+  color: #3B2B63;
+  font-size: clamp(.84rem, .92vw, .95rem);
+  font-weight: 700;
+  border-radius: 16px;
+  min-height: clamp(36px, 4.7vh, 46px);
+  padding: 4px 13px;
   overflow: hidden;
   transition:
-    background-color 220ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 220ms ease,
     border-color 220ms ease,
     box-shadow 260ms ease,
+    color 220ms ease,
     padding 340ms cubic-bezier(0.22, 1, 0.36, 1),
     gap 340ms cubic-bezier(0.22, 1, 0.36, 1),
-    min-height 340ms cubic-bezier(0.22, 1, 0.36, 1),
     border-radius 340ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .cielora-sidebar-bg nav svg.shrink-0 {
-  width: 20px;
-  height: 20px;
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  width: 19px;
+  height: 19px;
+  color: #7C3AED;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), color 220ms ease;
 }
 .cielora-sidebar-bg nav a:hover,
 .cielora-sidebar-bg nav > div > div:first-child:hover {
-  background-color: rgba(255, 255, 255, 0.28);
-  border-color: rgba(255, 255, 255, 0.34);
+  transform: translateY(-1px) scale(1.015);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 1) 0%, rgba(237, 229, 255, 0.92) 100%);
+  border-color: rgba(167, 139, 250, 0.65);
+  color: #1E0E42;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    0 8px 18px -8px rgba(109, 40, 217, 0.24);
 }
 .cielora-sidebar-bg nav .cielora-nav-active,
 .cielora-sidebar-bg nav .cielora-nav-active:hover {
-  background-image: linear-gradient(110deg, #f472b6 0%, #d946ef 52%, #a855f7 100%);
-  border-color: #fdf4ff;
-  box-shadow: 0 8px 20px -4px rgba(217, 70, 239, 0.55);
+  background-image: linear-gradient(125deg, #ff4ca6 0%, #9333ea 54%, #6d28d9 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  color: #ffffff;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.55),
+    0 10px 24px -6px rgba(124, 58, 237, 0.45);
+}
+.cielora-sidebar-bg nav .cielora-nav-active svg.shrink-0 {
+  color: #ffffff;
 }
 .cielora-sidebar-bg[data-collapsed="true"] nav > a,
 .cielora-sidebar-bg[data-collapsed="true"] nav > div > div:first-child {
+  width: 46px;
   min-height: 44px;
-  padding: 4px 13px;
+  margin-inline: auto;
+  justify-content: center;
+  padding: 0;
   gap: 0;
-  border-radius: 14px;
+  border-radius: 15px;
 }
 .cielora-sidebar-bg[data-collapsed="true"] nav svg.shrink-0 {
   width: 20px;
   height: 20px;
 }
-.cielora-sidebar-bg p.uppercase { color: rgba(255, 255, 255, 0.85); letter-spacing: .05em; font-size: .72rem; padding-bottom: 5px; }
-.sidebar-plan { flex-shrink: 0; border-color: rgba(255, 255, 255, 0.3); background: linear-gradient(135deg, rgba(255, 255, 255, 0.24), rgba(167, 139, 250, 0.32)); border-radius: 18px; padding: clamp(10px, .9vw, 14px); }
+.cielora-sidebar-bg p.uppercase { color: rgba(91, 67, 142, 0.72); letter-spacing: .08em; font-size: .7rem; padding-bottom: 5px; }
+.sidebar-plan { flex-shrink: 0; border-color: rgba(221, 214, 254, 0.78); background: linear-gradient(145deg, rgba(255, 255, 255, 0.96), rgba(243, 232, 255, 0.86)); border-radius: 18px; padding: clamp(10px, .9vw, 14px); }
 .sidebar-plan img { width: 28px; height: 28px; }
 .sidebar-plan > div, .sidebar-plan button { font-size: .9rem; }
-.sidebar-plan p { font-size: .72rem; color: rgba(255, 255, 255, 0.92); }
+.sidebar-plan p { font-size: .72rem; color: #5B438E; }
 .sidebar-plan button { padding-block: .52rem; }
-.cielora-upgrade-btn { background: linear-gradient(105deg, #fbbf24 0%, #fb7185 45%, #ec4899 95%); box-shadow: 0 8px 20px -5px rgba(236, 72, 153, 0.45); }
+.cielora-upgrade-btn { background: linear-gradient(105deg, #fbbf24 0%, #fb7185 45%, #ec4899 95%); box-shadow: 0 8px 20px -5px rgba(236, 72, 153, 0.4); }
 @media (min-width: 1024px) {
   .workspace-shell > aside {
     width: clamp(256px, 18.2vw, 290px);
@@ -282,5 +443,35 @@ body {
   .marketing-dashboard .cielora-hero-bg { padding-bottom: clamp(95px,30vw,190px); }
   .cielora-hero-bg::before { inset: auto 0 0; height: clamp(95px,30vw,190px); mask-image: linear-gradient(transparent,#000 15%); }
   .campaign-intro { width: 100%; }
-  .cielora-sidebar-bg { border-radius: 0 24px 24px 0; }
+  .cielora-header-card {
+  position: relative;
+  overflow: visible;
+  background:
+    radial-gradient(ellipse at 14% 0%, rgba(255, 255, 255, 0.98) 0%, transparent 55%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(246, 241, 255, 0.84) 55%, rgba(255, 255, 255, 0.9) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -3px 12px -4px rgba(109, 40, 217, 0.12),
+    0 18px 38px -16px rgba(91, 33, 182, 0.24),
+    0 4px 12px -4px rgba(124, 58, 237, 0.08);
+}
+
+.cielora-header-gloss-btn {
+  background: linear-gradient(145deg, #2e1065 0%, #5b21b6 52%, #9333ea 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, 0.45),
+    0 10px 22px -6px rgba(109, 40, 217, 0.55);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
+}
+
+.cielora-header-gloss-btn:hover {
+  transform: translateY(-1px) scale(1.02);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.55),
+    0 14px 28px -6px rgba(124, 58, 237, 0.65);
+}
+
+.cielora-sidebar-bg { border-radius: 0 24px 24px 0; }
 }

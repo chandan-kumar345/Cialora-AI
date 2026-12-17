@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Cielora AI — Global AI-Powered Marketing Suite",
+  title: "Cielora AI — One Adaptive Growth Agent for Omnichannel Marketing",
   description:
-    "Create, automate, and track global omnichannel campaigns across WhatsApp, SMS, Email, Social Media, and Paid Ads with strict user-wise isolation.",
+    "Cielora is one AI marketing agent that morphs into whoever your business needs and splits into a whole team across WhatsApp, Social Media, Paid Ads, Email, SMS, and CRM.",
 };
 
 export default function RootLayout({
@@ -14,6 +14,22 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
+      <head>
+        <link
+          rel="preload"
+          href="/fonts/BagelFatOne-Regular.woff2"
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
+        />
+        <link
+          rel="preload"
+          href="/fonts/Figtree-Variable.woff2"
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
+        />
+      </head>
       <body className="min-h-screen antialiased">{children}</body>
     </html>
   );
