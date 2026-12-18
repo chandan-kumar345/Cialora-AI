@@ -50,6 +50,7 @@ interface JellyCanvasProps {
   enableColorWave?: boolean;
   bgWordColor?: string;
   bgWordStrokeColor?: string;
+  scale?: number;
 }
 
 export function JellyCanvas({
@@ -73,6 +74,7 @@ export function JellyCanvas({
   enableColorWave = true,
   bgWordColor = "rgba(255, 255, 255, 0.92)",
   bgWordStrokeColor = "rgba(255, 255, 255, 0.24)",
+  scale = 1,
 }: JellyCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -93,6 +95,7 @@ export function JellyCanvas({
     enableColorWave,
     bgWordColor,
     bgWordStrokeColor,
+    scale,
   });
 
   propsRef.current = {
@@ -112,6 +115,7 @@ export function JellyCanvas({
     enableColorWave,
     bgWordColor,
     bgWordStrokeColor,
+    scale,
   };
 
   const stateRef = useRef({
@@ -202,7 +206,8 @@ export function JellyCanvas({
 
     const getCenterAndRadius = () => {
       const s = stateRef.current;
-      const baseR = Math.min(width * 0.24, height * 0.34, 126);
+      const sc = propsRef.current.scale;
+      const baseR = Math.min(width * 0.24 * sc, height * 0.34 * sc, 152);
       const cx = width * 0.5 + s.currOffsetX * Math.min(width * 0.22, 160);
       const cy = height * 0.5;
       return { cx, cy, baseR };

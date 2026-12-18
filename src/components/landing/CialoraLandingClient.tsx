@@ -9,7 +9,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Pause,
+  Play,
   Plus,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import {
   BOSS_ACTIONS,
@@ -17,6 +21,7 @@ import {
   CIALORA_FAQS,
   CIALORA_ROLES,
   CialoraRole,
+  createCustomRole,
   DAY_CHAPTERS,
   getIndefiniteArticle,
   PALETTES,
@@ -43,6 +48,10 @@ export function CialoraLandingClient({
   const router = useRouter();
 
   const [heroRoleIdx, setHeroRoleIdx] = useState(0);
+  const [customHeroRole, setCustomHeroRole] = useState<CialoraRole | null>(null);
+  const [heroRoleInput, setHeroRoleInput] = useState("");
+  const [heroPaused, setHeroPaused] = useState(false);
+  const [soundOn, setSoundOn] = useState(false);
   const [droplets, setDroplets] = useState<DropletInfo[]>([]);
   const [selectedDropletId, setSelectedDropletId] = useState<string | null>(
     null
@@ -56,9 +65,11 @@ export function CialoraLandingClient({
   const [activeNavId, setActiveNavId] = useState<string>("be");
   const [activeDayIdx, setActiveDayIdx] = useState<number>(0);
   const [activeMitosisStep, setActiveMitosisStep] = useState<number>(0);
-  const [manualSplitOverride, setManualSplitOverride] = useState<number | null>(
-    null
+  // Header & pill chrome color — updated only when the expanding color wave physically reaches the header on #be/#who
+  const [waveHeaderPalette, setWaveHeaderPalette] = useState<RolePalette>(
+    CIALORA_ROLES[0].palette
   );
+  const [manualSplitOverride] = useState<number | null>(null);
 
   const [bossIdx, setBossIdx] = useState(0);
   const [bossStatus, setBossStatus] = useState<"ask" | "approved" | "held">(
@@ -88,46 +99,50 @@ export function CialoraLandingClient({
   });
 
   const heroRole: CialoraRole = useMemo(
-    () => CIALORA_ROLES[heroRoleIdx],
-    [heroRoleIdx]
+    () => customHeroRole ?? CIALORA_ROLES[heroRoleIdx],
+    [customHeroRole, heroRoleIdx]
   );
 
   const carouselRole = CIALORA_ROLES[carouselIdx];
 
   React.useEffect(() => {
     if (
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      heroPaused ||
+      activeNavId !== "be" ||
+      (typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches)
     ) {
       return;
     }
 
     const timer = window.setInterval(() => {
+      setCustomHeroRole(null);
       setHeroRoleIdx((prev) => (prev + 1) % CIALORA_ROLES.length);
       setMorphSignal((s) => s + 1);
-    }, 2900);
+    }, 5000);
 
     return () => window.clearInterval(timer);
-  }, []);
+  }, [heroPaused, activeNavId]);
 
   const activePalette: RolePalette = useMemo(() => {
     switch (activeNavId) {
       case "who":
-        return carouselRole.palette;
+        return waveHeaderPalette;
       case "day":
         return DAY_CHAPTERS[activeDayIdx]?.palette ?? PALETTES.sunshine;
       case "team":
-      case "boss":
         return PALETTES.ice;
-      case "questions":
+      case "boss":
         return PALETTES.lavender;
+      case "questions":
+        return PALETTES.apricot;
       case "get":
         return PALETTES.rose;
       case "be":
       default:
-        return heroRole.palette;
+        return waveHeaderPalette;
     }
-  }, [activeNavId, carouselRole.palette, activeDayIdx, heroRole.palette]);
+  }, [activeNavId, waveHeaderPalette, activeDayIdx]);
 
   const handleStepCarousel = useCallback((dir: -1 | 1) => {
     setCarouselIdx(
@@ -162,6 +177,50 @@ export function CialoraLandingClient({
     }
   };
 
+  const handleHeroSwap = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = heroRoleInput.trim();
+    const nextRole = raw
+      ? createCustomRole(raw)
+      : CIALORA_ROLES[(heroRoleIdx + 1) % CIALORA_ROLES.length];
+
+    if (selectedDropletId) {
+      stageRef.current?.updateDropletRole(selectedDropletId, nextRole);
+    } else {
+      setCustomHeroRole(nextRole);
+      setMorphSignal((s) => s + 1);
+    }
+    jellyAudio.playSwapChord();
+  };
+
+  const handleTogglePause = () => {
+    setHeroPaused((prev) => !prev);
+    jellyAudio.playSquish(1.04);
+  };
+
+  const handleToggleSound = () => {
+    const next = !soundOn;
+    jellyAudio.enabled = next;
+    setSoundOn(next);
+    if (next) {
+      jellyAudio.playSwapChord();
+    }
+  };
+
+  const handleScrollToTeamStep = (targetProgress: number, idx: number) => {
+    const teamEl = sectionsRef.current.team;
+    if (teamEl && typeof window !== "undefined") {
+      const rect = teamEl.getBoundingClientRect();
+      const absTop = rect.top + window.scrollY;
+      const scrollable = Math.max(rect.height - window.innerHeight, 1);
+      window.scrollTo({
+        top: Math.round(absTop + targetProgress * scrollable),
+        behavior: "smooth",
+      });
+    }
+    jellyAudio.playSquish(1 + idx * 0.08);
+  };
+
   const handleClosingLaunch = (e: React.FormEvent) => {
     e.preventDefault();
     if (isAuthenticated) {
@@ -187,6 +246,7 @@ export function CialoraLandingClient({
       style={
         {
           color: heroRole.palette.ink,
+          "--goo-jelly": activePalette.spot,
           "--goo-dark-top": activePalette.darkPillEdge,
           "--goo-dark-mid": activePalette.darkPill,
           "--goo-dark-bot": activePalette.darkPill,
@@ -211,6 +271,7 @@ export function CialoraLandingClient({
         onMitosisStepChange={setActiveMitosisStep}
         onDropletsChange={setDroplets}
         onSelectDroplet={setSelectedDropletId}
+        onWavePaletteArrive={setWaveHeaderPalette}
       />
 
       {/* Exact Jellico-Style Centered Floating Goo Header */}
@@ -269,8 +330,100 @@ export function CialoraLandingClient({
           onPointerUp={() => {
             stageRef.current?.handlePointerUp();
           }}
-          className="relative mx-auto my-2 flex min-h-[340px] w-full max-w-[960px] flex-1 cursor-grab touch-pan-y select-none active:cursor-grabbing sm:min-h-[400px]"
+          className="relative mx-auto my-2 flex min-h-[250px] w-full max-w-[960px] flex-1 cursor-grab touch-pan-y select-none active:cursor-grabbing sm:min-h-[290px]"
         />
+
+        {/* Bottom Jellico-Style Pull Hint + Interactive Morph Capsule + Motion/Sound Controls */}
+        <div className="relative mx-auto flex w-full max-w-[1140px] flex-col items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold sm:text-[13px]">
+            <span style={{ color: heroRole.palette.muted }}>
+              {droplets.length > 0
+                ? "Drag pieces back into the jelly to melt together"
+                : "Pull hard and a piece comes off."}
+            </span>
+            {droplets.length > 0 && (
+              <button
+                type="button"
+                onClick={() => stageRef.current?.mergeAll()}
+                className="cursor-pointer rounded-full bg-white/75 px-3 py-0.5 text-[11px] font-bold shadow-2xs transition hover:bg-white"
+                style={{ color: heroRole.palette.ink }}
+              >
+                Merge back ({droplets.length})
+              </button>
+            )}
+          </div>
+
+          <div className="flex w-full items-center justify-center gap-3">
+            <div className="hidden w-20 sm:block" />
+
+            <form
+              onSubmit={handleHeroSwap}
+              className="w-full max-w-[500px]"
+            >
+              <GooSurface
+                variant="dark"
+                shape="pill"
+                jellyColor={heroRole.palette.spot}
+                tintColor={heroRole.palette.darkPillEdge}
+                accentColor={heroRole.palette.darkPill}
+                contentClassName="flex items-center gap-2 py-1.5 pl-5 pr-1.5"
+              >
+                <label
+                  htmlFor="hero-role-input"
+                  className="shrink-0 text-sm font-bold text-white/85 sm:text-[15px]"
+                >
+                  Make it {getIndefiniteArticle(heroRoleInput || heroRole.name)}
+                </label>
+                <input
+                  id="hero-role-input"
+                  type="text"
+                  value={heroRoleInput}
+                  onChange={(e) => setHeroRoleInput(e.target.value)}
+                  placeholder={heroRole.name.toLowerCase()}
+                  className="font-display min-w-0 flex-1 bg-transparent text-base font-normal text-white placeholder:text-white/65 focus:outline-none sm:text-lg"
+                />
+                <button
+                  type="submit"
+                  className="jelly-cta-pill font-display shrink-0 cursor-pointer rounded-full bg-white px-5 py-2 text-[15px] font-normal shadow-xs"
+                  style={{ color: heroRole.palette.darkPill }}
+                >
+                  Swap
+                </button>
+              </GooSurface>
+            </form>
+
+            <div className="flex w-20 shrink-0 items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={handleTogglePause}
+                aria-label={heroPaused ? "Resume auto morph" : "Hold still"}
+                title={heroPaused ? "Resume auto morph" : "Hold still"}
+                className="jelly-nav-item inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/60 bg-white/45 transition hover:bg-white/75 focus:outline-none"
+                style={{ color: heroRole.palette.ink }}
+              >
+                {heroPaused ? (
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                ) : (
+                  <Pause className="h-3.5 w-3.5 fill-current" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleSound}
+                aria-label={soundOn ? "Mute sound" : "Turn sound on"}
+                title={soundOn ? "Mute sound" : "Turn sound on"}
+                className="jelly-nav-item inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/60 bg-white/45 transition hover:bg-white/75 focus:outline-none"
+                style={{ color: heroRole.palette.ink }}
+              >
+                {soundOn ? (
+                  <Volume2 className="h-4 w-4" />
+                ) : (
+                  <VolumeX className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* =========================================================
@@ -281,7 +434,7 @@ export function CialoraLandingClient({
         ref={(el) => {
           sectionsRef.current.who = el;
         }}
-        className="relative z-10 flex min-h-[100svh] flex-col items-center justify-center overflow-hidden px-4 py-24 sm:px-8"
+        className="relative z-10 flex min-h-[100svh] flex-col items-center justify-center overflow-hidden px-4 py-16 sm:px-8 sm:py-20"
       >
         <div className="mx-auto max-w-[780px] text-center">
           <SplitHeadline
@@ -319,7 +472,7 @@ export function CialoraLandingClient({
               handleStepCarousel(delta < 0 ? 1 : -1);
             }
           }}
-          className="relative mt-6 h-[290px] w-full max-w-[1140px] cursor-grab select-none active:cursor-grabbing sm:h-[330px]"
+          className="relative mt-4 h-[330px] w-full max-w-[1280px] cursor-grab select-none active:cursor-grabbing sm:h-[380px]"
         >
           <ul className="relative h-full w-full">
             {CIALORA_ROLES.map((role, idx) => {
@@ -330,8 +483,8 @@ export function CialoraLandingClient({
               const isVisible = abs <= 2;
               const isCenter = delta === 0;
 
-              const xPx = delta * 215;
-              const yArc = abs * abs * 14;
+              const xPx = delta * 260;
+              const yArc = abs * abs * 16;
 
               return (
                 <li
@@ -341,12 +494,12 @@ export function CialoraLandingClient({
                   }}
                   aria-hidden={!isVisible}
                   style={{
-                    transform: `translate3d(calc(-50% + ${xPx}px), ${yArc}px, 0)`,
+                    transform: `translate3d(calc(-50% + ${xPx}px), calc(-50% + ${yArc}px), 0)`,
                     opacity: isVisible ? 1 : 0,
                     zIndex: 10 - abs,
                     pointerEvents: isVisible ? "auto" : "none",
                   }}
-                  className="absolute left-1/2 bottom-9 will-change-transform"
+                  className="absolute top-1/2 left-1/2 will-change-transform"
                 >
                   <button
                     type="button"
@@ -358,23 +511,8 @@ export function CialoraLandingClient({
                       }
                     }}
                     aria-label={`Select ${role.name}`}
-                    className="flex h-[182px] w-[170px] cursor-pointer flex-col items-center justify-end pb-1 focus:outline-none sm:h-[196px] sm:w-[200px]"
-                  >
-                    <GooSurface
-                      variant="tinted"
-                      shape="pill"
-                      tintColor={isCenter ? `${role.palette.jellyA}EE` : `${role.palette.jellyA}A8`}
-                      accentColor={isCenter ? `${role.palette.jellyB}EE` : `${role.palette.jellyB}A8`}
-                      className={`backdrop-blur-md transition-all duration-300 ${
-                        isCenter ? "scale-110" : "opacity-90"
-                      }`}
-                      contentClassName="px-4 py-1"
-                    >
-                      <span className="font-display text-xs font-black tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.2)]">
-                        {role.name}
-                      </span>
-                    </GooSurface>
-                  </button>
+                    className="h-[220px] w-[200px] cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 sm:h-[290px] sm:w-[270px]"
+                  />
                 </li>
               );
             })}
@@ -386,7 +524,7 @@ export function CialoraLandingClient({
           ref={(el) => {
             sectionsRef.current.whoCopy = el;
           }}
-          className="mt-7 flex w-full max-w-[760px] flex-col items-center will-change-transform"
+          className="mt-4 flex w-full max-w-[760px] flex-col items-center will-change-transform"
         >
           <div className="flex w-full items-center justify-between gap-4 sm:gap-6">
             <button
@@ -536,7 +674,7 @@ export function CialoraLandingClient({
         ref={(el) => {
           sectionsRef.current.team = el;
         }}
-        className="relative z-10 min-h-[210vh] px-4 py-16 sm:px-8"
+        className="relative z-10 min-h-[280vh] px-4 py-16 sm:px-8"
       >
         <div className="sticky top-24 mx-auto grid min-h-[calc(100svh-7rem)] max-w-[1160px] grid-cols-1 items-center gap-8 lg:grid-cols-12">
           {/* Clean Left Column matching Jellico (prompt thought bubble sits over the blue sphere!) */}
@@ -556,13 +694,13 @@ export function CialoraLandingClient({
                 },
                 {
                   title: "It splits into a team.",
-                  body: "Viral reels, promotion, automation, and ads & messaging bud off and execute in parallel.",
-                  targetProgress: 0.5,
+                  body: "Creative, copywriting, automation, and campaigns bud off one jelly and execute in parallel.",
+                  targetProgress: 0.56,
                 },
                 {
                   title: "They melt back into one.",
                   body: "You get one launched campaign and one clean revenue report. Nobody to chase.",
-                  targetProgress: 0.92,
+                  targetProgress: 0.9,
                 },
               ].map((step, idx) => {
                 const isOn = activeMitosisStep === idx;
@@ -570,10 +708,7 @@ export function CialoraLandingClient({
                   <li key={step.title}>
                     <button
                       type="button"
-                      onClick={() => {
-                        setManualSplitOverride(step.targetProgress);
-                        jellyAudio.playSquish(1 + idx * 0.08);
-                      }}
+                      onClick={() => handleScrollToTeamStep(step.targetProgress, idx)}
                       className="flex w-full cursor-pointer items-start gap-3.5 text-left focus:outline-none"
                     >
                       <span
@@ -758,9 +893,10 @@ export function CialoraLandingClient({
                 <div key={faq.q}>
                   <GooSurface
                     variant={isOpen ? "light" : "tinted"}
-                    shape="card"
-                    tintColor="rgba(255,255,255,0.78)"
-                    accentColor="rgba(255,255,255,0.56)"
+                    shape={isOpen ? "card" : "pill"}
+                    jellyColor="#FF721C"
+                    tintColor="rgba(255,244,234,0.82)"
+                    accentColor="rgba(255,226,198,0.58)"
                     className="backdrop-blur-md"
                     contentClassName="p-0"
                   >

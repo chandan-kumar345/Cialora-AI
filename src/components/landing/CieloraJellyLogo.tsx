@@ -9,6 +9,7 @@ interface CieloraJellyLogoProps {
   showIcon?: boolean;
   inkColor?: string;
   mutedColor?: string;
+  solidWordmark?: boolean;
   className?: string;
 }
 
@@ -19,6 +20,7 @@ export function CieloraJellyLogo({
   showIcon,
   inkColor = "#140B34",
   mutedColor = "#5B4A86",
+  solidWordmark = false,
   className = "",
 }: CieloraJellyLogoProps) {
   const renderIcon = showIcon ?? !showWordmark;
@@ -40,7 +42,7 @@ export function CieloraJellyLogo({
 
   const wordSize =
     size === "sm"
-      ? "text-[24px] sm:text-[26px]"
+      ? "text-[26px] sm:text-[29px] leading-[46px]"
       : size === "lg"
         ? "text-[36px]"
         : "text-[28px]";
@@ -232,19 +234,28 @@ export function CieloraJellyLogo({
           <div className="leading-none">
             <div className={`font-display flex items-baseline gap-1 tracking-tight ${wordSize}`}>
               <span
-                className="font-black transition-colors duration-500"
+                className={`transition-colors duration-500 ${solidWordmark ? "font-normal" : "font-black"}`}
                 style={{ color: inkColor }}
               >
                 Cielora
               </span>
-              <span
-                className="bg-clip-text font-black text-transparent"
-                style={{
-                  backgroundImage: `linear-gradient(135deg, #7C3AED 0%, #6366F1 55%, #0EA5E9 100%)`,
-                }}
-              >
-                AI
-              </span>
+              {solidWordmark ? (
+                <span
+                  className="font-normal transition-colors duration-500"
+                  style={{ color: inkColor }}
+                >
+                  AI
+                </span>
+              ) : (
+                <span
+                  className="bg-clip-text font-black text-transparent"
+                  style={{
+                    backgroundImage: `linear-gradient(135deg, #7C3AED 0%, #6366F1 55%, #0EA5E9 100%)`,
+                  }}
+                >
+                  AI
+                </span>
+              )}
             </div>
 
             {showTagline && (

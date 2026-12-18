@@ -6,16 +6,19 @@ export function SplitHeadline({
   text,
   className = "",
   as: Tag = "h1",
-  delayMs = 40,
-  stepMs = 18,
+  delayMs = 15,
+  stepMs = 10,
+  immediate,
 }: {
   text: string;
   className?: string;
   as?: "h1" | "h2" | "h3";
   delayMs?: number;
   stepMs?: number;
+  immediate?: boolean;
 }) {
-  const [visible, setVisible] = useState(false);
+  const startVisible = immediate ?? Tag === "h1";
+  const [visible, setVisible] = useState(startVisible);
   const [charPulse, setCharPulse] = useState<
     Record<number, { state: "hit" | "ripple"; seq: number }>
   >({});
@@ -27,7 +30,11 @@ export function SplitHeadline({
     const el = ref.current;
     if (!el) return;
 
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (
+      startVisible ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      el.getBoundingClientRect().top < window.innerHeight * 0.98
+    ) {
       setVisible(true);
       return;
     }
@@ -39,7 +46,7 @@ export function SplitHeadline({
           observer.disconnect();
         }
       },
-      { threshold: 0.15 }
+      { threshold: 0.01, rootMargin: "120px 0px 120px 0px" }
     );
 
     observer.observe(el);
@@ -49,7 +56,7 @@ export function SplitHeadline({
         window.clearTimeout(id)
       );
     };
-  }, []);
+  }, [startVisible]);
 
   const triggerJellyHover = (centerIdx: number) => {
     const nextSeq = seqRef.current++;
@@ -107,7 +114,9 @@ export function SplitHeadline({
                 onClick={() => triggerJellyHover(idx)}
                 className="inline-block cursor-default select-none transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
                 style={{
-                  transitionDelay: `${delayMs + idx * stepMs}ms`,
+                  transitionDelay: startVisible
+                    ? "0ms"
+                    : `${Math.min(delayMs + idx * stepMs, 220)}ms`,
                   opacity: visible ? 1 : 0,
                   transform: visible
                     ? "translateY(0px) scale(1)"

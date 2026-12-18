@@ -14,7 +14,6 @@ import {
   Mail,
   User,
 } from "lucide-react";
-import { BestIcon } from "@/components/landing/BestIcons";
 import {
   PALETTES,
   RoleIconKey,
@@ -23,7 +22,6 @@ import {
 import { CieloraJellyLogo } from "@/components/landing/CieloraJellyLogo";
 import { GooSurface } from "@/components/landing/GooSurface";
 import { JellyCanvas } from "@/components/landing/JellyCanvas";
-import { jellyAudio } from "@/components/landing/soundEngine";
 import { SplitHeadline } from "@/components/landing/SplitTextReveal";
 import { GLOBAL_COUNTRIES, GLOBAL_CURRENCIES } from "@/lib/format";
 import { isSafeRedirectPath } from "@/lib/security";
@@ -103,6 +101,22 @@ export function AuthExperience({
 
   const activeCap = AUTH_CAPABILITIES[capIdx];
   const palette = activeCap.palette;
+
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      setCapIdx((prev) => (prev + 1) % AUTH_CAPABILITIES.length);
+      setMorphSignal((s) => s + 1);
+    }, 5000);
+
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     try {
@@ -267,18 +281,6 @@ export function AuthExperience({
         } as React.CSSProperties
       }
     >
-      {/* Organic Ambient Goo Wall Shapes */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -left-24 top-12 h-[400px] w-[400px] rounded-full opacity-75 blur-3xl transition-colors duration-700"
-        style={{ backgroundColor: palette.spot }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -right-24 bottom-0 h-[440px] w-[440px] rounded-full opacity-80 blur-3xl transition-colors duration-700"
-        style={{ backgroundColor: palette.wall }}
-      />
-
       {/* Floating Jelly Navbar Matching Main Landing UI */}
       <header className="fixed inset-x-0 top-3 z-50 px-3 sm:px-6">
         <div className="mx-auto max-w-[950px]">
@@ -347,56 +349,20 @@ export function AuthExperience({
             Morph Cielora across workflows before entering your isolated suite.
           </p>
 
-          {/* 4 Interactive Glossy Goo Capability Pills */}
-          <div className="mt-3.5 flex flex-wrap justify-center gap-2 lg:justify-start">
-            {AUTH_CAPABILITIES.map((cap, idx) => {
-              const selected = idx === capIdx;
-              return (
-                <button
-                  key={cap.id}
-                  type="button"
-                  onClick={() => {
-                    setCapIdx(idx);
-                    setMorphSignal((s) => s + 1);
-                    jellyAudio.playSquish(1 + idx * 0.05);
-                  }}
-                  className="cursor-pointer focus:outline-none"
-                >
-                  <GooSurface
-                    variant={selected ? "dark" : "light"}
-                    shape="pill"
-                    interactive
-                    tintColor={selected ? cap.palette.darkPillEdge : undefined}
-                    accentColor={selected ? cap.palette.darkPill : undefined}
-                    contentClassName="flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold"
-                  >
-                    <BestIcon
-                      icon={cap.icon}
-                      className="h-3.5 w-3.5"
-                      accentA={selected ? "#FFFFFF" : cap.palette.jellyA}
-                      accentB={selected ? cap.palette.jellyRim : cap.palette.jellyB}
-                    />
-                    <span className={selected ? "text-white" : ""}>
-                      {cap.label}
-                    </span>
-                  </GooSurface>
-                </button>
-              );
-            })}
-          </div>
-
           {/* Live Interactive 3D Sculpted Jelly Showcase */}
-          <div className="relative mt-2 h-[205px] w-full max-w-[430px] sm:h-[235px] xl:h-[255px]">
+          <div className="relative mt-4 h-[275px] w-full max-w-[480px] sm:h-[310px] xl:h-[350px]">
             <JellyCanvas
               mode="companion"
               colorA={palette.jellyA}
               colorB={palette.jellyB}
-              bgWord={activeCap.word}
+              bgWord=""
               icon={activeCap.icon}
               roleLabel={activeCap.label}
               morphSignal={morphSignal}
-              showFluidBackdrop
+              showFluidBackdrop={false}
+              enableColorWave={false}
               fluidColor={palette.wall}
+              scale={1.06}
               showEyes
               interactive
             />
