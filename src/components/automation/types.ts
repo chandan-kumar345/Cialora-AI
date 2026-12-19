@@ -1,0 +1,106 @@
+import type { SerializedWhatsAppLinkSession } from "@/lib/whatsapp-link";
+
+export type AutomationTab = "overview" | "scheduler" | "whatsapp" | "workflows";
+export type WhatsAppSubStep = "connect" | "configure" | "train" | "logs";
+
+export interface WorkflowItem {
+  id: string;
+  name: string;
+  description: string | null;
+  triggerType: string;
+  actionChannel: string;
+  actionTemplate: string;
+  isActive: boolean;
+  executionCount: number;
+  lastExecutedAt: string | null;
+  createdAt: string;
+}
+
+export interface SocialPostItem {
+  id: string;
+  platform: string;
+  title: string;
+  content: string;
+  mediaUrl: string | null;
+  status: string;
+  scheduledAt: string | null;
+  publishedAt: string | null;
+  likesCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  reachCount: number;
+  createdAt: string;
+}
+
+export interface IntegrationBrief {
+  provider: string;
+  name?: string;
+  status: string;
+  displayName: string;
+}
+
+export interface AiReplySettings {
+  enabled: boolean;
+  mode: "REVIEW" | "AUTO";
+  confidenceThreshold: number;
+  businessDescription: string;
+  tone: "FRIENDLY" | "PROFESSIONAL" | "CASUAL" | "CONCISE";
+  instructions: string;
+  handoffKeywords: string[];
+  handoffMessage: string;
+}
+
+export interface AiReplyRule {
+  id?: string;
+  title: string;
+  terms: string[];
+  replyText: string;
+  priority: number;
+  isActive: boolean;
+}
+
+export interface AiReplyExample {
+  id?: string;
+  customerMessage: string;
+  approvedReply: string;
+  isActive: boolean;
+}
+
+export interface AiReplyEvent {
+  id: string;
+  contactWaId: string;
+  customerMessage: string;
+  suggestedReply: string | null;
+  sentReply: string | null;
+  source: string;
+  status: string;
+  confidence: number | null;
+  errorCode: string | null;
+  createdAt: string;
+}
+
+export interface AiStudioState {
+  settings: AiReplySettings;
+  rules: AiReplyRule[];
+  examples: AiReplyExample[];
+  events: AiReplyEvent[];
+  connection: { displayName: string; providerAccountId: string | null } | null;
+  linkSession: SerializedWhatsAppLinkSession | null;
+  capabilities: {
+    webhookConfigured: boolean;
+    aiServiceConfigured: boolean;
+    bridgeConfigured?: boolean;
+    qrSupported?: boolean;
+  };
+}
+
+export const DEFAULT_AI_SETTINGS: AiReplySettings = {
+  enabled: false,
+  mode: "REVIEW",
+  confidenceThreshold: 0.78,
+  businessDescription: "",
+  tone: "FRIENDLY",
+  instructions: "",
+  handoffKeywords: ["human", "agent", "complaint", "refund"],
+  handoffMessage: "I’m bringing a team member into this conversation.",
+};

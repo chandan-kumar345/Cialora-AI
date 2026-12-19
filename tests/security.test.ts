@@ -24,7 +24,7 @@ import {
   sanitizeCsvCell,
   validateCsrfOrigin,
 } from "../src/lib/security";
-import { campaignCreateSchema } from "../src/lib/validation";
+import { campaignCreateSchema, socialPostCreateSchema } from "../src/lib/validation";
 import {
   isDaemonEnabled,
   isQrLinkingSupported,
@@ -260,5 +260,34 @@ describe("Security & Global Formatting Unit Tests", () => {
       if (prevToken === undefined) delete process.env.WHATSAPP_LINK_BRIDGE_TOKEN;
       else process.env.WHATSAPP_LINK_BRIDGE_TOKEN = prevToken;
     }
+  });
+
+  it("validates multi-platform social post scheduling payloads safely", () => {
+    const valid = socialPostCreateSchema.safeParse({
+      platform: "INSTAGRAM",
+      platforms: ["INSTAGRAM", "FACEBOOK"],
+      title: "Weekend Drop",
+      content: "Launching our new collection this Friday.",
+      mediaUrl: "https://cdn.example.com/drop.jpg",
+      status: "SCHEDULED",
+      scheduledAt: "2026-12-25T10:00:00.000Z",
+    });
+    assert.equal(valid.success, true);
+
+    const emptyPlatforms = socialPostCreateSchema.safeParse({
+      platform: "INSTAGRAM",
+      platforms: [],
+      title: "Invalid",
+      content: "Empty platforms array should fail.",
+    });
+    assert.equal(emptyPlatforms.success, false);
+
+    const unsafeMedia = socialPostCreateSchema.safeParse({
+      platform: "FACEBOOK",
+      title: "Unsafe",
+      content: "Javascript media URL must fail.",
+      mediaUrl: "javascript:alert(1)",
+    });
+    assert.equal(unsafeMedia.success, false);
   });
 });

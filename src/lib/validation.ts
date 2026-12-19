@@ -208,6 +208,11 @@ export const campaignEventSchema = z.object({
 
 export const socialPostCreateSchema = z.object({
   platform: z.enum(["INSTAGRAM", "FACEBOOK", "LINKEDIN", "X", "YOUTUBE"]),
+  platforms: z
+    .array(z.enum(["INSTAGRAM", "FACEBOOK", "LINKEDIN", "X", "YOUTUBE"]))
+    .min(1)
+    .max(5)
+    .optional(),
   title: z.string().trim().min(2).max(140),
   content: z.string().trim().min(2).max(5000),
   mediaUrl: optionalSafeUrlSchema,

@@ -43,6 +43,11 @@ import {
   POST as waLinkMintRoute,
 } from "../src/app/api/whatsapp-link/session/route";
 import { POST as waLinkConfirmRoute } from "../src/app/api/whatsapp-link/confirm/route";
+import {
+  GET as socialListRoute,
+  POST as socialCreateRoute,
+} from "../src/app/api/social/route";
+import { POST as socialDispatchRoute } from "../src/app/api/social/dispatch/route";
 import { setBaileysTestProvider } from "../src/lib/whatsapp-baileys";
 
 function makeReq(
@@ -90,6 +95,11 @@ describe("User-Wise Isolation & Zero-Dummy-Data Integration Tests", () => {
 
     const meRes = await meRoute(makeReq("http://localhost:3000/api/auth/me"));
     assert.equal(meRes.status, 401);
+
+    const dispatchRes = await socialDispatchRoute(
+      makeReq("http://localhost:3000/api/social/dispatch", { method: "POST" })
+    );
+    assert.equal(dispatchRes.status, 401);
   });
 
   it("registers two isolated global users with zero pre-populated dummy data", async () => {
@@ -553,5 +563,57 @@ describe("User-Wise Isolation & Zero-Dummy-Data Integration Tests", () => {
     ).json();
     assert.equal(waAfterDelA.session?.status, "DISCONNECTED");
     setBaileysTestProvider(undefined);
+
+    // Multi-platform IG+FB social scheduling & honest isolated dispatch
+    const multiSocialRes = await socialCreateRoute(
+      makeReq("http://localhost:3000/api/social", {
+        method: "POST",
+        cookie: cookieA,
+        body: {
+          platform: "INSTAGRAM",
+          platforms: ["INSTAGRAM", "FACEBOOK", "INSTAGRAM"],
+          title: `Holiday Drop ${runId}`,
+          content: "Fresh launch across IG & FB.",
+          mediaUrl: "https://cdn.example.com/holiday.jpg",
+          status: "SCHEDULED",
+          scheduledAt: new Date(Date.now() - 60_000).toISOString(),
+        },
+      })
+    );
+    assert.equal(multiSocialRes.status, 201);
+    const multiSocialJson = await multiSocialRes.json();
+    assert.equal(multiSocialJson.posts.length, 2);
+    const createdPostIdA = multiSocialJson.posts[0].id as string;
+
+    const socialListB = await (
+      await socialListRoute(
+        makeReq("http://localhost:3000/api/social", { cookie: cookieB })
+      )
+    ).json();
+    assert.equal(socialListB.posts.length, 0);
+
+    const crossDispatchB = await (
+      await socialDispatchRoute(
+        makeReq("http://localhost:3000/api/social/dispatch", {
+          method: "POST",
+          cookie: cookieB,
+          body: { postId: createdPostIdA },
+        })
+      )
+    ).json();
+    assert.equal(crossDispatchB.attempted, 0);
+
+    // Without connected Meta tokens, dispatch honestly reports skippedNoConnection
+    const dispatchA = await (
+      await socialDispatchRoute(
+        makeReq("http://localhost:3000/api/social/dispatch", {
+          method: "POST",
+          cookie: cookieA,
+        })
+      )
+    ).json();
+    assert.equal(dispatchA.attempted, 2);
+    assert.equal(dispatchA.published, 0);
+    assert.equal(dispatchA.skippedNoConnection, 2);
   });
 });

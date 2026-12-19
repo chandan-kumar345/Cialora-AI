@@ -23,20 +23,27 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const data = socialPostCreateSchema.parse(body);
     const now = new Date();
+    const targetPlatforms = Array.from(
+      new Set(data.platforms?.length ? data.platforms : [data.platform])
+    );
 
-    const post = await prisma.socialPost.create({
-      data: {
-        userId: user.id,
-        platform: data.platform,
-        title: data.title,
-        content: data.content,
-        mediaUrl: data.mediaUrl ?? null,
-        status: data.status,
-        scheduledAt: data.scheduledAt ? new Date(data.scheduledAt) : null,
-        publishedAt: data.status === "PUBLISHED" ? now : null,
-      },
-    });
+    const posts = await prisma.$transaction(
+      targetPlatforms.map((platform) =>
+        prisma.socialPost.create({
+          data: {
+            userId: user.id,
+            platform,
+            title: data.title,
+            content: data.content,
+            mediaUrl: data.mediaUrl ?? null,
+            status: data.status,
+            scheduledAt: data.scheduledAt ? new Date(data.scheduledAt) : null,
+            publishedAt: data.status === "PUBLISHED" ? now : null,
+          },
+        })
+      )
+    );
 
-    return apiOk({ post }, 201);
+    return apiOk({ post: posts[0], posts }, 201);
   });
 }
