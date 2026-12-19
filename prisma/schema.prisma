@@ -37,7 +37,9 @@ model User {
   aiReplyExamples     AiReplyExample[]
   aiReplyEvents       AiReplyEvent[]
   whatsappLinkSessions WhatsAppLinkSession[]
-  integrations        IntegrationConnection[]
+  whatsappChats        WhatsAppChat[]
+  whatsappChatMessages WhatsAppChatMessage[]
+  integrations         IntegrationConnection[]
   notifications       Notification[]
   auditLogs           AuditLog[]
 }
@@ -364,6 +366,46 @@ model WhatsAppBridgeCommand {
 
   @@index([status, createdAt])
   @@index([userId, status])
+}
+
+model WhatsAppChat {
+  id              String   @id @default(cuid())
+  userId          String
+  remoteJid       String
+  contactPhone    String?
+  contactName     String?
+  lastMessageText String   @default("")
+  lastMessageAt   DateTime @default(now())
+  lastDirection   String   @default("INBOUND")
+  unreadCount     Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user     User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages WhatsAppChatMessage[]
+
+  @@unique([userId, remoteJid])
+  @@index([userId, lastMessageAt])
+}
+
+model WhatsAppChatMessage {
+  id           String   @id @default(cuid())
+  userId       String
+  chatId       String
+  remoteJid    String
+  waMessageKey String   @unique
+  direction    String   @default("INBOUND")
+  sender       String   @default("CUSTOMER")
+  text         String
+  timestamp    DateTime @default(now())
+  status       String   @default("RECEIVED")
+  createdAt    DateTime @default(now())
+
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chat WhatsAppChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  @@index([userId, remoteJid, timestamp])
+  @@index([chatId, timestamp])
 }
 
 model Notification {

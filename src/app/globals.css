@@ -579,3 +579,204 @@ body {
 
 .cielora-sidebar-bg { border-radius: 0 24px 24px 0; }
 }
+
+/* =========================================================
+   Cielora 3D Jelly Studio Design System (Automation & Chats)
+   ========================================================= */
+.jelly-studio-canvas {
+  position: relative;
+  isolation: isolate;
+}
+
+.jelly-studio-canvas::before,
+.jelly-studio-canvas::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  border-radius: 9999px;
+  filter: blur(42px);
+  opacity: 0.55;
+}
+
+.jelly-studio-canvas::before {
+  top: -28px;
+  right: 4%;
+  width: 280px;
+  height: 220px;
+  background: radial-gradient(circle, rgba(244, 114, 182, 0.34) 0%, rgba(168, 85, 247, 0.16) 58%, transparent 78%);
+}
+
+.jelly-studio-canvas::after {
+  top: 260px;
+  left: -18px;
+  width: 240px;
+  height: 240px;
+  background: radial-gradient(circle, rgba(52, 211, 153, 0.22) 0%, rgba(139, 92, 246, 0.16) 58%, transparent 80%);
+}
+
+.jelly-surface {
+  position: relative;
+  border-radius: 30px;
+  background:
+    radial-gradient(ellipse 90% 42% at 18% 0%, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.94) 0%, rgba(247, 242, 255, 0.88) 54%, rgba(255, 255, 255, 0.92) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    inset 0 2.5px 0 rgba(255, 255, 255, 1),
+    inset 0 -8px 22px -12px rgba(124, 58, 237, 0.18),
+    0 20px 44px -22px rgba(91, 33, 182, 0.24),
+    0 4px 12px -4px rgba(124, 58, 237, 0.08);
+  backdrop-filter: blur(18px);
+}
+
+.jelly-card-violet {
+  background:
+    radial-gradient(ellipse 85% 50% at 16% 0%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0) 68%),
+    linear-gradient(145deg, rgba(245, 238, 255, 0.96) 0%, rgba(232, 217, 255, 0.88) 62%, rgba(250, 245, 255, 0.96) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    inset 0 2.5px 1px rgba(255, 255, 255, 0.98),
+    inset 0 -8px 18px -10px rgba(124, 58, 237, 0.26),
+    0 16px 32px -18px rgba(109, 40, 217, 0.34);
+}
+
+.jelly-card-rose {
+  background:
+    radial-gradient(ellipse 85% 50% at 16% 0%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0) 68%),
+    linear-gradient(145deg, rgba(255, 241, 247, 0.96) 0%, rgba(252, 218, 236, 0.88) 62%, rgba(255, 245, 250, 0.96) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    inset 0 2.5px 1px rgba(255, 255, 255, 0.98),
+    inset 0 -8px 18px -10px rgba(219, 39, 119, 0.22),
+    0 16px 32px -18px rgba(190, 24, 93, 0.28);
+}
+
+.jelly-card-mint {
+  background:
+    radial-gradient(ellipse 85% 50% at 16% 0%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0) 68%),
+    linear-gradient(145deg, rgba(236, 253, 245, 0.96) 0%, rgba(203, 247, 229, 0.88) 62%, rgba(240, 253, 249, 0.96) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    inset 0 2.5px 1px rgba(255, 255, 255, 0.98),
+    inset 0 -8px 18px -10px rgba(5, 150, 105, 0.22),
+    0 16px 32px -18px rgba(4, 120, 87, 0.28);
+}
+
+.jelly-card-amber {
+  background:
+    radial-gradient(ellipse 85% 50% at 16% 0%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0) 68%),
+    linear-gradient(145deg, rgba(255, 251, 235, 0.97) 0%, rgba(254, 234, 195, 0.9) 62%, rgba(255, 251, 235, 0.96) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    inset 0 2.5px 1px rgba(255, 255, 255, 0.98),
+    inset 0 -8px 18px -10px rgba(217, 119, 6, 0.22),
+    0 16px 32px -18px rgba(180, 83, 9, 0.24);
+}
+
+.jelly-dark-berry {
+  background:
+    radial-gradient(ellipse 75% 40% at 18% 0%, rgba(232, 121, 249, 0.28) 0%, rgba(232, 121, 249, 0) 68%),
+    radial-gradient(ellipse 60% 45% at 88% 95%, rgba(244, 63, 94, 0.26) 0%, transparent 72%),
+    linear-gradient(160deg, #1b0b3f 0%, #311068 55%, #4a1276 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 2px 1px rgba(255, 255, 255, 0.28),
+    inset 0 -10px 26px -10px rgba(192, 38, 211, 0.36),
+    0 22px 46px -18px rgba(38, 12, 84, 0.52);
+}
+
+.jelly-pill {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(244, 238, 255, 0.9) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    0 6px 16px -8px rgba(109, 40, 217, 0.22);
+  transition: transform 220ms cubic-bezier(0.22, 1.3, 0.36, 1), box-shadow 220ms ease, background 220ms ease;
+}
+
+.jelly-pill:hover {
+  transform: translateY(-1px) scale(1.02);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    0 10px 20px -8px rgba(124, 58, 237, 0.28);
+}
+
+.jelly-pill:active {
+  transform: scale(0.95);
+}
+
+.jelly-pill-active {
+  background: linear-gradient(135deg, #ff4ca6 0%, #9333ea 52%, #6d28d9 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  color: #ffffff;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.55),
+    inset 0 -4px 10px rgba(46, 16, 101, 0.28),
+    0 12px 26px -8px rgba(147, 51, 234, 0.52);
+  transition: transform 220ms cubic-bezier(0.22, 1.3, 0.36, 1), filter 180ms ease;
+}
+
+.jelly-pill-active:hover {
+  filter: brightness(1.05);
+  transform: translateY(-1px) scale(1.02);
+}
+
+.jelly-pill-active:active {
+  transform: scale(0.96);
+}
+
+.jelly-pill-mint {
+  background: linear-gradient(135deg, #34d399 0%, #10b981 55%, #059669 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.7);
+  color: #ffffff;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.52),
+    inset 0 -4px 10px rgba(6, 78, 59, 0.26),
+    0 10px 22px -8px rgba(5, 150, 105, 0.45);
+}
+
+.jelly-input {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 244, 255, 0.88) 100%);
+  border: 1.5px solid rgba(216, 203, 254, 0.72);
+  box-shadow:
+    inset 0 2px 5px rgba(91, 33, 182, 0.06),
+    0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+}
+
+.jelly-input:focus {
+  outline: none;
+  border-color: #a855f7;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 4px rgba(168, 85, 247, 0.14),
+    inset 0 1px 2px rgba(124, 58, 237, 0.05);
+}
+
+.jelly-bubble-in {
+  background:
+    radial-gradient(ellipse 90% 45% at 20% 0%, rgba(255, 255, 255, 0.98) 0%, transparent 72%),
+    linear-gradient(160deg, #ffffff 0%, #f4eeff 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    0 8px 18px -10px rgba(91, 33, 182, 0.22);
+}
+
+.jelly-bubble-out {
+  background: linear-gradient(135deg, #8b5cf6 0%, #c026d3 58%, #ec4899 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.56);
+  color: #ffffff;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.45),
+    inset 0 -5px 12px rgba(76, 29, 149, 0.26),
+    0 12px 24px -10px rgba(168, 85, 247, 0.48);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jelly-pill,
+  .jelly-pill-active {
+    transition: none;
+  }
+}

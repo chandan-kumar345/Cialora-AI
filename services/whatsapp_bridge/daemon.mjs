@@ -92,11 +92,193 @@ function newId() {
 }
 
 function formatPhoneFromJid(jid) {
-  if (!jid) return null;
+  if (!jid || String(jid).endsWith("@lid")) return null;
   const digits =
     String(jid).split("@")[0]?.split(":")[0]?.replace(/\D/g, "") ?? "";
   if (digits.length < 7 || digits.length > 15) return null;
   return `+${digits}`;
+}
+
+function isDirectChatJid(jid) {
+  if (!jid || typeof jid !== "string") return false;
+  if (
+    jid === "status@broadcast" ||
+    jid.endsWith("@g.us") ||
+    jid.endsWith("@broadcast") ||
+    jid.endsWith("@newsletter")
+  ) {
+    return false;
+  }
+  return jid.endsWith("@s.whatsapp.net") || jid.endsWith("@lid");
+}
+
+function unwrapMessageContent(raw) {
+  let msg = raw;
+  for (let i = 0; i < 4 && msg && typeof msg === "object"; i++) {
+    if (msg.ephemeralMessage?.message) {
+      msg = msg.ephemeralMessage.message;
+    } else if (msg.viewOnceMessage?.message) {
+      msg = msg.viewOnceMessage.message;
+    } else if (msg.viewOnceMessageV2?.message) {
+      msg = msg.viewOnceMessageV2.message;
+    } else if (msg.viewOnceMessageV2Extension?.message) {
+      msg = msg.viewOnceMessageV2Extension.message;
+    } else if (msg.documentWithCaptionMessage?.message) {
+      msg = msg.documentWithCaptionMessage.message;
+    } else {
+      break;
+    }
+  }
+  return msg;
+}
+
+function extractMessageText(raw) {
+  const msg = unwrapMessageContent(raw);
+  if (!msg || typeof msg !== "object") return "";
+  const candidate =
+    msg.conversation ||
+    msg.extendedTextMessage?.text ||
+    msg.imageMessage?.caption ||
+    msg.videoMessage?.caption ||
+    msg.documentMessage?.caption ||
+    msg.buttonsResponseMessage?.selectedDisplayText ||
+    msg.listResponseMessage?.title ||
+    "";
+  return typeof candidate === "string" ? candidate.trim() : "";
+}
+
+function resolveContactPhone(msg, remoteJid) {
+  return (
+    formatPhoneFromJid(msg?.key?.remoteJidAlt) ??
+    formatPhoneFromJid(msg?.key?.senderPn) ??
+    formatPhoneFromJid(remoteJid) ??
+    null
+  );
+}
+
+function messageTimestampToDate(rawTs, fallback) {
+  const tsSeconds =
+    typeof rawTs === "number"
+      ? rawTs
+      : rawTs && typeof rawTs === "object" && typeof rawTs.toNumber === "function"
+        ? rawTs.toNumber()
+        : Number(rawTs ?? 0);
+  return Number.isFinite(tsSeconds) && tsSeconds > 0
+    ? new Date(tsSeconds * 1000)
+    : fallback;
+}
+
+async function ensureChatIndexes() {
+  try {
+    await db
+      .collection("WhatsAppChat")
+      .createIndex({ userId: 1, remoteJid: 1 }, { unique: true });
+    await db
+      .collection("WhatsAppChat")
+      .createIndex({ userId: 1, lastMessageAt: -1 });
+    await db
+      .collection("WhatsAppChatMessage")
+      .createIndex({ waMessageKey: 1 }, { unique: true });
+    await db
+      .collection("WhatsAppChatMessage")
+      .createIndex({ userId: 1, remoteJid: 1, timestamp: 1 });
+  } catch (err) {
+    logger.warn({ err: String(err) }, "Chat index setup note");
+  }
+}
+
+async function upsertChatAndMessage({
+  userId,
+  remoteJid,
+  waMessageId,
+  direction,
+  sender,
+  text,
+  timestamp,
+  status,
+  contactPhone = null,
+  contactName = null,
+  incrementUnread = false,
+}) {
+  if (!userId || !isDirectChatJid(remoteJid) || !waMessageId || !text) return;
+  const now = new Date();
+  const safeText = String(text).slice(0, 4000);
+  const waMessageKey = `${userId}:${waMessageId}`;
+
+  const existingChat = await db
+    .collection("WhatsAppChat")
+    .findOne({ userId, remoteJid });
+  let chatId = existingChat?._id;
+  if (!chatId) {
+    chatId = newId();
+    try {
+      await db.collection("WhatsAppChat").insertOne({
+        _id: chatId,
+        userId,
+        remoteJid,
+        contactPhone: contactPhone || null,
+        contactName: contactName || null,
+        lastMessageText: safeText.slice(0, 280),
+        lastMessageAt: timestamp,
+        lastDirection: direction,
+        unreadCount: incrementUnread ? 1 : 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+    } catch (err) {
+      if (err && err.code === 11000) {
+        const refetched = await db
+          .collection("WhatsAppChat")
+          .findOne({ userId, remoteJid });
+        chatId = refetched?._id;
+      } else {
+        throw err;
+      }
+    }
+  }
+  if (!chatId) return;
+
+  try {
+    await db.collection("WhatsAppChatMessage").insertOne({
+      _id: newId(),
+      userId,
+      chatId,
+      remoteJid,
+      waMessageKey,
+      direction,
+      sender,
+      text: safeText,
+      timestamp,
+      status,
+      createdAt: now,
+    });
+  } catch (err) {
+    if (err && err.code === 11000) return;
+    throw err;
+  }
+
+  if (existingChat) {
+    const isNewer =
+      !existingChat.lastMessageAt ||
+      timestamp.getTime() >= new Date(existingChat.lastMessageAt).getTime();
+    const $set = { updatedAt: now };
+    if (contactPhone && !existingChat.contactPhone) {
+      $set.contactPhone = contactPhone;
+    }
+    if (contactName && contactName !== existingChat.contactName) {
+      $set.contactName = contactName;
+    }
+    if (isNewer) {
+      $set.lastMessageText = safeText.slice(0, 280);
+      $set.lastMessageAt = timestamp;
+      $set.lastDirection = direction;
+    }
+    const updateDoc = { $set };
+    if (incrementUnread) {
+      updateDoc.$inc = { unreadCount: 1 };
+    }
+    await db.collection("WhatsAppChat").updateOne({ _id: chatId }, updateDoc);
+  }
 }
 
 function formatPlatformLabel(raw) {
@@ -186,8 +368,9 @@ async function suggestReply({ customerMessage, settings, rules, examples }) {
       confidence: 0,
       source: "AI",
       needsReview: true,
+      errorCode: "AI_SERVICE_NOT_CONFIGURED",
       reason:
-        "Add FAQ rules or configure the AI reply service to draft AI replies.",
+        "AI service not configured on daemon. Priority FAQ rules still auto-reply in AUTO mode.",
     };
   }
 
@@ -212,7 +395,29 @@ async function suggestReply({ customerMessage, settings, rules, examples }) {
       }),
       signal: AbortSignal.timeout(12_000),
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      const code =
+        response.status === 401
+          ? "AI_SERVICE_SSO_OR_AUTH_401"
+          : response.status === 503
+            ? "AI_SERVICE_NO_KEY_503"
+            : `AI_SERVICE_HTTP_${response.status}`;
+      const reason =
+        response.status === 401
+          ? "AI service returned HTTP 401 (check Vercel SSO Protection on cielora-ai-reply and AI_REPLY_SERVICE_TOKEN)."
+          : response.status === 503
+            ? "AI service returned HTTP 503 (GEMINI_API_KEY missing on cielora-ai-reply)."
+            : `AI service returned HTTP ${response.status}.`;
+      logger.warn({ status: response.status, code }, "AI reply service rejected request");
+      return {
+        reply: "",
+        confidence: 0,
+        source: "AI",
+        needsReview: true,
+        errorCode: code,
+        reason,
+      };
+    }
     const result = await response.json();
     if (
       typeof result?.reply !== "string" ||
@@ -231,14 +436,16 @@ async function suggestReply({ customerMessage, settings, rules, examples }) {
       needsReview: handoff || confidence < settings.confidenceThreshold,
       reason: handoff ? "The AI recommends a human handoff." : undefined,
     };
-  } catch {
+  } catch (err) {
+    logger.warn({ err: String(err) }, "AI reply service request failed");
     return {
       reply: "",
       confidence: 0,
       source: "AI",
       needsReview: true,
+      errorCode: "AI_SERVICE_UNREACHABLE",
       reason:
-        "The AI reply service could not generate a response. Review and reply manually.",
+        "The AI reply service could not generate a response. Review manually or use Priority FAQ rules.",
     };
   }
 }
@@ -404,36 +611,38 @@ async function markDisconnectedInDb(userId) {
   }
 }
 
-async function handleInboundMessage(entry, sock, msg) {
+async function handleInboundMessage(entry, sock, msg, isHistorySync = false) {
   const remoteJid = msg.key?.remoteJid;
-  if (!remoteJid || msg.key?.fromMe) return;
-  if (
-    remoteJid === "status@broadcast" ||
-    remoteJid.endsWith("@g.us") ||
-    remoteJid.endsWith("@broadcast")
-  ) {
-    return;
-  }
+  if (!isDirectChatJid(remoteJid)) return;
 
-  const body =
-    msg.message?.conversation ||
-    msg.message?.extendedTextMessage?.text ||
-    msg.message?.imageMessage?.caption ||
-    msg.message?.videoMessage?.caption ||
-    "";
-  const trimmed = body.trim();
+  const trimmed = extractMessageText(msg.message);
   const messageId = msg.key?.id;
   if (!trimmed || !messageId || trimmed.length > 4000) return;
 
   const now = new Date();
-  const tsSeconds =
-    typeof msg.messageTimestamp === "number"
-      ? msg.messageTimestamp
-      : Number(msg.messageTimestamp ?? 0);
-  const customerMessageAt =
-    Number.isFinite(tsSeconds) && tsSeconds > 0
-      ? new Date(tsSeconds * 1000)
-      : now;
+  const customerMessageAt = messageTimestampToDate(msg.messageTimestamp, now);
+  const fromMe = Boolean(msg.key?.fromMe);
+  const contactPhone = resolveContactPhone(msg, remoteJid);
+  const contactName =
+    !fromMe && typeof msg.pushName === "string" && msg.pushName.trim()
+      ? msg.pushName.trim().slice(0, 100)
+      : null;
+
+  await upsertChatAndMessage({
+    userId: entry.userId,
+    remoteJid,
+    waMessageId: messageId,
+    direction: fromMe ? "OUTBOUND" : "INBOUND",
+    sender: fromMe ? "HUMAN" : "CUSTOMER",
+    text: trimmed,
+    timestamp: customerMessageAt,
+    status: fromMe ? "SENT" : "RECEIVED",
+    contactPhone,
+    contactName,
+    incrementUnread: !fromMe && !isHistorySync,
+  });
+
+  if (isHistorySync || fromMe) return;
 
   await db
     .collection("WhatsAppLinkSession")
@@ -445,7 +654,11 @@ async function handleInboundMessage(entry, sock, msg) {
   const settings = await db
     .collection("AiReplySettings")
     .findOne({ userId: entry.userId });
-  if (!settings?.enabled) return;
+  const userHash = sha256Hex(entry.userId).slice(0, 10);
+  if (!settings?.enabled) {
+    logger.info({ userHash, enabled: false }, "Inbound saved; AI reply disabled");
+    return;
+  }
 
   const [rules, examples] = await Promise.all([
     db
@@ -474,6 +687,10 @@ async function handleInboundMessage(entry, sock, msg) {
     Boolean(suggestion.reply.trim()) &&
     suggestion.confidence >= settings.confidenceThreshold;
 
+  const formattedError = suggestion.errorCode
+    ? `${suggestion.errorCode}: ${suggestion.reason || ""}`.slice(0, 160)
+    : suggestion.reason?.slice(0, 160) ?? null;
+
   const uniqueMsgId = `wa_link:${entry.userId}:${messageId}`;
   const eventId = newId();
   try {
@@ -490,7 +707,7 @@ async function handleInboundMessage(entry, sock, msg) {
       source: suggestion.source,
       status: sendAuto ? "SENDING" : "PENDING_REVIEW",
       confidence: suggestion.confidence,
-      errorCode: suggestion.reason?.slice(0, 120) ?? null,
+      errorCode: formattedError,
       createdAt: now,
       updatedAt: now,
     });
@@ -499,16 +716,47 @@ async function handleInboundMessage(entry, sock, msg) {
     throw err;
   }
 
-  if (!sendAuto) return;
+  if (!sendAuto) {
+    logger.info(
+      {
+        userHash,
+        mode: settings.mode,
+        source: suggestion.source,
+        confidence: suggestion.confidence,
+        errorCode: suggestion.errorCode || null,
+        sendAuto: false,
+      },
+      "Inbound queued for review"
+    );
+    return;
+  }
 
   let sent = false;
+  let sentMsgId = `auto:${eventId}`;
   try {
     if (entry.sock === sock && entry.status === "CONNECTED") {
-      await sock.sendMessage(remoteJid, { text: suggestion.reply });
+      const sentRes = await sock.sendMessage(remoteJid, {
+        text: suggestion.reply,
+      });
       sent = true;
+      if (sentRes?.key?.id) sentMsgId = sentRes.key.id;
     }
   } catch (err) {
-    logger.warn({ err: String(err) }, "Auto-reply send failed");
+    logger.warn({ err: String(err), userHash }, "Auto-reply send failed");
+  }
+
+  if (sent) {
+    await upsertChatAndMessage({
+      userId: entry.userId,
+      remoteJid,
+      waMessageId: sentMsgId,
+      direction: "OUTBOUND",
+      sender: suggestion.source,
+      text: suggestion.reply,
+      timestamp: new Date(),
+      status: "SENT",
+      contactPhone,
+    });
   }
 
   await db.collection("AiReplyEvent").updateOne(
@@ -521,6 +769,17 @@ async function handleInboundMessage(entry, sock, msg) {
         updatedAt: new Date(),
       },
     }
+  );
+  logger.info(
+    {
+      userHash,
+      mode: settings.mode,
+      source: suggestion.source,
+      confidence: suggestion.confidence,
+      sendAuto: true,
+      sent,
+    },
+    "Auto-reply processed"
   );
 }
 
@@ -556,10 +815,19 @@ async function spawnSocket(entry, freshRegistration, onFirstQr, onQrError) {
     });
   });
 
+  sock.ev.on("messaging-history.set", async ({ messages }) => {
+    if (!Array.isArray(messages) || messages.length === 0) return;
+    const recent = messages.slice(-150);
+    for (const msg of recent) {
+      await handleInboundMessage(entry, sock, msg, true).catch(() => undefined);
+    }
+  });
+
   sock.ev.on("messages.upsert", async ({ messages, type }) => {
-    if (type !== "notify") return;
+    if (type !== "notify" && type !== "append") return;
+    const isHistorySync = type === "append";
     for (const msg of messages) {
-      await handleInboundMessage(entry, sock, msg).catch((err) => {
+      await handleInboundMessage(entry, sock, msg, isHistorySync).catch((err) => {
         logger.warn({ err: String(err) }, "Inbound message handling failed");
       });
     }
@@ -873,7 +1141,23 @@ async function processCommand(cmd) {
       ? recipientJid
       : `${recipientJid.replace(/\D/g, "")}@s.whatsapp.net`;
     try {
-      await entry.sock.sendMessage(normalizedJid, { text });
+      const sentRes = await entry.sock.sendMessage(normalizedJid, { text });
+      const clientMsgId =
+        typeof payload.clientMsgId === "string" && payload.clientMsgId.trim()
+          ? payload.clientMsgId.trim().slice(0, 80)
+          : null;
+      const sentMsgId = clientMsgId || sentRes?.key?.id || `cmd:${cmd._id}`;
+      await upsertChatAndMessage({
+        userId,
+        remoteJid: normalizedJid,
+        waMessageId: sentMsgId,
+        direction: "OUTBOUND",
+        sender: "HUMAN",
+        text,
+        timestamp: new Date(),
+        status: "SENT",
+        contactPhone: formatPhoneFromJid(normalizedJid),
+      }).catch(() => undefined);
       await finishCommand(cmd._id, "DONE");
     } catch (err) {
       await finishCommand(
@@ -930,6 +1214,7 @@ async function main() {
   client = new MongoClient(DATABASE_URL, { maxPoolSize: 5 });
   await client.connect();
   db = client.db(parseDbNameFromUrl(DATABASE_URL));
+  await ensureChatIndexes();
   logger.info("WhatsApp bridge daemon connected to MongoDB");
 
   await resumeRegisteredSessions();

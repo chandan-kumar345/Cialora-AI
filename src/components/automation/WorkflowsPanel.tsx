@@ -129,7 +129,7 @@ export default function WorkflowsPanel({
   return (
     <div className="space-y-5">
       {/* Live System Architecture Card */}
-      <section className="rounded-[26px] border border-violet-100 bg-gradient-to-r from-[#140D33] via-[#261459] to-[#4C1D95] p-5 text-white shadow-[0_14px_34px_rgba(38,20,89,0.2)] sm:p-6">
+      <section className="jelly-dark-berry rounded-[30px] p-5 text-white sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-widest text-violet-200">
@@ -188,7 +188,7 @@ export default function WorkflowsPanel({
         {/* Rule Builder */}
         <form
           onSubmit={handleCreate}
-          className="xl:col-span-5 space-y-3.5 rounded-[26px] border border-violet-100 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)]"
+          className="jelly-surface space-y-3.5 p-5 xl:col-span-5"
         >
           <div className="flex items-center gap-2">
             <GitBranch className="h-4.5 w-4.5 text-violet-600" />
@@ -264,7 +264,7 @@ export default function WorkflowsPanel({
           <button
             type="submit"
             disabled={saving}
-            className="cielora-gradient-btn inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white disabled:opacity-60"
+            className="jelly-pill-active inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full px-4 py-2.5 text-xs font-extrabold disabled:opacity-60"
           >
             {saving ? (
               <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -276,7 +276,7 @@ export default function WorkflowsPanel({
         </form>
 
         {/* Active Rules List */}
-        <section className="xl:col-span-7 rounded-[26px] border border-violet-100 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)]">
+        <section className="jelly-surface p-5 xl:col-span-7">
           <div className="mb-4 flex items-center justify-between">
             <h3 className="text-base font-extrabold text-[#140D33]">
               Saved Workflows ({workflows.length})
@@ -296,7 +296,7 @@ export default function WorkflowsPanel({
               {workflows.map((wf) => (
                 <div
                   key={wf.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-100/80 bg-[#FCFBFF] p-4"
+                  className="jelly-card-violet flex flex-wrap items-center justify-between gap-3 rounded-[22px] p-4"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">

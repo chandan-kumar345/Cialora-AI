@@ -1,0 +1,486 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Bot,
+  CheckCheck,
+  MessageCircle,
+  QrCode,
+  RefreshCw,
+  Search,
+  Send,
+  Smartphone,
+  Sparkles,
+  UserRound,
+} from "lucide-react";
+
+interface ChatSummary {
+  id: string;
+  remoteJid: string;
+  contactPhone: string | null;
+  contactName: string | null;
+  lastMessageText: string;
+  lastMessageAt: string;
+  lastDirection: string;
+  unreadCount: number;
+}
+
+interface ChatMessage {
+  id: string;
+  remoteJid: string;
+  direction: string;
+  sender: string;
+  text: string;
+  timestamp: string;
+  status: string;
+}
+
+const AVATAR_GRADIENTS = [
+  "from-violet-500 via-purple-500 to-fuchsia-500",
+  "from-pink-500 via-rose-400 to-orange-400",
+  "from-emerald-400 via-teal-500 to-cyan-500",
+  "from-indigo-500 via-violet-500 to-purple-500",
+  "from-amber-400 via-orange-400 to-rose-400",
+];
+
+function displayTitle(chat: ChatSummary): string {
+  if (chat.contactName?.trim()) return chat.contactName.trim();
+  if (chat.contactPhone?.trim()) return chat.contactPhone.trim();
+  const base = chat.remoteJid.replace(/@.*/, "");
+  return chat.remoteJid.endsWith("@lid") ? `WhatsApp ID ${base.slice(-6)}` : `+${base}`;
+}
+
+function getInitials(label: string): string {
+  const clean = label.replace(/[^A-Za-z0-9\s]/g, "").trim();
+  if (!clean) return "WA";
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return clean.slice(0, 2).toUpperCase();
+}
+
+function formatTimeShort(iso: string): string {
+  try {
+    const d = new Date(iso);
+    const sameDay = d.toDateString() === new Date().toDateString();
+    return sameDay
+      ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleDateString([], { month: "short", day: "numeric" });
+  } catch {
+    return "";
+  }
+}
+
+export default function WhatsAppChatsPanel({
+  onGoConnect,
+  onNotify,
+}: {
+  onGoConnect: () => void;
+  onNotify: (tone: "ok" | "err", text: string) => void;
+}) {
+  const [chats, setChats] = useState<ChatSummary[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [activeJid, setActiveJid] = useState<string | null>(null);
+  const [connected, setConnected] = useState(false);
+  const [deviceName, setDeviceName] = useState<string | null>(null);
+  const [syncedFromEvents, setSyncedFromEvents] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [query, setQuery] = useState("");
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const activeJidRef = useRef<string | null>(null);
+  activeJidRef.current = activeJid;
+
+  const fetchChats = useCallback(
+    async (opts?: { jid?: string | null; silent?: boolean }) => {
+      if (!opts?.silent) setRefreshing(true);
+      try {
+        const targetJid = opts?.jid !== undefined ? opts.jid : activeJidRef.current;
+        const url = targetJid
+          ? `/api/whatsapp-link/chats?jid=${encodeURIComponent(targetJid)}`
+          : "/api/whatsapp-link/chats";
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          connected: boolean;
+          deviceName?: string | null;
+          syncedFromEvents?: boolean;
+          chats: ChatSummary[];
+          messages: ChatMessage[];
+          activeJid: string | null;
+        };
+        setConnected(Boolean(data.connected));
+        setDeviceName(data.deviceName ?? null);
+        setSyncedFromEvents(Boolean(data.syncedFromEvents));
+        setChats(data.chats ?? []);
+        setMessages(data.messages ?? []);
+        setActiveJid(data.activeJid ?? null);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    void fetchChats();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void fetchChats({ silent: true });
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [fetchChats]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages.length, activeJid]);
+
+  const filteredChats = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return chats;
+    return chats.filter(
+      (c) =>
+        displayTitle(c).toLowerCase().includes(q) ||
+        c.lastMessageText.toLowerCase().includes(q) ||
+        c.remoteJid.toLowerCase().includes(q)
+    );
+  }, [chats, query]);
+
+  const activeChat = useMemo(
+    () => chats.find((c) => c.remoteJid === activeJid) ?? null,
+    [chats, activeJid]
+  );
+
+  const handleSelectChat = (jid: string) => {
+    setActiveJid(jid);
+    void fetchChats({ jid, silent: false });
+  };
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!activeJid || !text || sending) return;
+    setSending(true);
+    try {
+      const res = await fetch("/api/whatsapp-link/chats", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ remoteJid: activeJid, text }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Unable to send WhatsApp message.");
+      setDraft("");
+      setMessages((prev) => [...prev, json.message]);
+      onNotify("ok", "Message sent via your connected WhatsApp number.");
+      void fetchChats({ jid: activeJid, silent: true });
+    } catch (err) {
+      onNotify("err", err instanceof Error ? err.message : "Send failed.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="jelly-surface flex min-h-[380px] items-center justify-center p-8 text-sm font-semibold text-violet-700">
+        <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+        Loading connected WhatsApp chats…
+      </div>
+    );
+  }
+
+  return (
+    <div className="jelly-surface overflow-hidden p-4 sm:p-5">
+      {/* Top Jelly Status Bar */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span
+            className={`flex h-11 w-11 items-center justify-center rounded-[18px] shadow-inner ${
+              connected ? "jelly-pill-mint" : "jelly-card-rose text-rose-600"
+            }`}
+          >
+            <Smartphone className="h-5 w-5" />
+          </span>
+          <div>
+            <h3 className="text-base font-extrabold text-[#180C3D]">
+              Connected WhatsApp Chats
+            </h3>
+            <p className="text-xs text-slate-600">
+              {connected
+                ? `${deviceName || "Linked WhatsApp"} · Auto-syncs every 5s`
+                : "No linked device active right now"}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {!connected && (
+            <button
+              type="button"
+              onClick={onGoConnect}
+              className="jelly-pill-active inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              Link Device
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void fetchChats({ silent: false })}
+            className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold text-violet-800"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            Sync Chats
+          </button>
+        </div>
+      </div>
+
+      {syncedFromEvents && chats.length > 0 && (
+        <div className="jelly-card-amber mb-4 rounded-[20px] px-4 py-2.5 text-[11.5px] font-semibold text-amber-950">
+          Showing recent conversations from your AI reply log. New incoming, outgoing, and synced messages will appear in full automatically.
+        </div>
+      )}
+
+      {chats.length === 0 ? (
+        <div className="jelly-card-violet flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-[26px] px-6 py-12 text-center">
+          <span className="flex h-16 w-16 items-center justify-center rounded-[24px] bg-white/80 text-violet-600 shadow-lg">
+            <MessageCircle className="h-8 w-8" />
+          </span>
+          <h4 className="text-base font-extrabold text-[#180C3D]">
+            No linked WhatsApp chats yet
+          </h4>
+          <p className="max-w-sm text-xs leading-relaxed text-slate-600">
+            {connected
+              ? "Send a message to your connected WhatsApp number from another phone—conversations and AI replies will stream right here."
+              : "Scan the QR code in the Connect tab first, then every 1:1 chat and AI reply will appear live here."}
+          </p>
+          {!connected && (
+            <button
+              type="button"
+              onClick={onGoConnect}
+              className="jelly-pill-active mt-1 cursor-pointer rounded-full px-5 py-2 text-xs font-bold"
+            >
+              Open Connect QR →
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="grid min-h-[500px] grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* Left Pane: Contact Threads */}
+          <aside className="flex flex-col gap-3 rounded-[26px] border border-white/90 bg-white/60 p-3 shadow-inner lg:col-span-4">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-violet-400" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search chats or numbers…"
+                className="jelly-input w-full rounded-full py-2 pr-3.5 pl-9 text-xs text-slate-800 placeholder:text-slate-400"
+              />
+            </div>
+
+            <div className="no-scrollbar flex max-h-[430px] flex-col gap-2 overflow-y-auto pr-0.5">
+              {filteredChats.map((chat, idx) => {
+                const label = displayTitle(chat);
+                const selected = chat.remoteJid === activeJid;
+                const grad = AVATAR_GRADIENTS[idx % AVATAR_GRADIENTS.length];
+                return (
+                  <button
+                    key={chat.remoteJid}
+                    type="button"
+                    onClick={() => handleSelectChat(chat.remoteJid)}
+                    className={`flex w-full cursor-pointer items-center gap-3 rounded-[22px] p-2.5 text-left transition ${
+                      selected
+                        ? "jelly-pill-active shadow-lg"
+                        : "jelly-pill text-slate-800"
+                    }`}
+                  >
+                    <span
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[16px] bg-gradient-to-br text-xs font-black text-white shadow-md ${
+                        selected ? "bg-white/25 ring-1 ring-white/50" : grad
+                      }`}
+                    >
+                      {getInitials(label)}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p
+                          className={`truncate text-xs font-extrabold ${
+                            selected ? "text-white" : "text-[#180C3D]"
+                          }`}
+                        >
+                          {label}
+                        </p>
+                        <span
+                          className={`shrink-0 text-[10px] font-semibold tabular-nums ${
+                            selected ? "text-white/80" : "text-slate-400"
+                          }`}
+                        >
+                          {formatTimeShort(chat.lastMessageAt)}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between gap-2">
+                        <p
+                          className={`truncate text-[11px] ${
+                            selected ? "text-white/85" : "text-slate-500"
+                          }`}
+                        >
+                          {chat.lastDirection === "OUTBOUND" ? "You: " : ""}
+                          {chat.lastMessageText}
+                        </p>
+                        {chat.unreadCount > 0 && (
+                          <span
+                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                              selected
+                                ? "bg-white text-violet-700"
+                                : "bg-fuchsia-500 text-white"
+                            }`}
+                          >
+                            {chat.unreadCount}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+
+          {/* Right Pane: Active Chat Thread */}
+          <section className="flex flex-col overflow-hidden rounded-[26px] border border-white/95 bg-gradient-to-b from-[#FBF8FF]/90 via-white/75 to-[#F3ECFF]/85 shadow-inner lg:col-span-8">
+            {activeChat ? (
+              <>
+                {/* Header */}
+                <div className="flex items-center justify-between gap-3 border-b border-violet-100/80 bg-white/75 px-4 py-3 backdrop-blur-md">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[15px] bg-gradient-to-br from-violet-500 to-pink-500 text-xs font-black text-white shadow-md">
+                      {getInitials(displayTitle(activeChat))}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-extrabold text-[#180C3D]">
+                        {displayTitle(activeChat)}
+                      </p>
+                      <p className="truncate text-[11px] text-slate-500">
+                        {activeChat.contactPhone || activeChat.remoteJid}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-3 py-1 text-[10px] font-extrabold ${
+                      connected
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-slate-200 text-slate-600"
+                    }`}
+                  >
+                    {connected ? "● Live" : "Offline"}
+                  </span>
+                </div>
+
+                {/* Messages */}
+                <div className="no-scrollbar flex max-h-[380px] min-h-[320px] flex-1 flex-col gap-3 overflow-y-auto p-4">
+                  {messages.map((m) => {
+                    const outbound = m.direction === "OUTBOUND";
+                    const isAi =
+                      m.sender === "AI" || m.sender === "FAQ" || m.sender === "HANDOFF";
+                    return (
+                      <div
+                        key={m.id}
+                        className={`flex flex-col ${
+                          outbound ? "items-end" : "items-start"
+                        }`}
+                      >
+                        <div
+                          className={`max-w-[82%] rounded-[22px] px-4 py-2.5 text-xs leading-relaxed sm:text-[13px] ${
+                            outbound
+                              ? "jelly-bubble-out rounded-br-md"
+                              : "jelly-bubble-in rounded-bl-md text-[#180C3D]"
+                          }`}
+                        >
+                          <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                        </div>
+                        <div className="mt-1 flex items-center gap-1.5 px-1 text-[10px] font-semibold text-slate-400">
+                          {outbound && (
+                            <span
+                              className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold ${
+                                isAi
+                                  ? "bg-fuchsia-100 text-fuchsia-700"
+                                  : "bg-violet-100 text-violet-700"
+                              }`}
+                            >
+                              {isAi ? (
+                                <Sparkles className="h-2.5 w-2.5" />
+                              ) : (
+                                <UserRound className="h-2.5 w-2.5" />
+                              )}
+                              {m.sender === "FAQ"
+                                ? "FAQ Auto"
+                                : m.sender === "AI"
+                                  ? "AI Reply"
+                                  : m.sender === "HANDOFF"
+                                    ? "Handoff"
+                                    : "You"}
+                            </span>
+                          )}
+                          {!outbound && (
+                            <Bot className="hidden h-2.5 w-2.5 text-slate-300" />
+                          )}
+                          <span className="tabular-nums">
+                            {formatTimeShort(m.timestamp)}
+                          </span>
+                          {outbound && m.status === "SENT" && (
+                            <CheckCheck className="h-3 w-3 text-emerald-500" />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div ref={endRef} />
+                </div>
+
+                {/* Composer */}
+                <form
+                  onSubmit={handleSend}
+                  className="flex items-center gap-2 border-t border-violet-100/80 bg-white/80 p-3 backdrop-blur-md"
+                >
+                  <input
+                    type="text"
+                    value={draft}
+                    disabled={!connected || sending}
+                    onChange={(e) => setDraft(e.target.value)}
+                    placeholder={
+                      connected
+                        ? "Type a real WhatsApp reply…"
+                        : "Reconnect WhatsApp to send replies"
+                    }
+                    className="jelly-input flex-1 rounded-full px-4 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 disabled:opacity-60"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!connected || sending || !draft.trim()}
+                    className="jelly-pill-active inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-5 text-xs font-extrabold disabled:opacity-50"
+                  >
+                    {sending ? (
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5" />
+                    )}
+                    Send
+                  </button>
+                </form>
+              </>
+            ) : (
+              <div className="flex flex-1 items-center justify-center p-8 text-xs text-slate-500">
+                Select a conversation to view messages.
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

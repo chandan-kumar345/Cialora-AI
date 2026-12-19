@@ -28,6 +28,7 @@ export type ReplySuggestion = {
   source: "FAQ" | "AI" | "HANDOFF";
   needsReview: boolean;
   reason?: string;
+  errorCode?: string;
 };
 
 export function decodeStringList(value: string): string[] {
@@ -108,7 +109,8 @@ export async function suggestReply(input: {
       confidence: 0,
       source: "AI",
       needsReview: true,
-      reason: "The Python AI reply service is not configured. Add FAQ rules or configure the service to draft AI replies.",
+      errorCode: "AI_SERVICE_NOT_CONFIGURED",
+      reason: "The Python AI reply service is not configured. Priority FAQ rules still work automatically; add AI_REPLY_SERVICE_URL & TOKEN for Gemini replies.",
     };
   }
 
@@ -134,7 +136,28 @@ export async function suggestReply(input: {
       cache: "no-store",
       signal: AbortSignal.timeout(12000),
     });
-    if (!response.ok) throw new Error("AI service request failed.");
+    if (!response.ok) {
+      const code =
+        response.status === 401
+          ? "AI_SERVICE_SSO_OR_AUTH_401"
+          : response.status === 503
+            ? "AI_SERVICE_NO_KEY_503"
+            : `AI_SERVICE_HTTP_${response.status}`;
+      const reason =
+        response.status === 401
+          ? "AI service returned HTTP 401 (check Vercel SSO Protection on cielora-ai-reply and AI_REPLY_SERVICE_TOKEN). Priority FAQ rules still auto-reply in AUTO mode."
+          : response.status === 503
+            ? "AI service returned HTTP 503 (GEMINI_API_KEY is missing on cielora-ai-reply). Priority FAQ rules still auto-reply in AUTO mode."
+            : `AI service returned HTTP ${response.status}. Review and reply manually.`;
+      return {
+        reply: "",
+        confidence: 0,
+        source: "AI",
+        needsReview: true,
+        errorCode: code,
+        reason,
+      };
+    }
     const result: unknown = await response.json();
     if (!isServiceReply(result)) throw new Error("AI service returned an invalid reply.");
 
@@ -154,7 +177,8 @@ export async function suggestReply(input: {
       confidence: 0,
       source: "AI",
       needsReview: true,
-      reason: "The AI reply service could not generate a response. Review and reply manually.",
+      errorCode: "AI_SERVICE_UNREACHABLE",
+      reason: "The AI reply service could not be reached. Review manually or rely on Priority FAQ rules.",
     };
   }
 }

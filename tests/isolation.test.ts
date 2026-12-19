@@ -48,6 +48,11 @@ import {
   POST as socialCreateRoute,
 } from "../src/app/api/social/route";
 import { POST as socialDispatchRoute } from "../src/app/api/social/dispatch/route";
+import {
+  GET as waChatsGetRoute,
+  POST as waChatsPostRoute,
+} from "../src/app/api/whatsapp-link/chats/route";
+import { GET as aiHealthGetRoute } from "../src/app/api/ai-replies/health/route";
 import { setBaileysTestProvider } from "../src/lib/whatsapp-baileys";
 
 function makeReq(
@@ -100,6 +105,16 @@ describe("User-Wise Isolation & Zero-Dummy-Data Integration Tests", () => {
       makeReq("http://localhost:3000/api/social/dispatch", { method: "POST" })
     );
     assert.equal(dispatchRes.status, 401);
+
+    const chatsRes = await waChatsGetRoute(
+      makeReq("http://localhost:3000/api/whatsapp-link/chats")
+    );
+    assert.equal(chatsRes.status, 401);
+
+    const aiHealthRes = await aiHealthGetRoute(
+      makeReq("http://localhost:3000/api/ai-replies/health")
+    );
+    assert.equal(aiHealthRes.status, 401);
   });
 
   it("registers two isolated global users with zero pre-populated dummy data", async () => {
@@ -615,5 +630,30 @@ describe("User-Wise Isolation & Zero-Dummy-Data Integration Tests", () => {
     assert.equal(dispatchA.attempted, 2);
     assert.equal(dispatchA.published, 0);
     assert.equal(dispatchA.skippedNoConnection, 2);
+
+    // Connected WhatsApp chats are strictly user-isolated and fail closed when disconnected
+    const chatsA = await (
+      await waChatsGetRoute(
+        makeReq("http://localhost:3000/api/whatsapp-link/chats", { cookie: cookieA })
+      )
+    ).json();
+    assert.equal(chatsA.connected, false);
+    assert.equal(Array.isArray(chatsA.chats), true);
+
+    const sendDisconnected = await waChatsPostRoute(
+      makeReq("http://localhost:3000/api/whatsapp-link/chats", {
+        method: "POST",
+        cookie: cookieA,
+        body: { remoteJid: "919999999999@s.whatsapp.net", text: "Hello" },
+      })
+    );
+    assert.equal(sendDisconnected.status, 409);
+
+    const chatsB = await (
+      await waChatsGetRoute(
+        makeReq("http://localhost:3000/api/whatsapp-link/chats", { cookie: cookieB })
+      )
+    ).json();
+    assert.equal(chatsB.chats.length, 0);
   });
 });

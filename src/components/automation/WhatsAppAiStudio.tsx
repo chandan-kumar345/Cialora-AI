@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Activity,
   AlertCircle,
   Bot,
   Check,
   CheckCircle2,
   MessageCircle,
+  MessagesSquare,
   Plus,
   QrCode,
   RefreshCw,
@@ -17,8 +19,10 @@ import {
   Trash2,
   WandSparkles,
   X,
+  Zap,
 } from "lucide-react";
 import ConnectWhatsAppPanel from "@/components/ConnectWhatsAppPanel";
+import WhatsAppChatsPanel from "./WhatsAppChatsPanel";
 import type {
   AiReplyEvent,
   AiReplyExample,
@@ -36,20 +40,31 @@ interface PreviewResult {
   reason?: string;
 }
 
+interface HealthCheckResult {
+  configured: boolean;
+  reachable: boolean;
+  status: number;
+  ssoBlocked: boolean;
+  geminiConfigured: boolean;
+  model: string | null;
+  detail: string;
+}
+
 const STEPS: Array<{
   key: WhatsAppSubStep;
   stepNum: number;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { key: "connect", stepNum: 1, label: "Connect WhatsApp", icon: QrCode },
-  { key: "configure", stepNum: 2, label: "Enable AI Reply", icon: Settings2 },
-  { key: "train", stepNum: 3, label: "Train Your AI", icon: WandSparkles },
-  { key: "logs", stepNum: 4, label: "Logs & Review", icon: MessageCircle },
+  { key: "connect", stepNum: 1, label: "Connect", icon: QrCode },
+  { key: "chats", stepNum: 2, label: "Live Chats", icon: MessagesSquare },
+  { key: "configure", stepNum: 3, label: "AI Reply", icon: Settings2 },
+  { key: "train", stepNum: 4, label: "Train AI", icon: WandSparkles },
+  { key: "logs", stepNum: 5, label: "Logs & Review", icon: MessageCircle },
 ];
 
 const TONES: Array<{ id: AiReplySettings["tone"]; label: string; desc: string }> = [
-  { id: "FRIENDLY", label: "Friendly", desc: "Warm & approachable" },
+  { id: "FRIENDLY", label: "Friendly", desc: "Warm & welcoming" },
   { id: "PROFESSIONAL", label: "Professional", desc: "Crisp & executive" },
   { id: "CASUAL", label: "Casual", desc: "Relaxed chat tone" },
   { id: "CONCISE", label: "Concise", desc: "Short direct answers" },
@@ -78,6 +93,10 @@ export default function WhatsAppAiStudio({
   const [saving, setSaving] = useState(false);
   const [toggling, setToggling] = useState(false);
 
+  // Live Gemini AI service health check
+  const [health, setHealth] = useState<HealthCheckResult | null>(null);
+  const [checkingHealth, setCheckingHealth] = useState(false);
+
   // Rule draft
   const [newRuleTitle, setNewRuleTitle] = useState("");
   const [newRuleTerms, setNewRuleTerms] = useState("");
@@ -102,6 +121,25 @@ export default function WhatsAppAiStudio({
     setExamples(data.examples);
     setKeywordsText(data.settings.handoffKeywords.join(", "));
   }, [data]);
+
+  const checkAiHealth = useCallback(async () => {
+    setCheckingHealth(true);
+    try {
+      const res = await fetch("/api/ai-replies/health", { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as HealthCheckResult;
+        setHealth(json);
+      }
+    } finally {
+      setCheckingHealth(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeStep === "configure" || activeStep === "train") {
+      void checkAiHealth();
+    }
+  }, [activeStep, checkAiHealth]);
 
   const isConnected =
     data.linkSession?.status === "CONNECTED" ||
@@ -167,6 +205,18 @@ export default function WhatsAppAiStudio({
     setToggling(true);
     try {
       await saveAll({ enabled: next });
+    } finally {
+      setToggling(false);
+    }
+  };
+
+  const handleSwitchToAuto = async () => {
+    setToggling(true);
+    try {
+      const ok = await saveAll({ enabled: true, mode: "AUTO" });
+      if (ok) {
+        onNotify("ok", "Switched to AUTO Live — FAQ rules now reply instantly on WhatsApp!");
+      }
     } finally {
       setToggling(false);
     }
@@ -293,34 +343,33 @@ export default function WhatsAppAiStudio({
 
   return (
     <div className="space-y-5">
-      {/* Unified Step Progress + Global AI Switch */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] border border-violet-100 bg-white p-3.5 shadow-[0_6px_24px_rgba(91,33,182,0.04)]">
-        <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto">
+      {/* Unified Jelly Step Progress + Global AI Switch */}
+      <div className="jelly-surface flex flex-wrap items-center justify-between gap-3 p-3 sm:p-3.5">
+        <div className="no-scrollbar flex flex-1 items-center gap-2 overflow-x-auto py-0.5">
           {STEPS.map((step) => {
             const Icon = step.icon;
             const active = activeStep === step.key;
             const stepDone =
               (step.key === "connect" && isConnected) ||
-              (step.key === "configure" && settings.enabled) ||
+              (step.key === "chats" && isConnected) ||
+              (step.key === "configure" && settings.enabled && settings.mode === "AUTO") ||
               (step.key === "train" && (rules.length > 0 || examples.length > 0));
             return (
               <button
                 key={step.key}
                 type="button"
                 onClick={() => onStepChange(step.key)}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-2xl px-3.5 py-2 text-xs font-bold transition ${
-                  active
-                    ? "bg-[#140D33] text-white shadow-sm"
-                    : "bg-[#FAF7FF] text-slate-600 hover:bg-violet-100/70 hover:text-slate-900"
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full px-3.5 py-2 text-xs font-extrabold ${
+                  active ? "jelly-pill-active" : "jelly-pill text-[#26164D]"
                 }`}
               >
                 <span
-                  className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-black ${
+                  className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-black shadow-xs ${
                     stepDone
                       ? "bg-emerald-500 text-white"
                       : active
-                        ? "bg-violet-500 text-white"
-                        : "bg-white text-slate-500"
+                        ? "bg-white/25 text-white"
+                        : "bg-violet-100 text-violet-700"
                   }`}
                 >
                   {stepDone ? <Check className="h-3 w-3" strokeWidth={3} /> : step.stepNum}
@@ -328,7 +377,11 @@ export default function WhatsAppAiStudio({
                 <Icon className="h-3.5 w-3.5" />
                 <span>{step.label}</span>
                 {step.key === "logs" && pendingEvents.length > 0 && (
-                  <span className="rounded-full bg-fuchsia-600 px-1.5 py-0.5 text-[10px] text-white">
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                      active ? "bg-white text-violet-700" : "bg-fuchsia-500 text-white"
+                    }`}
+                  >
                     {pendingEvents.length}
                   </span>
                 )}
@@ -337,9 +390,9 @@ export default function WhatsAppAiStudio({
           })}
         </div>
 
-        <div className="flex items-center gap-2.5 rounded-2xl border border-violet-100 bg-[#FAF7FF] px-3 py-1.5">
-          <span className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-            <Sparkles className="h-3.5 w-3.5 text-violet-600" />
+        <div className="jelly-card-violet flex items-center gap-2.5 rounded-full px-3.5 py-1.5">
+          <span className="flex items-center gap-1.5 text-xs font-extrabold text-[#1D0F47]">
+            <Sparkles className="h-3.5 w-3.5 text-fuchsia-600" />
             AI Reply
           </span>
           <button
@@ -348,20 +401,18 @@ export default function WhatsAppAiStudio({
             aria-checked={settings.enabled}
             disabled={toggling || saving}
             onClick={() => void handleToggleEnabled()}
-            className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-1.5 text-[11px] font-bold transition disabled:opacity-60 ${
-              settings.enabled
-                ? "bg-emerald-500 text-white"
-                : "bg-slate-200 text-slate-600"
+            className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-1.5 text-[11px] font-black transition disabled:opacity-60 ${
+              settings.enabled ? "jelly-pill-mint" : "bg-slate-200 text-slate-600 shadow-inner"
             }`}
           >
             {settings.enabled ? (
               <>
                 <span className="pl-1.5">On</span>
-                <span className="h-4 w-4 rounded-full bg-white shadow" />
+                <span className="h-4.5 w-4.5 rounded-full bg-white shadow" />
               </>
             ) : (
               <>
-                <span className="h-4 w-4 rounded-full bg-white shadow" />
+                <span className="h-4.5 w-4.5 rounded-full bg-white shadow" />
                 <span className="pr-1.5">Off</span>
               </>
             )}
@@ -369,56 +420,101 @@ export default function WhatsAppAiStudio({
         </div>
       </div>
 
-      {/* Step 1: Connect WhatsApp (Linked Devices QR + Cloud API) */}
+      {/* Prominent Auto-Reply Diagnostic Banner */}
+      {isConnected && settings.enabled && settings.mode === "REVIEW" && (
+        <div className="jelly-card-amber flex flex-wrap items-center justify-between gap-3 rounded-[26px] px-5 py-3.5 text-xs text-amber-950">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-amber-700" />
+            <div>
+              <p className="font-extrabold">
+                Why isn&apos;t WhatsApp auto-replying yet? You&apos;re in REVIEW mode.
+              </p>
+              <p className="mt-0.5 text-[11.5px] text-amber-900/85">
+                Incoming messages are held in <strong>Logs &amp; Review ({pendingEvents.length})</strong> for manual approval instead of sending automatically. Switch to <strong>AUTO Live</strong> to reply instantly.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={toggling || saving}
+            onClick={() => void handleSwitchToAuto()}
+            className="jelly-pill-active inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold disabled:opacity-60"
+          >
+            <Zap className="h-3.5 w-3.5" />
+            Switch to AUTO Live
+          </button>
+        </div>
+      )}
+
+      {/* Step 1: Connect WhatsApp */}
       {activeStep === "connect" && (
         <div className="space-y-4">
-          <ConnectWhatsAppPanel
-            linkSession={data.linkSession}
-            cloudConnection={data.connection}
-            qrSupported={data.capabilities.qrSupported ?? true}
-            onChanged={() => onReload({ silent: true })}
-          />
+          <div className="jelly-surface p-2 sm:p-3">
+            <ConnectWhatsAppPanel
+              linkSession={data.linkSession}
+              cloudConnection={data.connection}
+              qrSupported={data.capabilities.qrSupported ?? true}
+              onChanged={() => onReload({ silent: true })}
+            />
+          </div>
           {isConnected && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-3 text-xs text-emerald-900">
-              <span className="flex items-center gap-2 font-semibold">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                WhatsApp is connected! Continue to enable AI replies and train your agent.
+            <div className="jelly-card-mint flex flex-wrap items-center justify-between gap-3 rounded-[24px] px-5 py-3.5 text-xs text-emerald-950">
+              <span className="flex items-center gap-2 font-bold">
+                <CheckCircle2 className="h-4.5 w-4.5 text-emerald-600" />
+                WhatsApp is linked! View your live chats or enable AUTO replies now.
               </span>
-              <button
-                type="button"
-                onClick={() => onStepChange("configure")}
-                className="cursor-pointer rounded-xl bg-emerald-700 px-3.5 py-1.5 font-bold text-white hover:bg-emerald-800"
-              >
-                Next: Enable AI Reply →
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => onStepChange("chats")}
+                  className="jelly-pill cursor-pointer rounded-full px-4 py-1.5 text-xs font-extrabold text-emerald-900"
+                >
+                  Open Live Chats
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onStepChange("configure")}
+                  className="jelly-pill-mint cursor-pointer rounded-full px-4 py-1.5 text-xs font-extrabold"
+                >
+                  Next: AI Reply Settings →
+                </button>
+              </div>
             </div>
           )}
         </div>
       )}
 
-      {/* Step 2: Enable & Configure AI Reply */}
+      {/* Step 2: Live Connected WhatsApp Chats */}
+      {activeStep === "chats" && (
+        <WhatsAppChatsPanel
+          onGoConnect={() => onStepChange("connect")}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* Step 3: Enable & Configure AI Reply */}
       {activeStep === "configure" && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-          <div className="xl:col-span-7 space-y-5 rounded-[26px] border border-violet-100 bg-white p-5 shadow-[0_10px_30px_rgba(91,33,182,0.05)] sm:p-6">
+          <div className="jelly-surface space-y-5 p-5 sm:p-6 xl:col-span-7">
             <div>
-              <h3 className="text-lg font-extrabold text-[#140D33]">
+              <h3 className="text-lg font-extrabold text-[#180C3D]">
                 Enable &amp; Configure AI Reply Engine
               </h3>
-              <p className="text-xs text-slate-500">
-                Choose whether Cielora sends replies instantly or drafts them for your approval first.
+              <p className="text-xs text-slate-600">
+                Choose instant 24/7 AUTO replies or human-approved REVIEW drafts.
               </p>
             </div>
 
             {!isConnected && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-950">
-                <span className="flex items-center gap-2 font-semibold">
+              <div className="jelly-card-amber flex flex-wrap items-center justify-between gap-3 rounded-[22px] px-4 py-3 text-xs text-amber-950">
+                <span className="flex items-center gap-2 font-bold">
                   <AlertCircle className="h-4 w-4 shrink-0 text-amber-700" />
-                  Connect WhatsApp in Step 1 before switching AI Reply On.
+                  Connect WhatsApp first before switching AI Reply On.
                 </span>
                 <button
                   type="button"
                   onClick={() => onStepChange("connect")}
-                  className="cursor-pointer rounded-lg bg-amber-900 px-3 py-1.5 font-bold text-white"
+                  className="jelly-pill-active cursor-pointer rounded-full px-3.5 py-1.5 font-extrabold"
                 >
                   Scan QR Now
                 </button>
@@ -431,53 +527,58 @@ export default function WhatsAppAiStudio({
                 [
                   {
                     id: "REVIEW" as const,
-                    title: "Human Review (Recommended)",
-                    desc: "AI drafts every reply into Conversation Logs for 1-click approval.",
+                    title: "Human Review",
+                    desc: "AI drafts every reply into Logs & Review for 1-click approval before sending.",
+                    tone: "jelly-card-violet",
                   },
                   {
                     id: "AUTO" as const,
-                    title: "Auto-Reply Live",
-                    desc: "FAQ matches & high-confidence AI answers send automatically 24/7.",
+                    title: "Auto-Reply Live ⚡",
+                    desc: "Priority FAQ matches & high-confidence AI answers send automatically 24/7.",
+                    tone: "jelly-card-mint",
                   },
                 ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setSettings((s) => ({ ...s, mode: m.id }))}
-                  className={`cursor-pointer rounded-2xl border p-4 text-left transition ${
-                    settings.mode === m.id
-                      ? "border-violet-400 bg-violet-50/80 ring-2 ring-violet-200/60"
-                      : "border-slate-200 bg-slate-50/50 hover:bg-white"
-                  }`}
-                >
-                  <p className="text-xs font-extrabold text-slate-900">{m.title}</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
-                    {m.desc}
-                  </p>
-                </button>
-              ))}
+              ).map((m) => {
+                const selected = settings.mode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setSettings((s) => ({ ...s, mode: m.id }))}
+                    className={`cursor-pointer rounded-[24px] p-4 text-left transition ${
+                      selected
+                        ? `${m.tone} ring-2 ring-fuchsia-400/70 scale-[1.01]`
+                        : "jelly-pill"
+                    }`}
+                  >
+                    <p className="text-sm font-extrabold text-[#180C3D]">{m.title}</p>
+                    <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600">
+                      {m.desc}
+                    </p>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Tone Grid */}
             <div>
-              <p className="mb-2 text-xs font-bold text-slate-700">Response Tone</p>
+              <p className="mb-2 text-xs font-extrabold text-[#180C3D]">Response Tone</p>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 {TONES.map((t) => (
                   <button
                     key={t.id}
                     type="button"
                     onClick={() => setSettings((s) => ({ ...s, tone: t.id }))}
-                    className={`cursor-pointer rounded-xl border px-3 py-2.5 text-left transition ${
+                    className={`cursor-pointer rounded-[20px] px-3 py-3 text-left ${
                       settings.tone === t.id
-                        ? "border-violet-500 bg-[#140D33] text-white"
-                        : "border-violet-100 bg-[#FAF9FF] text-slate-700 hover:bg-violet-50"
+                        ? "jelly-pill-active"
+                        : "jelly-pill text-[#26164D]"
                     }`}
                   >
                     <p className="text-xs font-extrabold">{t.label}</p>
                     <p
                       className={`text-[10px] ${
-                        settings.tone === t.id ? "text-violet-200" : "text-slate-500"
+                        settings.tone === t.id ? "text-white/85" : "text-slate-500"
                       }`}
                     >
                       {t.desc}
@@ -488,10 +589,10 @@ export default function WhatsAppAiStudio({
             </div>
 
             {/* Confidence Slider */}
-            <label className="block">
-              <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-slate-700">
+            <label className="jelly-card-violet block rounded-[22px] p-4">
+              <div className="mb-2 flex items-center justify-between text-xs font-extrabold text-[#180C3D]">
                 <span>Auto-Send Confidence Threshold</span>
-                <span className="rounded-full bg-violet-100 px-2 py-0.5 text-violet-700 tabular-nums">
+                <span className="jelly-pill-active rounded-full px-2.5 py-0.5 text-[11px] tabular-nums">
                   {Math.round(settings.confidenceThreshold * 100)}%
                 </span>
               </div>
@@ -507,17 +608,17 @@ export default function WhatsAppAiStudio({
                     confidenceThreshold: Number(e.target.value),
                   }))
                 }
-                className="w-full accent-violet-600"
+                className="w-full accent-fuchsia-600"
               />
-              <p className="mt-1 text-[11px] text-slate-500">
-                Replies below this score always route to Logs &amp; Review for human check.
+              <p className="mt-1.5 text-[11px] text-slate-600">
+                Priority FAQ rules match at 98%. Gemini drafts below this threshold route to Logs &amp; Review.
               </p>
             </label>
 
             {/* Handoff */}
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <label className="block">
-                <span className="mb-1 block text-xs font-bold text-slate-700">
+                <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
                   Human Handoff Keywords
                 </span>
                 <input
@@ -525,11 +626,11 @@ export default function WhatsAppAiStudio({
                   value={keywordsText}
                   onChange={(e) => setKeywordsText(e.target.value)}
                   placeholder="human, agent, complaint, refund"
-                  className="w-full rounded-xl border border-violet-100 bg-[#FAF9FF] px-3 py-2 text-sm focus:border-violet-400 focus:bg-white focus:outline-none"
+                  className="jelly-input w-full rounded-2xl px-3.5 py-2.5 text-sm"
                 />
               </label>
               <label className="block">
-                <span className="mb-1 block text-xs font-bold text-slate-700">
+                <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
                   Handoff Message
                 </span>
                 <input
@@ -538,7 +639,7 @@ export default function WhatsAppAiStudio({
                   onChange={(e) =>
                     setSettings((s) => ({ ...s, handoffMessage: e.target.value }))
                   }
-                  className="w-full rounded-xl border border-violet-100 bg-[#FAF9FF] px-3 py-2 text-sm focus:border-violet-400 focus:bg-white focus:outline-none"
+                  className="jelly-input w-full rounded-2xl px-3.5 py-2.5 text-sm"
                 />
               </label>
             </div>
@@ -547,7 +648,7 @@ export default function WhatsAppAiStudio({
               <button
                 type="button"
                 onClick={() => onStepChange("train")}
-                className="cursor-pointer rounded-xl border border-violet-200 bg-white px-4 py-2 text-xs font-bold text-violet-700 hover:bg-violet-50"
+                className="jelly-pill cursor-pointer rounded-full px-4 py-2 text-xs font-extrabold text-violet-800"
               >
                 Next: Train AI →
               </button>
@@ -555,7 +656,7 @@ export default function WhatsAppAiStudio({
                 type="button"
                 disabled={saving}
                 onClick={() => void saveAll()}
-                className="cielora-gradient-btn inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold text-white disabled:opacity-60"
+                className="jelly-pill-active inline-flex cursor-pointer items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-extrabold disabled:opacity-60"
               >
                 {saving ? (
                   <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -567,72 +668,110 @@ export default function WhatsAppAiStudio({
             </div>
           </div>
 
-          {/* Right Status & Decision Order Card */}
-          <aside className="xl:col-span-5 space-y-4 rounded-[26px] border border-violet-100 bg-gradient-to-b from-[#FAF7FF] to-white p-5 sm:p-6">
-            <h4 className="text-sm font-extrabold text-[#140D33]">
-              How Each Incoming Message Flows
-            </h4>
-            <ol className="space-y-3">
-              {[
-                {
-                  n: "1",
-                  title: "Handoff Safety Check",
-                  desc: "Sensitive keywords escalate directly to your review queue.",
-                },
-                {
-                  n: "2",
-                  title: "FAQ Rules Match First",
-                  desc: "Active exact-phrase rules reply deterministically at 98% confidence.",
-                },
-                {
-                  n: "3",
-                  title: "Gemini AI Drafting",
-                  desc: data.capabilities.aiServiceConfigured
-                    ? "FastAPI Gemini service is connected and uses your business profile + examples."
-                    : "Configure AI_REPLY_SERVICE_URL & TOKEN for generative AI drafts (FAQ rules still run!).",
-                },
-                {
-                  n: "4",
-                  title: "Confidence Gate",
-                  desc: `Auto-sends only in AUTO mode at ≥ ${Math.round(
-                    settings.confidenceThreshold * 100
-                  )}% confidence.`,
-                },
-              ].map((step) => (
-                <li
-                  key={step.n}
-                  className="flex items-start gap-3 rounded-2xl border border-violet-100 bg-white p-3.5"
+          {/* Right: Live AI Health Diagnostics + Message Flow */}
+          <aside className="space-y-4 xl:col-span-5">
+            <div
+              className={`rounded-[28px] p-5 ${
+                health?.geminiConfigured
+                  ? "jelly-card-mint"
+                  : health?.ssoBlocked || (health && !health.geminiConfigured)
+                    ? "jelly-card-rose"
+                    : "jelly-card-violet"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-xs font-extrabold text-[#180C3D]">
+                  <Activity className="h-4 w-4 text-fuchsia-600" />
+                  Live Gemini AI Service Health
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void checkAiHealth()}
+                  className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold text-violet-800"
                 >
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-violet-600 text-[11px] font-black text-white">
-                    {step.n}
-                  </span>
-                  <div>
-                    <p className="text-xs font-extrabold text-slate-900">
-                      {step.title}
-                    </p>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
-                      {step.desc}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
+                  <RefreshCw className={`h-3 w-3 ${checkingHealth ? "animate-spin" : ""}`} />
+                  Recheck
+                </button>
+              </div>
+              <p className="mt-2 text-xs font-semibold leading-relaxed text-slate-800">
+                {checkingHealth && !health
+                  ? "Checking cielora-ai-reply service…"
+                  : health?.detail ?? "Click Recheck to test live Gemini AI connectivity."}
+              </p>
+              {health && !health.geminiConfigured && (
+                <p className="mt-2 rounded-2xl bg-white/75 px-3 py-2 text-[11px] font-semibold text-slate-700">
+                  Tip: Even without Gemini, <strong>Priority FAQ Rules</strong> run deterministically inside the daemon at 98% confidence when <strong>AUTO Live</strong> is turned on!
+                </p>
+              )}
+            </div>
+
+            <div className="jelly-surface p-5 sm:p-6">
+              <h4 className="text-sm font-extrabold text-[#180C3D]">
+                How Each Message Flows
+              </h4>
+              <ol className="mt-3 space-y-2.5">
+                {[
+                  {
+                    n: "1",
+                    title: "Handoff Safety Check",
+                    desc: "Sensitive keywords escalate cleanly to Logs & Review.",
+                    cls: "jelly-card-rose",
+                  },
+                  {
+                    n: "2",
+                    title: "Priority FAQ Rules (98%)",
+                    desc: "Keyword rules reply instantly—zero external API needed.",
+                    cls: "jelly-card-mint",
+                  },
+                  {
+                    n: "3",
+                    title: "Gemini AI Drafting",
+                    desc: "Uses your Hunter Club profile & approved reply examples.",
+                    cls: "jelly-card-violet",
+                  },
+                  {
+                    n: "4",
+                    title: "Auto-Send Gate",
+                    desc: `Sends live only in AUTO mode at ≥ ${Math.round(
+                      settings.confidenceThreshold * 100
+                    )}% confidence.`,
+                    cls: "jelly-card-amber",
+                  },
+                ].map((step) => (
+                  <li
+                    key={step.n}
+                    className={`${step.cls} flex items-start gap-3 rounded-[20px] p-3`}
+                  >
+                    <span className="jelly-pill-active flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-black">
+                      {step.n}
+                    </span>
+                    <div>
+                      <p className="text-xs font-extrabold text-[#180C3D]">
+                        {step.title}
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
+                        {step.desc}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
           </aside>
         </div>
       )}
 
-      {/* Step 3: Train Your AI + Live Simulator */}
+      {/* Step 4: Train Your AI + Live Simulator */}
       {activeStep === "train" && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-          <div className="xl:col-span-7 space-y-5">
-            {/* Business Brain */}
-            <section className="space-y-3.5 rounded-[26px] border border-violet-100 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)] sm:p-6">
+          <div className="space-y-5 xl:col-span-7">
+            <section className="jelly-surface space-y-4 p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-base font-extrabold text-[#140D33]">
+                  <h3 className="text-base font-extrabold text-[#180C3D]">
                     Business Knowledge &amp; Instructions
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-600">
                     Teach Cielora your pricing, hours, policies, and reply boundaries.
                   </p>
                 </div>
@@ -640,7 +779,7 @@ export default function WhatsAppAiStudio({
                   type="button"
                   disabled={saving}
                   onClick={() => void saveAll()}
-                  className="cielora-gradient-btn inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
+                  className="jelly-pill-active inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold disabled:opacity-60"
                 >
                   {saving ? (
                     <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -652,11 +791,11 @@ export default function WhatsAppAiStudio({
               </div>
 
               <label className="block">
-                <span className="mb-1 block text-xs font-bold text-slate-700">
+                <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
                   Business Description
                 </span>
                 <textarea
-                  rows={3}
+                  rows={4}
                   value={settings.businessDescription}
                   onChange={(e) =>
                     setSettings((s) => ({
@@ -664,86 +803,93 @@ export default function WhatsAppAiStudio({
                       businessDescription: e.target.value,
                     }))
                   }
-                  placeholder="Describe your products/services, operating hours, location, and delivery info..."
-                  className="w-full resize-none rounded-xl border border-violet-100 bg-[#FAF9FF] px-3 py-2 text-sm focus:border-violet-400 focus:bg-white focus:outline-none"
+                  placeholder="Describe your community/services, pricing, schedule, and links..."
+                  className="jelly-input w-full resize-none rounded-[20px] px-4 py-3 text-sm"
                 />
               </label>
 
               <label className="block">
-                <span className="mb-1 block text-xs font-bold text-slate-700">
+                <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
                   Reply Rules &amp; Guardrails
                 </span>
                 <textarea
-                  rows={2}
+                  rows={3}
                   value={settings.instructions}
                   onChange={(e) =>
                     setSettings((s) => ({ ...s, instructions: e.target.value }))
                   }
-                  placeholder="Keep answers under 3 lines. Never promise discounts not listed. Ask for order ID when checking status."
-                  className="w-full resize-none rounded-xl border border-violet-100 bg-[#FAF9FF] px-3 py-2 text-sm focus:border-violet-400 focus:bg-white focus:outline-none"
+                  placeholder="Keep answers under 3 lines. Never invent discounts or links."
+                  className="jelly-input w-full resize-none rounded-[20px] px-4 py-3 text-sm"
                 />
               </label>
             </section>
 
             {/* Predefined FAQ Rules */}
-            <section className="space-y-3.5 rounded-[26px] border border-violet-100 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)] sm:p-6">
-              <h3 className="text-base font-extrabold text-[#140D33]">
-                Priority FAQ Rules ({rules.length})
-              </h3>
+            <section className="jelly-surface space-y-3.5 p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-extrabold text-[#180C3D]">
+                  Priority FAQ Rules ({rules.length})
+                </h3>
+                <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                  Works instantly without Gemini
+                </span>
+              </div>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <input
                   type="text"
                   value={newRuleTitle}
                   onChange={(e) => setNewRuleTitle(e.target.value)}
-                  placeholder="Rule title (e.g. Store Hours)"
-                  className="rounded-xl border border-violet-100 bg-[#FAF9FF] px-3 py-2 text-xs focus:border-violet-400 focus:bg-white focus:outline-none"
+                  placeholder="Rule title (e.g. How to Join)"
+                  className="jelly-input rounded-2xl px-3.5 py-2.5 text-xs"
                 />
                 <input
                   type="text"
                   value={newRuleTerms}
                   onChange={(e) => setNewRuleTerms(e.target.value)}
-                  placeholder="Keywords: timing, open, hours"
-                  className="rounded-xl border border-violet-100 bg-[#FAF9FF] px-3 py-2 text-xs focus:border-violet-400 focus:bg-white focus:outline-none"
+                  placeholder="Keywords: join, link, discord, hi"
+                  className="jelly-input rounded-2xl px-3.5 py-2.5 text-xs"
                 />
                 <textarea
                   rows={2}
                   value={newRuleReply}
                   onChange={(e) => setNewRuleReply(e.target.value)}
                   placeholder="Exact reply to send when matched..."
-                  className="sm:col-span-2 resize-none rounded-xl border border-violet-100 bg-[#FAF9FF] px-3 py-2 text-xs focus:border-violet-400 focus:bg-white focus:outline-none"
+                  className="jelly-input resize-none rounded-2xl px-3.5 py-2.5 text-xs sm:col-span-2"
                 />
               </div>
               <button
                 type="button"
                 onClick={addRule}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-1.5 text-xs font-bold text-violet-700 hover:bg-violet-100"
+                className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold text-violet-800"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add FAQ Rule
               </button>
 
               {rules.length > 0 && (
-                <div className="space-y-2 pt-1">
+                <div className="space-y-2.5 pt-1">
                   {rules.map((rule, idx) => (
                     <div
                       key={`${rule.title}-${idx}`}
-                      className="flex items-start justify-between gap-3 rounded-2xl border border-violet-100 bg-[#FCFBFF] p-3"
+                      className="jelly-card-violet flex items-start justify-between gap-3 rounded-[22px] p-3.5"
                     >
                       <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-slate-900">
+                        <p className="text-xs font-extrabold text-[#180C3D]">
                           {rule.title}{" "}
-                          <span className="font-normal text-slate-400">
+                          <span className="font-semibold text-violet-600/80">
                             · {rule.terms.join(", ")}
                           </span>
                         </p>
-                        <p className="mt-0.5 text-xs text-slate-600">{rule.replyText}</p>
+                        <p className="mt-1 text-xs leading-relaxed text-slate-700">
+                          {rule.replyText}
+                        </p>
                       </div>
                       <button
                         type="button"
                         onClick={() =>
                           setRules((prev) => prev.filter((_, i) => i !== idx))
                         }
-                        className="cursor-pointer rounded-lg p-1 text-rose-500 hover:bg-rose-50"
+                        className="cursor-pointer rounded-full p-1.5 text-rose-500 hover:bg-white/80"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -754,8 +900,8 @@ export default function WhatsAppAiStudio({
             </section>
 
             {/* Approved Examples */}
-            <section className="space-y-3.5 rounded-[26px] border border-violet-100 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)] sm:p-6">
-              <h3 className="text-base font-extrabold text-[#140D33]">
+            <section className="jelly-surface space-y-3.5 p-5 sm:p-6">
+              <h3 className="text-base font-extrabold text-[#180C3D]">
                 Approved Reply Examples ({examples.length})
               </h3>
               <div className="grid grid-cols-1 gap-2.5">
@@ -763,38 +909,38 @@ export default function WhatsAppAiStudio({
                   type="text"
                   value={newExQ}
                   onChange={(e) => setNewExQ(e.target.value)}
-                  placeholder='Sample customer message (e.g. "Do you offer COD?")'
-                  className="rounded-xl border border-violet-100 bg-[#FAF9FF] px-3 py-2 text-xs focus:border-violet-400 focus:bg-white focus:outline-none"
+                  placeholder='Sample message (e.g. "How do I start learning?")'
+                  className="jelly-input rounded-2xl px-3.5 py-2.5 text-xs"
                 />
                 <input
                   type="text"
                   value={newExA}
                   onChange={(e) => setNewExA(e.target.value)}
-                  placeholder='Ideal reply (e.g. "Yes! COD is available across all orders above ₹499.")'
-                  className="rounded-xl border border-violet-100 bg-[#FAF9FF] px-3 py-2 text-xs focus:border-violet-400 focus:bg-white focus:outline-none"
+                  placeholder='Ideal reply (e.g. "Start with Linux basics and our beginner CTF roadmap!")'
+                  className="jelly-input rounded-2xl px-3.5 py-2.5 text-xs"
                 />
               </div>
               <button
                 type="button"
                 onClick={addExample}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-1.5 text-xs font-bold text-violet-700 hover:bg-violet-100"
+                className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold text-violet-800"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add Example Pair
               </button>
 
               {examples.length > 0 && (
-                <div className="space-y-2 pt-1">
+                <div className="space-y-2.5 pt-1">
                   {examples.map((ex, idx) => (
                     <div
                       key={`${ex.customerMessage}-${idx}`}
-                      className="flex items-start justify-between gap-3 rounded-2xl border border-violet-100 bg-[#FCFBFF] p-3"
+                      className="jelly-card-rose flex items-start justify-between gap-3 rounded-[22px] p-3.5"
                     >
                       <div className="min-w-0 space-y-0.5 text-xs">
-                        <p className="font-semibold text-slate-500">
-                          Q: <span className="text-slate-800">{ex.customerMessage}</span>
+                        <p className="font-bold text-slate-600">
+                          Q: <span className="text-[#180C3D]">{ex.customerMessage}</span>
                         </p>
-                        <p className="font-semibold text-violet-700">
+                        <p className="font-bold text-fuchsia-700">
                           A: <span className="text-slate-700">{ex.approvedReply}</span>
                         </p>
                       </div>
@@ -803,7 +949,7 @@ export default function WhatsAppAiStudio({
                         onClick={() =>
                           setExamples((prev) => prev.filter((_, i) => i !== idx))
                         }
-                        className="cursor-pointer rounded-lg p-1 text-rose-500 hover:bg-rose-50"
+                        className="cursor-pointer rounded-full p-1.5 text-rose-500 hover:bg-white/80"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -814,52 +960,52 @@ export default function WhatsAppAiStudio({
             </section>
           </div>
 
-          {/* Live AI Reply Simulator */}
+          {/* Glossy Dark-Berry Jelly Reply Simulator */}
           <aside className="xl:col-span-5">
             <form
               onSubmit={runSimulator}
-              className="sticky top-24 space-y-4 rounded-[26px] border border-violet-100 bg-gradient-to-b from-[#140D33] to-[#2B1463] p-5 text-white shadow-[0_14px_34px_rgba(38,20,89,0.22)] sm:p-6"
+              className="jelly-dark-berry sticky top-24 space-y-4 rounded-[30px] p-5 text-white sm:p-6"
             >
-              <div className="flex items-center gap-2">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15">
+              <div className="flex items-center gap-3">
+                <span className="flex h-11 w-11 items-center justify-center rounded-[18px] bg-white/15 shadow-inner">
                   <Bot className="h-5 w-5 text-fuchsia-300" />
                 </span>
                 <div>
                   <h4 className="text-sm font-extrabold">Live Reply Simulator</h4>
-                  <p className="text-[11px] text-violet-200/80">
-                    Test your unsaved FAQ rules, tone &amp; examples instantly
+                  <p className="text-[11px] text-violet-200/85">
+                    Test unsaved FAQ rules, tone &amp; examples instantly
                   </p>
                 </div>
               </div>
 
               <textarea
-                rows={3}
+                rows={4}
                 value={simMsg}
                 onChange={(e) => setSimMsg(e.target.value)}
                 placeholder="Type a sample customer WhatsApp message..."
-                className="w-full resize-none rounded-2xl border border-white/20 bg-white/10 px-3.5 py-2.5 text-sm text-white placeholder:text-violet-200/60 focus:border-fuchsia-300 focus:outline-none"
+                className="w-full resize-none rounded-[22px] border border-white/25 bg-white/10 px-4 py-3 text-sm text-white placeholder:text-violet-200/60 focus:border-fuchsia-300 focus:outline-none"
               />
 
               <button
                 type="submit"
                 disabled={simLoading || simMsg.trim().length < 2}
-                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-extrabold text-[#140D33] transition hover:bg-violet-50 disabled:opacity-50"
+                className="jelly-pill inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full py-3 text-xs font-extrabold text-[#1E0E4A] disabled:opacity-50"
               >
                 {simLoading ? (
                   <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <Sparkles className="h-3.5 w-3.5 text-violet-600" />
+                  <Sparkles className="h-3.5 w-3.5 text-fuchsia-600" />
                 )}
                 Test AI Response
               </button>
 
               {simResult && (
-                <div className="space-y-2 rounded-2xl border border-white/15 bg-white/10 p-4 text-xs">
+                <div className="space-y-2 rounded-[22px] border border-white/20 bg-white/12 p-4 text-xs backdrop-blur-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="rounded-full bg-fuchsia-500/30 px-2.5 py-0.5 text-[10px] font-bold uppercase text-fuchsia-100">
+                    <span className="rounded-full bg-fuchsia-500/35 px-2.5 py-0.5 text-[10px] font-black uppercase text-fuchsia-100">
                       Source: {simResult.source}
                     </span>
-                    <span className="font-bold text-emerald-300 tabular-nums">
+                    <span className="font-black text-emerald-300 tabular-nums">
                       {Math.round(simResult.confidence * 100)}% confidence
                     </span>
                   </div>
@@ -867,9 +1013,9 @@ export default function WhatsAppAiStudio({
                     {simResult.reply || "(No reply drafted — review required)"}
                   </p>
                   {simResult.reason && (
-                    <p className="text-[11px] text-violet-200/85">{simResult.reason}</p>
+                    <p className="text-[11px] text-violet-200/90">{simResult.reason}</p>
                   )}
-                  <p className="pt-1 text-[10.5px] font-semibold text-violet-200">
+                  <p className="pt-1 text-[10.5px] font-bold text-emerald-200">
                     {simResult.needsReview || settings.mode === "REVIEW"
                       ? "→ Would enter Logs & Review queue"
                       : "→ Would auto-send live via WhatsApp"}
@@ -881,33 +1027,45 @@ export default function WhatsAppAiStudio({
         </div>
       )}
 
-      {/* Step 4: Conversation Logs & Review Queue */}
+      {/* Step 5: Logs & Review Queue */}
       {activeStep === "logs" && (
-        <section className="rounded-[26px] border border-violet-100 bg-white p-5 shadow-[0_10px_30px_rgba(91,33,182,0.05)] sm:p-6">
-          <div className="mb-4 flex items-center justify-between gap-3">
+        <section className="jelly-surface p-5 sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-lg font-extrabold text-[#140D33]">
+              <h3 className="text-lg font-extrabold text-[#180C3D]">
                 Conversation Logs &amp; Review Queue ({data.events.length})
               </h3>
-              <p className="text-xs text-slate-500">
-                Approve, edit, or dismiss AI-drafted WhatsApp replies before sending.
+              <p className="text-xs text-slate-600">
+                Inspect why each message queued, edit drafts, and send real replies over WhatsApp.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => void onReload({ silent: true })}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-violet-200 bg-white px-3 py-1.5 text-xs font-bold text-violet-700 hover:bg-violet-50"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Refresh
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onStepChange("chats")}
+                className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold text-violet-800"
+              >
+                <MessagesSquare className="h-3.5 w-3.5" />
+                Live Chats
+              </button>
+              <button
+                type="button"
+                onClick={() => void onReload({ silent: true })}
+                className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold text-violet-800"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Refresh
+              </button>
+            </div>
           </div>
 
           {data.events.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-violet-200 bg-[#FAF9FF] py-12 text-center">
-              <MessageCircle className="h-8 w-8 text-violet-300" />
-              <p className="text-sm font-bold text-slate-800">No WhatsApp messages yet</p>
-              <p className="max-w-xs text-xs text-slate-500">
+            <div className="jelly-card-violet flex flex-col items-center justify-center gap-2 rounded-[26px] py-12 text-center">
+              <MessageCircle className="h-9 w-9 text-violet-400" />
+              <p className="text-sm font-extrabold text-[#180C3D]">
+                No WhatsApp AI events yet
+              </p>
+              <p className="max-w-xs text-xs text-slate-600">
                 Once WhatsApp is linked and AI Reply is turned On, inbound messages appear here in real time.
               </p>
             </div>
@@ -919,38 +1077,50 @@ export default function WhatsAppAiStudio({
                 return (
                   <article
                     key={ev.id}
-                    className="space-y-2.5 rounded-2xl border border-violet-100 bg-[#FCFBFF] p-4"
+                    className={`space-y-2.5 rounded-[24px] p-4 ${
+                      ev.status === "SENT"
+                        ? "jelly-card-mint"
+                        : isPending
+                          ? "jelly-card-amber"
+                          : "jelly-card-violet"
+                    }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-extrabold text-slate-900">
+                        <span className="font-extrabold text-[#180C3D]">
                           {ev.contactWaId.replace(/@.*/, "")}
                         </span>
-                        <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-700">
+                        <span className="rounded-full bg-white/80 px-2.5 py-0.5 text-[10px] font-black text-violet-700">
                           {ev.source}
                         </span>
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
                             ev.status === "SENT"
-                              ? "bg-emerald-100 text-emerald-700"
-                              : ev.status === "PENDING_REVIEW"
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-slate-200 text-slate-600"
+                              ? "bg-emerald-600 text-white"
+                              : isPending
+                                ? "bg-amber-600 text-white"
+                                : "bg-slate-600 text-white"
                           }`}
                         >
                           {ev.status}
                         </span>
                       </div>
                       {typeof ev.confidence === "number" && (
-                        <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                        <span className="text-[11px] font-bold text-slate-600 tabular-nums">
                           {Math.round(ev.confidence * 100)}% confidence
                         </span>
                       )}
                     </div>
 
-                    <p className="rounded-xl bg-white px-3 py-2 text-xs text-slate-700 ring-1 ring-slate-100">
+                    <p className="jelly-bubble-in rounded-[18px] px-3.5 py-2.5 text-xs text-[#180C3D]">
                       {ev.customerMessage}
                     </p>
+
+                    {ev.errorCode && (
+                      <p className="rounded-xl bg-white/75 px-3 py-1.5 text-[11px] font-semibold text-rose-700">
+                        Reason: {ev.errorCode}
+                      </p>
+                    )}
 
                     {isPending ? (
                       <div className="space-y-2">
@@ -964,14 +1134,14 @@ export default function WhatsAppAiStudio({
                             }))
                           }
                           placeholder="Type or edit reply before sending..."
-                          className="w-full resize-none rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs focus:border-violet-400 focus:outline-none"
+                          className="jelly-input w-full resize-none rounded-[18px] px-3.5 py-2.5 text-xs"
                         />
                         <div className="flex items-center justify-end gap-2">
                           <button
                             type="button"
                             disabled={busyEventId === ev.id}
                             onClick={() => void handleEventAction(ev, "dismiss")}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                            className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold text-slate-700"
                           >
                             <X className="h-3 w-3" />
                             Dismiss
@@ -980,7 +1150,7 @@ export default function WhatsAppAiStudio({
                             type="button"
                             disabled={busyEventId === ev.id || !draft.trim()}
                             onClick={() => void handleEventAction(ev, "send")}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                            className="jelly-pill-mint inline-flex cursor-pointer items-center gap-1 rounded-full px-4 py-1.5 text-[11px] font-extrabold disabled:opacity-50"
                           >
                             <Send className="h-3 w-3" />
                             Approve &amp; Send
@@ -989,7 +1159,7 @@ export default function WhatsAppAiStudio({
                       </div>
                     ) : (
                       ev.sentReply && (
-                        <p className="rounded-xl bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
+                        <p className="jelly-bubble-out rounded-[18px] px-3.5 py-2.5 text-xs">
                           <strong>Sent:</strong> {ev.sentReply}
                         </p>
                       )

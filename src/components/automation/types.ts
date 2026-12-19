@@ -1,7 +1,7 @@
 import type { SerializedWhatsAppLinkSession } from "@/lib/whatsapp-link";
 
 export type AutomationTab = "overview" | "scheduler" | "whatsapp" | "workflows";
-export type WhatsAppSubStep = "connect" | "configure" | "train" | "logs";
+export type WhatsAppSubStep = "connect" | "chats" | "configure" | "train" | "logs";
 
 export interface WorkflowItem {
   id: string;

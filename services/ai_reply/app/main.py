@@ -100,8 +100,13 @@ def parse_model_response(output_text: str) -> ReplyResponse:
 
 
 @app.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
+async def health() -> dict[str, object]:
+    return {
+        "status": "ok",
+        "gemini_configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+        "token_configured": bool(os.getenv("AI_REPLY_SERVICE_TOKEN", "").strip()),
+        "model": os.getenv("AI_REPLY_MODEL", "gemini-3.5-flash-lite").strip(),
+    }
 
 
 @app.post("/v1/reply", response_model=ReplyResponse)
@@ -114,7 +119,7 @@ def draft_reply(
     if not api_key:
         raise HTTPException(status_code=503, detail="AI model is not configured")
 
-    model = os.getenv("AI_REPLY_MODEL", "gemini-3.8-flash").strip()
+    model = os.getenv("AI_REPLY_MODEL", "gemini-3.5-flash-lite").strip()
     system_instruction = "\n".join(
         [
             "Draft short, accurate WhatsApp customer support replies for a business.",

@@ -304,7 +304,7 @@ export default function PostSchedulerPanel({
   return (
     <div className="space-y-5">
       {/* Platform Connection Status Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[22px] border border-violet-100 bg-white px-4 py-3.5 shadow-[0_6px_24px_rgba(91,33,182,0.04)]">
+      <div className="jelly-surface flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="inline-flex items-center gap-2 rounded-full border border-slate-100 bg-[#FAF7FF] px-3 py-1.5 text-xs">
             <InstagramBrandBadge size="xs" />
@@ -351,7 +351,7 @@ export default function PostSchedulerPanel({
             type="button"
             disabled={dispatching}
             onClick={() => void handleDispatchDue()}
-            className="cielora-gradient-btn inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold text-white shadow-xs disabled:opacity-50"
+            className="jelly-pill-active inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold disabled:opacity-50"
           >
             {dispatching ? (
               <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -389,7 +389,7 @@ export default function PostSchedulerPanel({
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <form
           onSubmit={handleSubmit}
-          className="xl:col-span-7 space-y-4 rounded-[26px] border border-violet-100 bg-white p-5 shadow-[0_10px_30px_rgba(91,33,182,0.05)] sm:p-6"
+          className="jelly-surface space-y-4 p-5 sm:p-6 xl:col-span-7"
         >
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -585,7 +585,7 @@ export default function PostSchedulerPanel({
             <button
               type="submit"
               disabled={saving}
-              className="cielora-gradient-btn inline-flex cursor-pointer items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold text-white shadow-sm disabled:opacity-60"
+              className="jelly-pill-active inline-flex cursor-pointer items-center gap-2 rounded-full px-5 py-2.5 text-xs font-extrabold disabled:opacity-60"
             >
               {saving ? (
                 <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -604,7 +604,7 @@ export default function PostSchedulerPanel({
         </form>
 
         {/* Live Platform Preview */}
-        <aside className="xl:col-span-5 rounded-[26px] border border-violet-100 bg-gradient-to-b from-[#FAF7FF] to-white p-5 shadow-[0_10px_30px_rgba(91,33,182,0.05)] sm:p-6">
+        <aside className="jelly-card-violet rounded-[30px] p-5 sm:p-6 xl:col-span-5">
           <div className="mb-4 flex items-center justify-between gap-2">
             <h4 className="text-sm font-extrabold text-[#140D33]">Live Preview</h4>
             <div className="inline-flex rounded-full border border-violet-100 bg-white p-0.5 text-[11px] font-bold">
@@ -691,7 +691,7 @@ export default function PostSchedulerPanel({
       </div>
 
       {/* Queue & Calendar Section */}
-      <section className="rounded-[26px] border border-violet-100 bg-white p-5 shadow-[0_10px_30px_rgba(91,33,182,0.05)] sm:p-6">
+      <section className="jelly-surface p-5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             {(["ALL", "SCHEDULED", "PUBLISHED", "DRAFT"] as const).map((tab) => {
