@@ -1,4 +1,5 @@
 import { existsSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import makeWASocket, {
   Browsers,
@@ -14,6 +15,7 @@ import { writeAuditLog } from "@/lib/auth";
 import { sendLinkedReplyDecision } from "@/lib/whatsapp-baileys-replies";
 import { sha256Hex } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
+import { isServerlessRuntime } from "@/lib/whatsapp-link";
 
 export interface BaileysQrStartResult {
   qr: string;
@@ -56,10 +58,21 @@ interface ManagedWaSession {
   hasAnnouncedConnect: boolean;
 }
 
-const AUTH_BASE_DIR = path.join(process.cwd(), ".whatsapp-auth");
 const silentLogger = pino({ level: "silent" });
 const QR_WAIT_TIMEOUT_MS = 16_000;
 const WA_QR_LIFETIME_MS = 60_000;
+
+export const SERVERLESS_QR_UNSUPPORTED_MESSAGE =
+  "WhatsApp Linked Devices QR cannot run inside serverless Vercel functions because the filesystem is read-only and WebSocket sessions stop after each response. Use Official Cloud API, or deploy a persistent WhatsApp bridge worker and set WHATSAPP_LINK_BRIDGE_URL and WHATSAPP_LINK_BRIDGE_TOKEN.";
+
+export function getWhatsAppAuthBaseDir(): string {
+  const configured = process.env.WHATSAPP_AUTH_DIR?.trim();
+  if (configured) return configured;
+  if (isServerlessRuntime()) {
+    return path.join(tmpdir(), "cielora-whatsapp-auth");
+  }
+  return path.join(process.cwd(), ".whatsapp-auth");
+}
 
 declare global {
   var __cieloraWaSockets: Map<string, ManagedWaSession> | undefined;
@@ -83,7 +96,7 @@ export function setBaileysTestProvider(
 }
 
 function getUserAuthDir(userId: string): string {
-  return path.join(AUTH_BASE_DIR, sha256Hex(userId));
+  return path.join(getWhatsAppAuthBaseDir(), sha256Hex(userId));
 }
 
 function clearUserAuthDir(userId: string): void {
@@ -511,6 +524,9 @@ export async function startWhatsAppQrSession(
   if (globalThis.__cieloraWaTestProvider) {
     return globalThis.__cieloraWaTestProvider.startQr(userId, sessionId);
   }
+  if (isServerlessRuntime()) {
+    throw new Error(SERVERLESS_QR_UNSUPPORTED_MESSAGE);
+  }
 
   const registry = getRegistry();
   const prev = registry.get(userId);
@@ -574,7 +590,7 @@ export function ensureConnectedWhatsAppSocket(
   userId: string,
   sessionId: string
 ): void {
-  if (globalThis.__cieloraWaTestProvider) return;
+  if (globalThis.__cieloraWaTestProvider || isServerlessRuntime()) return;
   const registry = getRegistry();
   const existing = registry.get(userId);
   if (existing?.sock || existing?.reconnectTimer) return;

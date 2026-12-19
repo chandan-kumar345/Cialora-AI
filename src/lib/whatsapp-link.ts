@@ -113,6 +113,16 @@ export function isBridgeConfigured(): boolean {
   );
 }
 
+export function isServerlessRuntime(): boolean {
+  return Boolean(
+    process.env.VERCEL?.trim() || process.env.AWS_LAMBDA_FUNCTION_NAME?.trim()
+  );
+}
+
+export function isQrLinkingSupported(): boolean {
+  return isBridgeConfigured() || !isServerlessRuntime();
+}
+
 /**
  * Mints a signed challenge payload and computes its SHA-256 digest at rest.
  */

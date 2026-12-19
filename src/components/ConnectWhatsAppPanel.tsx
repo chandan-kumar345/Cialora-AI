@@ -86,10 +86,12 @@ function QrMatrixSvg({
 export default function ConnectWhatsAppPanel({
   linkSession,
   cloudConnection,
+  qrSupported = true,
   onChanged,
 }: {
   linkSession: SerializedWhatsAppLinkSession | null;
   cloudConnection: { displayName: string; providerAccountId: string | null } | null;
+  qrSupported?: boolean;
   onChanged: () => Promise<void> | void;
 }) {
   const { user } = useWorkspace();
@@ -311,6 +313,41 @@ export default function ConnectWhatsAppPanel({
           </div>
         </div>
 
+        {mode === "qr" && !qrSupported && !isLinkConnected && (
+          <div
+            role="status"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-950"
+          >
+            <div className="min-w-0 flex-1 leading-relaxed">
+              <p className="font-bold text-amber-900">
+                Live QR linking requires a persistent bridge worker in production
+              </p>
+              <p className="mt-0.5 text-amber-900/85">
+                Serverless deployments have a read-only filesystem and stop WebSocket sessions after each response. Use{" "}
+                <strong>Official Cloud API</strong> now, or configure{" "}
+                <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px]">
+                  WHATSAPP_LINK_BRIDGE_URL
+                </code>{" "}
+                and{" "}
+                <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px]">
+                  WHATSAPP_LINK_BRIDGE_TOKEN
+                </code>
+                .
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setMode("cloud");
+              }}
+              className="shrink-0 cursor-pointer rounded-xl bg-amber-900 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-amber-800"
+            >
+              Switch to Official Cloud API
+            </button>
+          </div>
+        )}
+
         {error && (
           <div
             role="alert"
@@ -425,13 +462,15 @@ export default function ConnectWhatsAppPanel({
                       </p>
                       <button
                         type="button"
-                        disabled={busyAction !== null}
+                        disabled={busyAction !== null || !qrSupported}
                         onClick={() => void handleRefreshQr()}
                         className="cielora-ai-btn rounded-full px-3.5 py-1.5 text-[11px] font-bold text-white shadow-sm disabled:opacity-50"
                       >
                         {busyAction === "refresh"
                           ? "Generating QR..."
-                          : "Generate QR"}
+                          : !qrSupported
+                            ? "Bridge Required"
+                            : "Generate QR"}
                       </button>
                     </div>
                   </div>
@@ -451,7 +490,12 @@ export default function ConnectWhatsAppPanel({
               <div className="mt-3.5 flex w-full max-w-[238px] items-center gap-2.5">
                 <button
                   type="button"
-                  disabled={busyAction !== null || isLinkConnected || isPairing}
+                  disabled={
+                    busyAction !== null ||
+                    isLinkConnected ||
+                    isPairing ||
+                    !qrSupported
+                  }
                   onClick={() => void handleRefreshQr()}
                   className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 shadow-2xs transition hover:border-violet-300 hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-50"
                 >

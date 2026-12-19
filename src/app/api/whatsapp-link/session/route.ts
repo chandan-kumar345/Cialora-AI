@@ -9,6 +9,7 @@ import { apiError, apiOk, checkRateLimit } from "@/lib/security";
 import {
   disconnectWhatsAppSocket,
   ensureConnectedWhatsAppSocket,
+  SERVERLESS_QR_UNSUPPORTED_MESSAGE,
   startWhatsAppQrSession,
 } from "@/lib/whatsapp-baileys";
 import {
@@ -16,6 +17,8 @@ import {
   disconnectBridgeSession,
   fetchBridgeQrPayload,
   isBridgeConfigured,
+  isQrLinkingSupported,
+  isServerlessRuntime,
   QR_CHALLENGE_TTL_MS,
   serializeLinkSession,
   syncExpiredQrSessions,
@@ -72,6 +75,7 @@ export async function GET(request: NextRequest) {
     return apiOk({
       session: serializeLinkSession(latest),
       bridgeConfigured: isBridgeConfigured(),
+      qrSupported: isQrLinkingSupported(),
     });
   });
 }
@@ -103,8 +107,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const challenge = buildSignedQrChallenge(user.id, resolveAppOrigin(request));
     const bridgeConfigured = isBridgeConfigured();
+    if (!bridgeConfigured && isServerlessRuntime()) {
+      return apiError(SERVERLESS_QR_UNSUPPORTED_MESSAGE, 503);
+    }
+
+    const challenge = buildSignedQrChallenge(user.id, resolveAppOrigin(request));
 
     const session = await prisma.$transaction(async (tx) => {
       await tx.whatsAppLinkSession.updateMany({

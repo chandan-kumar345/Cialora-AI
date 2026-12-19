@@ -25,6 +25,7 @@ import {
   validateCsrfOrigin,
 } from "../src/lib/security";
 import { campaignCreateSchema } from "../src/lib/validation";
+import { isQrLinkingSupported, isServerlessRuntime } from "../src/lib/whatsapp-link";
 
 describe("Security & Global Formatting Unit Tests", () => {
   it("hashes and verifies passwords with scrypt and rejects invalid passwords/hashes", async () => {
@@ -188,5 +189,39 @@ describe("Security & Global Formatting Unit Tests", () => {
       assert.equal(matrix[i][6], true);
     }
     assert.throws(() => encodeQrMatrix("x".repeat(500)));
+  });
+
+  it("gates serverless WhatsApp QR linking unless an external bridge is configured", () => {
+    const prevVercel = process.env.VERCEL;
+    const prevLambda = process.env.AWS_LAMBDA_FUNCTION_NAME;
+    const prevBridgeUrl = process.env.WHATSAPP_LINK_BRIDGE_URL;
+    const prevBridgeToken = process.env.WHATSAPP_LINK_BRIDGE_TOKEN;
+    try {
+      delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+      delete process.env.WHATSAPP_LINK_BRIDGE_URL;
+      delete process.env.WHATSAPP_LINK_BRIDGE_TOKEN;
+      process.env.VERCEL = "1";
+      assert.equal(isServerlessRuntime(), true);
+      assert.equal(isQrLinkingSupported(), false);
+
+      process.env.WHATSAPP_LINK_BRIDGE_URL = "https://bridge.example.com";
+      process.env.WHATSAPP_LINK_BRIDGE_TOKEN = "secret-token";
+      assert.equal(isQrLinkingSupported(), true);
+
+      delete process.env.VERCEL;
+      delete process.env.WHATSAPP_LINK_BRIDGE_URL;
+      delete process.env.WHATSAPP_LINK_BRIDGE_TOKEN;
+      assert.equal(isServerlessRuntime(), false);
+      assert.equal(isQrLinkingSupported(), true);
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+      if (prevLambda === undefined) delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+      else process.env.AWS_LAMBDA_FUNCTION_NAME = prevLambda;
+      if (prevBridgeUrl === undefined) delete process.env.WHATSAPP_LINK_BRIDGE_URL;
+      else process.env.WHATSAPP_LINK_BRIDGE_URL = prevBridgeUrl;
+      if (prevBridgeToken === undefined) delete process.env.WHATSAPP_LINK_BRIDGE_TOKEN;
+      else process.env.WHATSAPP_LINK_BRIDGE_TOKEN = prevBridgeToken;
+    }
   });
 });

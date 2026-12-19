@@ -81,6 +81,7 @@ interface AutomationState {
     webhookConfigured: boolean;
     aiServiceConfigured: boolean;
     bridgeConfigured?: boolean;
+    qrSupported?: boolean;
   };
 }
 
@@ -479,6 +480,7 @@ export default function AiReplyAutomation() {
         <ConnectWhatsAppPanel
           linkSession={data.linkSession}
           cloudConnection={data.connection}
+          qrSupported={data.capabilities.qrSupported ?? true}
           onChanged={() => loadState({ silent: true })}
         />
       )}

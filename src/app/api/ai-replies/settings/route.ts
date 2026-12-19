@@ -5,6 +5,7 @@ import { isAiReplySchemaReady, prisma } from "@/lib/db";
 import { apiError, apiOk } from "@/lib/security";
 import {
   isBridgeConfigured,
+  isQrLinkingSupported,
   serializeLinkSession,
   syncExpiredQrSessions,
 } from "@/lib/whatsapp-link";
@@ -117,6 +118,7 @@ export async function GET(request: NextRequest) {
           webhookConfigured: Boolean(process.env.META_APP_SECRET?.trim() && process.env.META_WEBHOOK_VERIFY_TOKEN?.trim()),
           aiServiceConfigured: Boolean(process.env.AI_REPLY_SERVICE_URL?.trim() && process.env.AI_REPLY_SERVICE_TOKEN?.trim()),
           bridgeConfigured: isBridgeConfigured(),
+          qrSupported: isQrLinkingSupported(),
         },
       });
     } catch (error) {
