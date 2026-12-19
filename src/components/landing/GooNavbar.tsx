@@ -223,8 +223,8 @@ export function GooNavbar({
                 opacity: bead.opacity,
                 transform: `translate3d(${bead.left}px, 0, 0)`,
                 transition: bead.animate
-                  ? "transform 380ms cubic-bezier(0.34, 1.48, 0.64, 1), width 340ms cubic-bezier(0.34, 1.48, 0.64, 1), opacity 200ms ease"
-                  : "transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 200ms ease",
+                  ? "transform 240ms cubic-bezier(0.22, 1.38, 0.36, 1), width 220ms cubic-bezier(0.22, 1.38, 0.36, 1), opacity 140ms ease"
+                  : "transform 160ms cubic-bezier(0.22, 1.4, 0.36, 1), opacity 140ms ease",
               }}
             />
 

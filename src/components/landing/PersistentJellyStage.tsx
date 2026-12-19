@@ -24,6 +24,7 @@ import {
   drawJellyEyes2D,
   getShapeEyeAnchor,
   JellyShapeId,
+  lerpEyeAnchor,
   roleIconToShapeId,
   WebGLJellyEngine,
 } from "./jellyWebGLRenderer";
@@ -128,6 +129,49 @@ function smoothstep(x: number): number {
   return c * c * (3 - 2 * c);
 }
 
+function easeOutCubic(x: number): number {
+  const c = clamp(x, 0, 1);
+  const inv = 1 - c;
+  return 1 - inv * inv * inv;
+}
+
+function easeInOutCubic(x: number): number {
+  const c = clamp(x, 0, 1);
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+}
+
+function drawSplashBubble2D(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  col: RgbTuple,
+  alpha: number
+) {
+  if (r <= 0.6 || alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = clamp(alpha, 0, 1);
+  const g = ctx.createRadialGradient(
+    x - r * 0.3,
+    y - r * 0.32,
+    r * 0.08,
+    x,
+    y,
+    r
+  );
+  g.addColorStop(0, "rgba(255, 255, 255, 0.92)");
+  g.addColorStop(0.45, `rgb(${col[0]}, ${col[1]}, ${col[2]})`);
+  g.addColorStop(
+    1,
+    `rgb(${Math.max(0, col[0] - 48)}, ${Math.max(0, col[1] - 48)}, ${Math.max(0, col[2] - 48)})`
+  );
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 export const PersistentJellyStage = React.forwardRef<
   PersistentStageHandle,
   PersistentJellyStageProps
@@ -195,11 +239,17 @@ export const PersistentJellyStage = React.forwardRef<
     currWhoOpacity: 0,
     currWhoSpread: 0,
     currCarouselFloat: carouselIdx,
+    carouselVel: 0,
     prevCarouselTarget: carouselIdx,
+    lastWhoCarouselIdx: carouselIdx,
     currDayFloat: 0,
     currSplit: 0,
     lastScrollY: 0,
     scrollSpeed: 0,
+    prevCurrX: 0.5,
+    prevCurrY: 0.5,
+    smoothVelX: 0,
+    smoothVelY: 0,
     colorWaveProgress: 1,
     colorWaveFrom: hexToRgb(heroRole.palette.bg),
     colorWaveTo: hexToRgb(heroRole.palette.bg),
@@ -234,7 +284,13 @@ export const PersistentJellyStage = React.forwardRef<
     prevHeroIcon: heroRole.icon as RoleIconKey,
     currHeroIcon: heroRole.icon as RoleIconKey,
     heroMorphProgress: 1,
-    heroSquash: 0,
+    heroMorphSpeed: 2.15,
+    squashDisp: 0,
+    squashVel: 0,
+    secMorphFrom: roleIconToShapeId(heroRole.icon),
+    secMorphTo: roleIconToShapeId(heroRole.icon),
+    secMorphProgress: 1,
+    lastNonHeroShape: roleIconToShapeId(heroRole.icon),
     bossCheckMorph: bossApproved ? 1 : 0,
     heroRecoilX: 0,
     heroRecoilY: 0,
@@ -247,6 +303,10 @@ export const PersistentJellyStage = React.forwardRef<
     lastMorphSignal: morphSignal,
     lastCarouselIdx: carouselIdx,
     lastMergeSignal: mergeSignal,
+    lastRootBg: "",
+    lastRootInk: "",
+    whoItemsHidden: false,
+    lastWhoCopyAlpha: -1,
     heroCenterX: 400,
     heroCenterY: 340,
     heroBaseR: 120,
@@ -296,16 +356,16 @@ export const PersistentJellyStage = React.forwardRef<
       s.colorWaveY = target.y / Math.max(window.innerHeight, 1);
       s.colorWaveProgress = 0;
       const col = hexToRgb(role.palette.jellyA);
-      for (let k = 0; k < 4; k++) {
-        const ang = Math.random() * Math.PI * 2;
+      for (let k = 0; k < 5; k++) {
+        const ang = (k / 5) * Math.PI * 2 + Math.random() * 0.6;
         simRef.current.splashes.push({
           x: target.x,
           y: target.y,
-          vx: Math.cos(ang) * 2.2,
-          vy: Math.sin(ang) * 2.2,
+          vx: Math.cos(ang) * (2.6 + Math.random() * 1.4),
+          vy: Math.sin(ang) * (2.6 + Math.random() * 1.4),
           r: 3.5 + Math.random() * 3,
           life: 0,
-          maxLife: 0.65,
+          maxLife: 0.42,
           col,
         });
       }
@@ -361,9 +421,10 @@ export const PersistentJellyStage = React.forwardRef<
           clientY - s.heroCenterY,
           clientX - s.heroCenterX
         );
+        s.squashVel += 2.6;
         for (let i = 0; i < s.wobbleVel.length; i++) {
           const theta = (i / s.wobbleVel.length) * Math.PI * 2;
-          s.wobbleVel[i] += Math.cos(theta - hitAngle) * 16;
+          s.wobbleVel[i] += Math.cos(theta - hitAngle) * 22;
         }
         return true;
       }
@@ -397,15 +458,15 @@ export const PersistentJellyStage = React.forwardRef<
         const dy = clientY - s.heroCenterY;
         const dist = Math.hypot(dx, dy);
 
-        if (dist > s.heroBaseR * 0.7 && Math.random() < 0.28) {
+        if (dist > s.heroBaseR * 0.7 && Math.random() < 0.34) {
           s.splashes.push({
             x: clientX + (Math.random() - 0.5) * 20,
             y: clientY + (Math.random() - 0.5) * 20,
-            vx: (Math.random() - 0.5) * 1.4,
-            vy: (Math.random() - 0.5) * 1.4 - 0.4,
+            vx: (Math.random() - 0.5) * 1.9,
+            vy: (Math.random() - 0.5) * 1.9 - 0.6,
             r: 3 + Math.random() * 4,
             life: 0,
-            maxLife: 0.65,
+            maxLife: 0.42,
             col: hexToRgb(liveProps.current.heroRole.palette.jellyA),
           });
         }
@@ -443,13 +504,13 @@ export const PersistentJellyStage = React.forwardRef<
             phase: Math.random() * Math.PI * 2,
           });
 
-          s.heroRecoilVx = -Math.cos(angle) * 260;
-          s.heroRecoilVy = -Math.sin(angle) * 180;
-          s.heroSquash = 0.85;
+          s.heroRecoilVx = -Math.cos(angle) * 340;
+          s.heroRecoilVy = -Math.sin(angle) * 240;
+          s.squashVel += 4.2;
 
           for (let i = 0; i < s.wobbleVel.length; i++) {
             const theta = (i / s.wobbleVel.length) * Math.PI * 2;
-            s.wobbleVel[i] -= Math.cos(theta - angle) * 24;
+            s.wobbleVel[i] -= Math.cos(theta - angle) * 32;
           }
 
           onSelectDroplet(newId);
@@ -486,11 +547,12 @@ export const PersistentJellyStage = React.forwardRef<
           s.dragY - s.heroCenterY,
           s.dragX - s.heroCenterX
         );
-        s.heroRecoilVx = -Math.cos(releaseAngle) * 120;
-        s.heroRecoilVy = -Math.sin(releaseAngle) * 90;
+        s.heroRecoilVx = -Math.cos(releaseAngle) * 180;
+        s.heroRecoilVy = -Math.sin(releaseAngle) * 135;
+        s.squashVel -= 2.2;
         for (let i = 0; i < s.wobbleVel.length; i++) {
           const theta = (i / s.wobbleVel.length) * Math.PI * 2;
-          s.wobbleVel[i] -= Math.cos(theta - releaseAngle) * 16;
+          s.wobbleVel[i] -= Math.cos(theta - releaseAngle) * 24;
         }
       }
     },
@@ -516,7 +578,8 @@ export const PersistentJellyStage = React.forwardRef<
     // Resize all 3 canvases & set initial page color BEFORE touching WebGL 2
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      glDpr = Math.min(window.devicePixelRatio || 1, 1.0);
+      // Bounding-sphere raymarch early-exit lets us render crisp Retina/HiDPI WebGL jellies effortlessly
+      glDpr = Math.min(window.devicePixelRatio || 1, 1.5);
       width = window.innerWidth;
       height = window.innerHeight;
       bgCanvas.width = Math.round(width * dpr);
@@ -549,6 +612,88 @@ export const PersistentJellyStage = React.forwardRef<
       glCanvas.dataset.glStatus = `init-err: ${msg}`;
       console.warn("Falling back to 2D Canvas jelly renderer:", err);
       webgl = null;
+    }
+
+    // Progressively pre-compile shaders during idle slices so first morphs never hitch
+    let prewarmCancelled = false;
+    let prewarmTimer: number | null = null;
+    let prewarmIdleId: number | null = null;
+    if (webgl && !reducedMotion) {
+      const queue: Array<[JellyShapeId, JellyShapeId?, boolean?]> = [];
+      const seen = new Set<string>();
+      const enqueue = (a: JellyShapeId, b?: JellyShapeId, buds = false) => {
+        const key = `${a}|${b ?? a}|${buds ? 1 : 0}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        queue.push([a, b, buds]);
+      };
+      // Hero role single shapes + cyclic morph pairs
+      for (let i = 0; i < CIALORA_ROLES.length; i++) {
+        const a = roleIconToShapeId(CIALORA_ROLES[i].icon);
+        const b = roleIconToShapeId(
+          CIALORA_ROLES[(i + 1) % CIALORA_ROLES.length].icon
+        );
+        enqueue(a);
+        if (a !== b) enqueue(a, b);
+      }
+      // Day chapters + adjacent morphs
+      for (let i = 0; i < DAY_CHAPTERS.length; i++) {
+        const a = roleIconToShapeId(DAY_CHAPTERS[i].icon);
+        enqueue(a);
+        if (i < DAY_CHAPTERS.length - 1) {
+          const b = roleIconToShapeId(DAY_CHAPTERS[i + 1].icon);
+          if (a !== b) enqueue(a, b);
+        }
+      }
+      // Team mitosis buds & specialist morphs
+      enqueue("sphere", undefined, false);
+      enqueue("sphere", undefined, true);
+      for (const spec of MITOSIS_SPECIALISTS) {
+        enqueue("sphere", roleIconToShapeId(spec.icon), false);
+      }
+      // Boss, Questions & cross-section transitions
+      enqueue("sphere", "check", false);
+      enqueue("question", undefined, false);
+      enqueue("check", "question", false);
+      enqueue("sphere", "question", false);
+      enqueue("question", "sphere", false);
+      enqueue(
+        roleIconToShapeId(DAY_CHAPTERS[DAY_CHAPTERS.length - 1].icon),
+        "sphere",
+        false
+      );
+
+      const win = window as Window & {
+        requestIdleCallback?: (
+          cb: (deadline: { timeRemaining: () => number }) => void,
+          opts?: { timeout: number }
+        ) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+
+      const stepPrewarm = () => {
+        if (prewarmCancelled || !webgl || webgl.isLost() || queue.length === 0) {
+          return;
+        }
+        const batch = 2;
+        for (let i = 0; i < batch && queue.length > 0; i++) {
+          const [a, b, buds] = queue.shift()!;
+          webgl.prewarmProgram(a, b, Boolean(buds));
+        }
+        if (queue.length > 0) {
+          if (win.requestIdleCallback) {
+            prewarmIdleId = win.requestIdleCallback(stepPrewarm, { timeout: 250 });
+          } else {
+            prewarmTimer = window.setTimeout(stepPrewarm, 40);
+          }
+        }
+      };
+
+      if (win.requestIdleCallback) {
+        prewarmIdleId = win.requestIdleCallback(stepPrewarm, { timeout: 300 });
+      } else {
+        prewarmTimer = window.setTimeout(stepPrewarm, 120);
+      }
     }
 
     const toNormRgb = (c: RgbTuple): [number, number, number] => [
@@ -668,21 +813,27 @@ export const PersistentJellyStage = React.forwardRef<
         onMitosisStepChange(mStep);
       }
 
-      // Atomically trigger Hero morph, word latch, and slow color wave inside frame()
+      // Atomically trigger Hero morph, word latch, and fast liquid color wave inside frame()
       // so rAF can never read new heroRole text before morphProgress resets to 0.
       let morphStartedThisFrame = false;
       if (p.morphSignal !== s.lastMorphSignal) {
         s.lastMorphSignal = p.morphSignal;
         morphStartedThisFrame = true;
-        s.prevHeroIcon =
-          s.heroMorphProgress < 0.5 ? s.prevHeroIcon : s.currHeroIcon;
+        const wasMidMorph = s.heroMorphProgress < 1;
+        // Seamless interruption: never snap backwards if user swaps rapidly mid-morph
+        if (wasMidMorph && s.heroMorphProgress < 0.42) {
+          s.heroMorphProgress = reducedMotion ? 1 : 0.08;
+          s.heroMorphSpeed = 2.75;
+        } else {
+          s.prevHeroIcon = s.currHeroIcon;
+          s.heroMorphProgress = reducedMotion ? 1 : 0;
+          s.heroMorphSpeed = wasMidMorph ? 2.6 : 2.15;
+        }
         s.currHeroIcon = p.heroRole.icon;
         s.prevHeroWord = s.lastRenderedHeroWord;
         s.targetHeroWord = p.heroRole.shortWord;
         s.activeHeroPalette = p.heroRole.palette;
-        s.heroMorphProgress = reducedMotion ? 1 : 0;
         s.heroWordRevealProgress = reducedMotion ? 1 : 0;
-        s.heroSquash = reducedMotion ? 0 : 1;
         s.colorWaveFrom = s.currBg;
         s.colorWaveTo = hexToRgb(p.heroRole.palette.bg);
         s.colorWaveSpot = hexToRgb(p.heroRole.palette.spot);
@@ -695,30 +846,32 @@ export const PersistentJellyStage = React.forwardRef<
           s.lastRenderedHeroWord = p.heroRole.shortWord;
           onWavePaletteArriveRef.current?.(p.heroRole.palette);
         } else {
+          s.squashVel += 3.6;
           for (let i = 0; i < s.wobbleVel.length; i++) {
-            s.wobbleVel[i] += Math.sin(i * 1.6) * 14 + (i % 2 === 0 ? 9 : -9);
+            s.wobbleVel[i] += Math.sin(i * 1.6) * 20 + (i % 2 === 0 ? 12 : -12);
           }
           const col = hexToRgb(p.heroRole.palette.jellyA);
-          for (let k = 0; k < 5; k++) {
-            const ang = (k / 5) * Math.PI * 2 + Math.random() * 0.6;
+          for (let k = 0; k < 6; k++) {
+            const ang = (k / 6) * Math.PI * 2 + Math.random() * 0.5;
             s.splashes.push({
               x: s.heroCenterX + Math.cos(ang) * s.heroBaseR * 0.72,
               y: s.heroCenterY + Math.sin(ang) * s.heroBaseR * 0.72,
-              vx: Math.cos(ang) * (1.8 + Math.random() * 1.5),
-              vy: Math.sin(ang) * (1.8 + Math.random() * 1.5) - 0.6,
+              vx: Math.cos(ang) * (2.6 + Math.random() * 1.9),
+              vy: Math.sin(ang) * (2.6 + Math.random() * 1.9) - 0.8,
               r: 4 + Math.random() * 4,
               life: 0,
-              maxLife: 0.75 + Math.random() * 0.35,
+              maxLife: 0.44 + Math.random() * 0.18,
               col,
             });
           }
         }
       }
 
-      // Atomically trigger #who carousel color wave inside frame() as well
+      // Atomically trigger #who carousel color wave & micro-bounce inside frame()
       if (p.carouselIdx !== s.lastCarouselIdx) {
         s.lastCarouselIdx = p.carouselIdx;
         if (currentSec === "who") {
+          s.lastWhoCarouselIdx = p.carouselIdx;
           const targetPal = CIALORA_ROLES[p.carouselIdx]?.palette;
           if (targetPal) {
             s.colorWaveFrom = s.currBg;
@@ -729,26 +882,52 @@ export const PersistentJellyStage = React.forwardRef<
             s.colorWaveProgress = reducedMotion ? 1 : 0;
             s.pendingHeaderPal = targetPal;
             s.headerWaveFired = reducedMotion;
-            if (reducedMotion) {
+            if (!reducedMotion) {
+              s.squashVel += 1.6;
+            } else {
               onWavePaletteArriveRef.current?.(targetPal);
             }
           }
         }
+      } else if (currentSec === "who" && s.lastWhoCarouselIdx !== p.carouselIdx) {
+        s.lastWhoCarouselIdx = p.carouselIdx;
+        const targetPal = CIALORA_ROLES[p.carouselIdx]?.palette;
+        if (targetPal) {
+          s.colorWaveFrom = s.currBg;
+          s.colorWaveTo = hexToRgb(targetPal.bg);
+          s.colorWaveSpot = hexToRgb(targetPal.spot);
+          s.colorWaveX = 0.5;
+          s.colorWaveY = 0.46;
+          s.colorWaveProgress = reducedMotion ? 1 : 0;
+          s.pendingHeaderPal = targetPal;
+          s.headerWaveFired = reducedMotion;
+          if (reducedMotion) {
+            onWavePaletteArriveRef.current?.(targetPal);
+          }
+        }
       }
 
-      // Single unified Hero morph timeline (~0.87s at dt * 1.15); background word dissolves IN SYNC with the shape morph!
+      // Fast unified Hero morph timeline (~0.46s, ~0.38s on rapid interrupt)
       if (!morphStartedThisFrame && s.heroMorphProgress < 1) {
         s.heroMorphProgress = reducedMotion
           ? 1
-          : clamp(s.heroMorphProgress + dt * 1.15, 0, 1);
+          : clamp(s.heroMorphProgress + dt * s.heroMorphSpeed, 0, 1);
       }
       if (s.heroMorphProgress >= 1) {
         s.heroWordRevealProgress = 1;
+        s.heroMorphSpeed = 2.15;
       }
-      s.heroSquash = Math.max(0, s.heroSquash - dt * 2.2);
 
-      const recoilSpringX = -165 * s.heroRecoilX - 15 * s.heroRecoilVx;
-      const recoilSpringY = -165 * s.heroRecoilY - 15 * s.heroRecoilVy;
+      // Volume-preserving damped harmonic oscillator for real gelatin squash & stretch
+      const squashForce = -340 * s.squashDisp - 16 * s.squashVel;
+      s.squashVel += squashForce * dt;
+      s.squashDisp = reducedMotion
+        ? 0
+        : clamp(s.squashDisp + s.squashVel * dt, -0.26, 0.32);
+
+      // Fast elastic recoil spring
+      const recoilSpringX = -300 * s.heroRecoilX - 19 * s.heroRecoilVx;
+      const recoilSpringY = -300 * s.heroRecoilY - 19 * s.heroRecoilVy;
       s.heroRecoilVx += recoilSpringX * dt;
       s.heroRecoilVy += recoilSpringY * dt;
       s.heroRecoilX += s.heroRecoilVx * dt;
@@ -784,16 +963,16 @@ export const PersistentJellyStage = React.forwardRef<
       let eyesHappy = false;
       let tiltAngle = reducedMotion ? 0 : Math.sin(t * 1.1) * 0.03;
 
-      // Silky exponential scroll easing (no sudden jump/jerk on fast wheel ticks)
+      // Responsive exponential scroll easing (tracks wheel & trackpad briskly while staying silky)
       const curScrollY = window.scrollY;
       const dyScroll = Math.abs(curScrollY - s.lastScrollY);
       s.lastScrollY = curScrollY;
       const instScrollSpeed = dyScroll / Math.max(dt, 0.008);
-      s.scrollSpeed = lerp(s.scrollSpeed, instScrollSpeed, clamp(dt * 8.5, 0, 1));
-      const fastScrollRatio = clamp((s.scrollSpeed - 380) / 1400, 0, 1);
-      const dynamicPosRate = lerp(5.2, 10.5, fastScrollRatio);
+      s.scrollSpeed = lerp(s.scrollSpeed, instScrollSpeed, clamp(dt * 12.0, 0, 1));
+      const fastScrollRatio = clamp((s.scrollSpeed - 280) / 1100, 0, 1);
+      const dynamicPosRate = lerp(11.5, 20.0, fastScrollRatio);
       const posDamp = reducedMotion ? 1 : 1 - Math.exp(-dynamicPosRate * dt);
-      const dayDamp = reducedMotion ? 1 : 1 - Math.exp(-6.8 * dt);
+      const dayDamp = reducedMotion ? 1 : 1 - Math.exp(-12.5 * dt);
       s.currDayFloat = lerp(s.currDayFloat, dayFloat, dayDamp);
 
       if (currentSec === "be") {
@@ -842,18 +1021,18 @@ export const PersistentJellyStage = React.forwardRef<
         targetFluidAlpha = 0;
         targetFluidRx = 0.28;
         targetFluidRy = 0.3;
-        // Change background word IN SYNC with the jelly morph (atomic trigger prevents premature jump or double-fade)
-        if (s.heroMorphProgress < 0.12) {
+        // Change background word IN SYNC with the fast jelly morph
+        if (s.heroMorphProgress < 0.08) {
           bgWord = s.prevHeroWord;
           bgWordAlpha = 1;
           s.lastRenderedHeroWord = s.prevHeroWord;
-        } else if (s.heroMorphProgress < 0.48) {
+        } else if (s.heroMorphProgress < 0.42) {
           bgWord = s.prevHeroWord;
-          bgWordAlpha = 1 - smoothstep(clamp((s.heroMorphProgress - 0.12) / 0.36, 0, 1));
+          bgWordAlpha = 1 - smoothstep(clamp((s.heroMorphProgress - 0.08) / 0.34, 0, 1));
           s.lastRenderedHeroWord = s.prevHeroWord;
         } else {
           bgWord = s.targetHeroWord;
-          bgWordAlpha = smoothstep(clamp((s.heroMorphProgress - 0.48) / 0.44, 0, 1));
+          bgWordAlpha = smoothstep(clamp((s.heroMorphProgress - 0.42) / 0.46, 0, 1));
           s.lastRenderedHeroWord = s.targetHeroWord;
         }
       } else if (currentSec === "who") {
@@ -1052,28 +1231,13 @@ export const PersistentJellyStage = React.forwardRef<
         eyesHappy = false;
       }
 
-      const applyFlow = currentSec !== "get";
-      const deltaFlowX = applyFlow ? (targetX - s.currX) * width : 0;
-      const deltaFlowY = applyFlow ? (targetY - s.currY) * height : 0;
-      const flowStretchAmt = reducedMotion
-        ? 0
-        : clamp(Math.hypot(deltaFlowX, deltaFlowY) * 0.0012, 0, 0.13);
-      const flowScaleY =
-        1 +
-        flowStretchAmt *
-          (Math.abs(deltaFlowY) >= Math.abs(deltaFlowX) ? 1 : -0.35);
-      const flowScaleX = 1 / Math.sqrt(flowScaleY);
-      const flowTilt = reducedMotion
-        ? 0
-        : clamp(deltaFlowX * 0.0015, -0.18, 0.18);
-
       const damp = reducedMotion ? 1 : posDamp;
-      // Slightly faster wavelength-matched color glide (~1.8s) synced with the expanding liquid wave
+      // Fast color glide synced cleanly with the rapid expanding liquid wave
       const colorDamp = reducedMotion
         ? 1
-        : 1 - Math.exp(-(currentSec === "be" || currentSec === "who" ? 5.0 : 5.2) * dt);
+        : 1 - Math.exp(-(currentSec === "be" || currentSec === "who" ? 10.5 : 10.0) * dt);
 
-      // Hold outer page background while wave expands slowly outward from jelly center
+      // Hold outer page background while wave surges outward from jelly center
       const waveIsActive =
         s.colorWaveProgress < 1 &&
         (currentSec === "be" || currentSec === "who");
@@ -1081,14 +1245,14 @@ export const PersistentJellyStage = React.forwardRef<
         ? lerpRgb(
             s.colorWaveFrom,
             targetBg,
-            clamp((s.colorWaveProgress - 0.85) / 0.15, 0, 1)
+            clamp((s.colorWaveProgress - 0.78) / 0.22, 0, 1)
           )
         : targetBg;
 
       s.currBg = lerpRgb(
         s.currBg,
         effectiveTargetBg,
-        waveIsActive ? (reducedMotion ? 1 : 1 - Math.exp(-12.0 * dt)) : colorDamp
+        waveIsActive ? (reducedMotion ? 1 : 1 - Math.exp(-16.0 * dt)) : colorDamp
       );
       s.currInk = lerpRgb(s.currInk, targetInk, colorDamp);
       s.currColA = lerpRgb(s.currColA, targetColA, colorDamp);
@@ -1097,13 +1261,53 @@ export const PersistentJellyStage = React.forwardRef<
 
       s.currX = lerp(s.currX, targetX, damp);
       s.currY = lerp(s.currY, targetY, damp);
-      const spreadDamp = reducedMotion ? 1 : 1 - Math.exp(-7.5 * dt);
-      const splitDamp = reducedMotion ? 1 : 1 - Math.exp(-6.5 * dt);
+
+      // Compute smoothed actual motion velocity for organic gelatin flow stretch & banking tilt
+      const instVelX = ((s.currX - s.prevCurrX) * width) / Math.max(dt, 0.008);
+      const instVelY = ((s.currY - s.prevCurrY) * height) / Math.max(dt, 0.008);
+      s.prevCurrX = s.currX;
+      s.prevCurrY = s.currY;
+      const velDamp = reducedMotion ? 1 : 1 - Math.exp(-14.0 * dt);
+      s.smoothVelX = lerp(s.smoothVelX, instVelX, velDamp);
+      s.smoothVelY = lerp(s.smoothVelY, instVelY, velDamp);
+
+      const applyFlow = currentSec !== "get";
+      const flowStretchAmt =
+        reducedMotion || !applyFlow
+          ? 0
+          : clamp(Math.hypot(s.smoothVelX, s.smoothVelY) * 0.00014, 0, 0.16);
+      const flowScaleY =
+        1 +
+        flowStretchAmt *
+          (Math.abs(s.smoothVelY) >= Math.abs(s.smoothVelX) ? 1 : -0.45);
+      const flowScaleX = 1 / Math.sqrt(Math.max(0.65, flowScaleY));
+      const flowTilt =
+        reducedMotion || !applyFlow
+          ? 0
+          : clamp(s.smoothVelX * 0.00016, -0.22, 0.22);
+
+      const spreadDamp = reducedMotion ? 1 : 1 - Math.exp(-13.5 * dt);
+      const splitDamp = reducedMotion ? 1 : 1 - Math.exp(-13.5 * dt);
       s.currScale = lerp(s.currScale, targetScale, damp);
       s.currOpacity = lerp(s.currOpacity, targetOpacity, damp);
       s.currWhoOpacity = lerp(s.currWhoOpacity, targetWhoOpacity, damp);
       s.currWhoSpread = lerp(s.currWhoSpread, targetWhoSpread, spreadDamp);
-      s.currCarouselFloat = lerp(s.currCarouselFloat, s.prevCarouselTarget, damp);
+
+      // Underdamped spring for crisp #who carousel arrow/swipe snap with subtle jelly settle
+      if (reducedMotion) {
+        s.currCarouselFloat = s.prevCarouselTarget;
+        s.carouselVel = 0;
+      } else {
+        const cErr = s.prevCarouselTarget - s.currCarouselFloat;
+        const cAcc = 270 * cErr - 24 * s.carouselVel;
+        s.carouselVel += cAcc * dt;
+        s.currCarouselFloat += s.carouselVel * dt;
+        if (Math.abs(cErr) < 0.0008 && Math.abs(s.carouselVel) < 0.008) {
+          s.currCarouselFloat = s.prevCarouselTarget;
+          s.carouselVel = 0;
+        }
+      }
+
       s.currSplit = lerp(s.currSplit, targetSplit, splitDamp);
       s.currFluidAlpha = lerp(s.currFluidAlpha, targetFluidAlpha, colorDamp);
       s.currFluidX = lerp(s.currFluidX, targetFluidX, damp);
@@ -1113,26 +1317,41 @@ export const PersistentJellyStage = React.forwardRef<
       s.bossCheckMorph = lerp(
         s.bossCheckMorph,
         currentSec === "boss" && p.bossApproved ? 1 : 0,
-        reducedMotion ? 1 : 1 - Math.exp(-9.5 * dt)
+        reducedMotion ? 1 : 1 - Math.exp(-14.5 * dt)
       );
       s.blinkTimer = (s.blinkTimer + dt) % 4.0;
 
+      // Skip redundant DOM style writes when RGB color is unchanged
       if (refs.root) {
-        refs.root.style.backgroundColor = rgbCss(s.currBg);
-        refs.root.style.color = rgbCss(s.currInk);
+        const nextBgCss = rgbCss(s.currBg);
+        const nextInkCss = rgbCss(s.currInk);
+        if (nextBgCss !== s.lastRootBg) {
+          s.lastRootBg = nextBgCss;
+          refs.root.style.backgroundColor = nextBgCss;
+        }
+        if (nextInkCss !== s.lastRootInk) {
+          s.lastRootInk = nextInkCss;
+          refs.root.style.color = nextInkCss;
+        }
       }
 
+      // Livelier, faster wobble ring oscillator (firm glossy gelatin instead of sluggish pudding)
       const n = s.wobbleDisp.length;
+      let wobbleSqSum = 0;
       for (let i = 0; i < n; i++) {
         const left = s.wobbleDisp[(i - 1 + n) % n];
         const right = s.wobbleDisp[(i + 1) % n];
         const force =
-          -155 * s.wobbleDisp[i] +
-          42 * (left + right - 2 * s.wobbleDisp[i]) -
-          7.2 * s.wobbleVel[i];
+          -270 * s.wobbleDisp[i] +
+          70 * (left + right - 2 * s.wobbleDisp[i]) -
+          9.6 * s.wobbleVel[i];
         s.wobbleVel[i] += force * dt;
         s.wobbleDisp[i] += s.wobbleVel[i] * dt;
+        wobbleSqSum += s.wobbleDisp[i] * s.wobbleDisp[i];
       }
+      const wobbleEnergy = reducedMotion
+        ? 0
+        : clamp(Math.sqrt(wobbleSqSum / n) * 0.28, 0, 2.2);
 
       ctx.clearRect(0, 0, width, height);
       hud.clearRect(0, 0, width, height);
@@ -1191,12 +1410,12 @@ export const PersistentJellyStage = React.forwardRef<
           opts.forceShapeB ??
           (opts.morphToIcon ? roleIconToShapeId(opts.morphToIcon) : shapeA);
         const rawMorph = opts.morphBlend ?? 0;
-        const morph = smoothstep(clamp(rawMorph, 0, 1));
+        const morph = easeInOutCubic(clamp(rawMorph, 0, 1));
 
-        // Signature smooth 3D Y-turn on Hero icon morph
+        // Snappy asymmetric 3D Y-turn on Hero icon morph (fast whip turn, silky settle)
         const turnSpinY =
           opts.morphSpin && rawMorph > 0.01 && rawMorph < 0.99
-            ? Math.sin(rawMorph * Math.PI) * 0.68
+            ? Math.sin(Math.pow(rawMorph, 0.78) * Math.PI) * 0.78
             : 0;
         const rotY = (opts.rotY ?? 0) + turnSpinY;
 
@@ -1243,8 +1462,17 @@ export const PersistentJellyStage = React.forwardRef<
           }
 
           if (drawnGL && opts.showEyes !== false) {
-            const activeShape = morph < 0.5 ? shapeA : shapeB;
-            const anchor = getShapeEyeAnchor(activeShape);
+            // Smoothly interpolate eye anchor between shapeA and shapeB so eyes glide during morphs
+            const anchor =
+              shapeA === shapeB || morph <= 0.005
+                ? getShapeEyeAnchor(shapeA)
+                : morph >= 0.995
+                  ? getShapeEyeAnchor(shapeB)
+                  : lerpEyeAnchor(
+                      getShapeEyeAnchor(shapeA),
+                      getShapeEyeAnchor(shapeB),
+                      morph
+                    );
             drawJellyEyes2D(hud, jcx, jcy, jr, {
               anchor,
               lookX: opts.lookX,
@@ -1254,6 +1482,7 @@ export const PersistentJellyStage = React.forwardRef<
               sleepy: opts.eyesSleepy,
               opacity: op,
               rotZ: opts.tiltAngle ?? 0,
+              rotY,
               scaleX: opts.scaleX ?? 1,
               scaleY: opts.scaleY ?? 1,
             });
@@ -1286,27 +1515,27 @@ export const PersistentJellyStage = React.forwardRef<
         });
       };
 
-      // Expanding liquid color wave radiating outward from the jelly (~1.8s sweep)
+      // Fast liquid color wave radiating outward from the jelly (~0.65s ease-out sweep)
       if (
         s.colorWaveProgress < 1 &&
         (currentSec === "be" || currentSec === "who")
       ) {
-        s.colorWaveProgress = clamp(s.colorWaveProgress + dt * 0.56, 0, 1);
-        const wEase = smoothstep(s.colorWaveProgress);
+        s.colorWaveProgress = clamp(s.colorWaveProgress + dt * 1.55, 0, 1);
+        const wEase = easeOutCubic(s.colorWaveProgress);
         const wx = s.colorWaveX * width;
         const wy = s.colorWaveY * height;
         const maxRad = Math.hypot(width, height) * 1.24;
         const baseRad = Math.max(64, 82 + wEase * maxRad);
-        const waveAmp = Math.sin(wEase * Math.PI) * Math.min(62, width * 0.052);
+        const waveAmp = Math.sin(wEase * Math.PI) * Math.min(58, width * 0.05);
 
-        const count = 64;
+        const count = 48;
         const wavePts: { x: number; y: number }[] = [];
         for (let i = 0; i < count; i++) {
           const theta = (i / count) * Math.PI * 2;
           // Long-wavelength undulating fluid crest
           const ripple =
-            Math.sin(theta * 3 + t * 0.95 - wEase * 2.2) * waveAmp +
-            Math.cos(theta * 2 - t * 0.65) * (waveAmp * 0.55);
+            Math.sin(theta * 3 + t * 1.8 - wEase * 3.0) * waveAmp +
+            Math.cos(theta * 2 - t * 1.2) * (waveAmp * 0.52);
           const rr = Math.max(24, baseRad + ripple);
           wavePts.push({
             x: wx + Math.cos(theta) * rr,
@@ -1331,19 +1560,19 @@ export const PersistentJellyStage = React.forwardRef<
         ctx.strokeStyle = `rgba(${s.colorWaveSpot[0]}, ${s.colorWaveSpot[1]}, ${s.colorWaveSpot[2]}, ${
           0.26 * (1 - wEase * 0.55)
         })`;
-        ctx.lineWidth = 42;
+        ctx.lineWidth = 38;
         ctx.stroke();
 
         ctx.fillStyle = rgbCss(s.colorWaveTo);
         ctx.fill();
         ctx.restore();
 
-        // Trigger header palette change ONLY when the visible top wave crest kisses the header bottom edge!
+        // Trigger header palette change when the visible top wave crest kisses the header bottom edge
         const headerBottomY = width >= 640 ? 78 : 68;
         const topTheta = -Math.PI * 0.5;
         const topRipple =
-          Math.sin(topTheta * 3 + t * 0.95 - wEase * 2.2) * waveAmp +
-          Math.cos(topTheta * 2 - t * 0.65) * (waveAmp * 0.55);
+          Math.sin(topTheta * 3 + t * 1.8 - wEase * 3.0) * waveAmp +
+          Math.cos(topTheta * 2 - t * 1.2) * (waveAmp * 0.52);
         if (
           !s.headerWaveFired &&
           s.pendingHeaderPal &&
@@ -1396,26 +1625,27 @@ export const PersistentJellyStage = React.forwardRef<
         }
       }
 
-      // Render splash particles
+      // Render splash particles as ultra-fast glossy 2D wet-candy bubbles (avoids N WebGL raymarch calls/frame)
       const nextSplashes: MicroSplash[] = [];
+      const splashDrag = Math.exp(-4.2 * dt);
+      const dt60 = dt * 60;
       for (const sp of s.splashes) {
         sp.life += dt;
         if (sp.life < sp.maxLife) {
-          sp.x += sp.vx;
-          sp.y += sp.vy;
-          sp.vx *= 0.94;
-          sp.vy *= 0.94;
-          const a = (1 - sp.life / sp.maxLife) * Math.max(s.currOpacity, 0.25);
-          draw3DJelly(sp.x, sp.y, sp.r * (1 - sp.life * 0.35), {
-            icon: "crown",
-            colA: sp.col,
-            colB: sp.col,
-            t,
-            showEyes: false,
-            showDroplets: false,
-            auraOpacity: 0,
-            opacity: a,
-          });
+          sp.x += sp.vx * dt60;
+          sp.y += sp.vy * dt60;
+          sp.vx *= splashDrag;
+          sp.vy *= splashDrag;
+          const lifeFrac = sp.life / sp.maxLife;
+          const a = (1 - lifeFrac) * Math.max(s.currOpacity, 0.25);
+          drawSplashBubble2D(
+            hud,
+            sp.x,
+            sp.y,
+            sp.r * (1 - lifeFrac * 0.45),
+            sp.col,
+            a
+          );
           nextSplashes.push(sp);
         }
       }
@@ -1425,6 +1655,7 @@ export const PersistentJellyStage = React.forwardRef<
       // On scroll into #who, side jellies distribute out of ONE central jelly along stretchy goo bridges,
       // and gather back into ONE central jelly when scrolling out toward #day.
       if (s.currWhoOpacity > 0.03) {
+        s.whoItemsHidden = false;
         const len = CIALORA_ROLES.length;
         const arcCenterX = width * 0.5;
         const arcCenterY = height * 0.48;
@@ -1607,7 +1838,8 @@ export const PersistentJellyStage = React.forwardRef<
             showDroplets: item.abs < 0.5 && fan > 0.45,
           });
         }
-      } else {
+      } else if (!s.whoItemsHidden) {
+        s.whoItemsHidden = true;
         if (refs.whoItems && refs.whoItems.length > 0) {
           for (let i = 0; i < refs.whoItems.length; i++) {
             const el = refs.whoItems[i];
@@ -1634,12 +1866,12 @@ export const PersistentJellyStage = React.forwardRef<
         drawWordAlpha = s.secBgWordAlpha;
       } else {
         if (bgWord !== s.secBgWord) {
-          s.secBgWordAlpha = Math.max(0, s.secBgWordAlpha - dt * 5.2);
+          s.secBgWordAlpha = Math.max(0, s.secBgWordAlpha - dt * 9.5);
           if (s.secBgWordAlpha <= 0.02) {
             s.secBgWord = bgWord;
           }
         } else if (bgWord) {
-          s.secBgWordAlpha = Math.min(1, s.secBgWordAlpha + dt * 4.4);
+          s.secBgWordAlpha = Math.min(1, s.secBgWordAlpha + dt * 8.5);
         } else {
           s.secBgWordAlpha = 0;
         }
@@ -1924,11 +2156,12 @@ export const PersistentJellyStage = React.forwardRef<
             const isBeingDragged = s.draggingDropletId === d.id;
             const isSelected = p.selectedDropletId === d.id;
 
+            const mergeK = reducedMotion ? 1 : 1 - Math.exp(-14.0 * dt);
             if (d.merging) {
               drawGooBridge(ctx, cx, cy, baseR, d.x, d.y, d.r, d.colorA, 0.72);
-              d.x = lerp(d.x, cx, 0.19);
-              d.y = lerp(d.y, cy, 0.19);
-              d.r = lerp(d.r, 6, 0.17);
+              d.x = lerp(d.x, cx, mergeK);
+              d.y = lerp(d.y, cy, mergeK);
+              d.r = lerp(d.r, 6, mergeK * 0.92);
               if (Math.hypot(d.x - cx, d.y - cy) < 20) {
                 mergedAny = true;
                 return;
@@ -1938,8 +2171,9 @@ export const PersistentJellyStage = React.forwardRef<
               const goalX = clamp(cx + slot.dx, d.r + 48, width - d.r - 48);
               const goalY = clamp(cy + slot.dy, 235 + d.r, height - 165);
 
-              d.vx += (goalX - d.x) * 0.045;
-              d.vy += (goalY - d.y) * 0.045;
+              // Framerate-independent spring-damper physics (works identically at 60/120/144Hz)
+              d.vx += (goalX - d.x) * 3.8 * dt60 * 0.02;
+              d.vy += (goalY - d.y) * 3.8 * dt60 * 0.02;
 
               // Repel pulled child jelly if too close to center Hero jelly
               const hdx = d.x - cx;
@@ -1947,7 +2181,7 @@ export const PersistentJellyStage = React.forwardRef<
               const hDist = Math.hypot(hdx, hdy);
               const minCenterDist = baseR + d.r + 44;
               if (hDist < minCenterDist && hDist > 1) {
-                const push = (minCenterDist - hDist) * 0.06;
+                const push = (minCenterDist - hDist) * 0.095 * dt60;
                 d.vx += (hdx / hDist) * push;
                 d.vy += (hdy / hDist) * push;
               }
@@ -1961,8 +2195,8 @@ export const PersistentJellyStage = React.forwardRef<
                 const minGapY = d.r + other.r + 62;
                 if (Math.abs(sdx) < minGapX && Math.abs(sdy) < minGapY) {
                   const sDist = Math.hypot(sdx, sdy) || 1;
-                  d.vx += (sdx / sDist) * 2.2;
-                  d.vy += (sdy >= 0 ? 1 : -1) * 2.6;
+                  d.vx += (sdx / sDist) * 2.8 * dt60;
+                  d.vy += (sdy >= 0 ? 1 : -1) * 3.2 * dt60;
                 }
               });
 
@@ -1971,15 +2205,16 @@ export const PersistentJellyStage = React.forwardRef<
                 const mdy = d.y - s.pointerY;
                 const md = Math.hypot(mdx, mdy);
                 if (md < d.r + 36 && md > 1) {
-                  d.vx += (mdx / md) * 0.45;
-                  d.vy += (mdy / md) * 0.45;
+                  d.vx += (mdx / md) * 0.65 * dt60;
+                  d.vy += (mdy / md) * 0.65 * dt60;
                 }
               }
 
-              d.vx *= 0.84;
-              d.vy *= 0.84;
-              d.x += d.vx + Math.cos(t * 1.4 + d.phase) * 0.22;
-              d.y += d.vy + Math.sin(t * 1.9 + d.phase) * 0.32;
+              const dropDamp = Math.exp(-9.8 * dt);
+              d.vx *= dropDamp;
+              d.vy *= dropDamp;
+              d.x += (d.vx + Math.cos(t * 1.6 + d.phase) * 0.24) * dt60;
+              d.y += (d.vy + Math.sin(t * 2.1 + d.phase) * 0.32) * dt60;
             } else if (Math.hypot(d.x - cx, d.y - cy) < baseR * 1.65) {
               drawGooBridge(ctx, cx, cy, baseR, d.x, d.y, d.r, d.colorA, 0.65);
             }
@@ -2012,9 +2247,9 @@ export const PersistentJellyStage = React.forwardRef<
           if (mergedAny || surviving.length !== s.droplets.length) {
             s.droplets = surviving;
             if (mergedAny) {
-              s.heroSquash = 0.9;
+              s.squashVel += 3.8;
               for (let i = 0; i < s.wobbleVel.length; i++) {
-                s.wobbleVel[i] += (i % 2 === 0 ? 1 : -1) * 14;
+                s.wobbleVel[i] += (i % 2 === 0 ? 1 : -1) * 22;
               }
             }
             emitDroplets();
@@ -2065,16 +2300,54 @@ export const PersistentJellyStage = React.forwardRef<
           lookY = (s.pointerY - cy) * 0.02;
         }
 
-        const squashX = 1 + Math.sin(s.heroSquash * Math.PI) * 0.14;
-        const squashY = 1 - Math.sin(s.heroSquash * Math.PI) * 0.11;
+        const squashX = 1 + s.squashDisp;
+        const squashY = 1 / Math.sqrt(Math.max(0.65, squashX));
 
         const isBoss = currentSec === "boss";
+        let mainShapeA = isBoss ? "sphere" : roleIconToShapeId(activeIcon);
+        let mainShapeB = isBoss
+          ? "check"
+          : morphToIcon
+            ? roleIconToShapeId(morphToIcon)
+            : mainShapeA;
+        let mainMorphBlend = isBoss ? s.bossCheckMorph : morphBlend;
+        let useMorphSpin = currentSec === "be";
+
+        // Smooth 3D SDF shape transition whenever crossing between non-scroll-morph sections
+        // (e.g. #day -> #boss -> #questions -> #get) so the jelly never pops shapes in 1 frame
+        if (currentSec !== "be" && currentSec !== "day" && currentSec !== "boss") {
+          const desiredShape = mainShapeA;
+          if (desiredShape !== s.lastNonHeroShape) {
+            s.secMorphFrom =
+              s.secMorphProgress < 0.45 ? s.secMorphFrom : s.lastNonHeroShape;
+            s.secMorphTo = desiredShape;
+            s.secMorphProgress = reducedMotion ? 1 : 0;
+            s.lastNonHeroShape = desiredShape;
+            if (!reducedMotion) {
+              s.squashVel += 2.1;
+            }
+          }
+          if (s.secMorphProgress < 1) {
+            s.secMorphProgress = clamp(s.secMorphProgress + dt * 2.5, 0, 1);
+            mainShapeA = s.secMorphFrom;
+            mainShapeB = s.secMorphTo;
+            mainMorphBlend = s.secMorphProgress;
+            useMorphSpin = true;
+          }
+        } else {
+          // Track latest active shape so leaving #day or #boss morphs cleanly into the next section
+          s.lastNonHeroShape = mainMorphBlend >= 0.5 ? mainShapeB : mainShapeA;
+          s.secMorphFrom = s.lastNonHeroShape;
+          s.secMorphTo = s.lastNonHeroShape;
+          s.secMorphProgress = 1;
+        }
+
         draw3DJelly(cx, cy, baseR, {
           icon: isBoss ? "crown" : activeIcon,
           morphToIcon: isBoss ? "check" : morphToIcon,
-          morphBlend: isBoss ? s.bossCheckMorph : morphBlend,
-          forceShapeA: isBoss ? "sphere" : undefined,
-          forceShapeB: isBoss ? "check" : undefined,
+          morphBlend: mainMorphBlend,
+          forceShapeA: mainShapeA,
+          forceShapeB: mainShapeB,
           colA: s.currColA,
           colB: s.currColB,
           t,
@@ -2082,6 +2355,7 @@ export const PersistentJellyStage = React.forwardRef<
           pullX: glPullX,
           pullY: glPullY,
           pullStrength: glPullStrength,
+          wobbleAmp: 0.36 + wobbleEnergy,
           showEyes: true,
           lookX,
           lookY,
@@ -2089,21 +2363,31 @@ export const PersistentJellyStage = React.forwardRef<
           eyesSleepy,
           eyesHappy,
           tiltAngle: tiltAngle + flowTilt,
-          scaleX: (currentSec === "be" ? squashX : 1) * flowScaleX,
-          scaleY: (currentSec === "be" ? squashY : 1) * flowScaleY,
+          scaleX: squashX * flowScaleX,
+          scaleY: squashY * flowScaleY,
           opacity: s.currOpacity,
           auraOpacity: 0,
-          morphSpin: currentSec === "be",
+          morphSpin: useMorphSpin,
         });
       }
 
       rafId = window.requestAnimationFrame(frame);
     };
 
-    frame(performance.now());
+    // Single rAF loop (previous code called frame() AND requestAnimationFrame(), doubling CPU/GPU work!)
     rafId = window.requestAnimationFrame(frame);
 
     return () => {
+      prewarmCancelled = true;
+      const win = window as Window & {
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (prewarmIdleId !== null && win.cancelIdleCallback) {
+        win.cancelIdleCallback(prewarmIdleId);
+      }
+      if (prewarmTimer !== null) {
+        window.clearTimeout(prewarmTimer);
+      }
       window.cancelAnimationFrame(rafId);
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", onGlobalPointerMove);

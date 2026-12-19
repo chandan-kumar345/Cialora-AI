@@ -128,6 +128,22 @@ export function getShapeEyeAnchor(shape: JellyShapeId): EyeAnchor {
   }
 }
 
+/** Linearly interpolate between two eye anchors for seamless morph transitions */
+export function lerpEyeAnchor(
+  a: EyeAnchor,
+  b: EyeAnchor,
+  t: number
+): EyeAnchor {
+  const k = Math.max(0, Math.min(1, t));
+  return {
+    x: a.x + (b.x - a.x) * k,
+    y: a.y + (b.y - a.y) * k,
+    sep: a.sep + (b.sep - a.sep) * k,
+    size: a.size + (b.size - a.size) * k,
+    tilt: (a.tilt ?? 0) + ((b.tilt ?? 0) - (a.tilt ?? 0)) * k,
+  };
+}
+
 export interface JellyDrawParams {
   /** Center X in CSS pixels */
   cx: number;
@@ -535,6 +551,7 @@ uniform vec4 uBud2;
 uniform vec4 uBud3;
 uniform float uBudBlend;
 uniform float uQuadHalf;
+uniform float uBoundR;
 
 ${GLSL_PRIMS}
 
@@ -613,19 +630,31 @@ void main() {
   vec3 ro = vec3(0.0, 0.0, 4.35);
   vec3 rd = normalize(vec3(uv * 0.258, -1.0));
 
-  float t = 1.75;
+  // Analytical bounding-sphere intersection: immediately discards empty corners
+  // and starts marching right at the jelly surface boundary (massive speedup).
+  float bProj = -dot(ro, rd);
+  float cSph = dot(ro, ro) - uBoundR * uBoundR;
+  float disc = bProj * bProj - cSph;
+  if (disc <= 0.0) {
+    if (auraMask <= 0.002) discard;
+    fragColor = vec4(auraCol * auraMask, auraMask);
+    return;
+  }
+  float sqrtDisc = sqrt(disc);
+  float t = max(1.0, bProj - sqrtDisc);
+  float tMax = min(6.8, bProj + sqrtDisc);
   float minD = 999.0;
   bool hit = false;
-  for (int i = 0; i < 64; i++) {
+  for (int i = 0; i < 48; i++) {
     vec3 p = ro + rd * t;
     float d = mapSDF(p);
     minD = min(minD, d);
-    if (d < 0.0012) {
+    if (d < 0.0014) {
       hit = true;
       break;
     }
-    if (t > 6.4) break;
-    t += d * 0.85;
+    if (t > tMax) break;
+    t += d * 0.90;
   }
 
   float aa = 1.0 - smoothstep(-0.002, 0.014, minD);
@@ -737,6 +766,7 @@ const UNIFORM_NAMES = [
   "uBud3",
   "uBudBlend",
   "uQuadHalf",
+  "uBoundR",
 ];
 
 export class WebGLJellyEngine {
@@ -875,6 +905,18 @@ export class WebGLJellyEngine {
     return this.lost || this.gl.isContextLost();
   }
 
+  /** Pre-compile a single shape or morph program ahead of time to avoid mid-morph frame hitches */
+  public prewarmProgram(
+    shapeA: JellyShapeId,
+    shapeB?: JellyShapeId,
+    hasBuds = false
+  ): void {
+    if (this.isLost()) return;
+    const targetB = shapeB ?? shapeA;
+    const hasMorph = targetB !== shapeA;
+    this.getProgram(shapeA, targetB, hasMorph, hasBuds);
+  }
+
   public beginFrame(cssWidth: number, cssHeight: number, dpr: number) {
     if (this.isLost()) return;
     const gl = this.gl;
@@ -909,17 +951,24 @@ export class WebGLJellyEngine {
     gl.useProgram(cp.prog);
 
     const hasPull = (params.pullStrength ?? 0) > 0.01;
-    let quadHalf = 1.65;
+    const sx = params.scaleX ?? 1;
+    const sy = params.scaleY ?? 1;
+    const scaleMax = Math.max(1, sx, sy);
+    let quadHalf = 1.56 * Math.min(scaleMax, 1.28);
+    let boundR = (params.showDroplets ? 1.38 : 1.20) * Math.min(scaleMax, 1.28);
     if (hasPull) {
-      quadHalf = Math.max(
-        quadHalf,
-        Math.hypot(params.pullX ?? 0, params.pullY ?? 0) + 1.05
-      );
+      const pullReach = Math.hypot(params.pullX ?? 0, params.pullY ?? 0) + 0.92;
+      quadHalf = Math.max(quadHalf, pullReach + 0.14);
+      boundR = Math.max(boundR, pullReach + 0.45);
     }
+    const budBlend = params.budBlend ?? 0.36;
     for (const b of buds) {
-      quadHalf = Math.max(quadHalf, Math.hypot(b.x, b.y) + b.r + 0.65);
+      const budReach = Math.hypot(b.x, b.y) + b.r;
+      quadHalf = Math.max(quadHalf, budReach + 0.58);
+      boundR = Math.max(boundR, budReach + budBlend + 0.22);
     }
     quadHalf = Math.min(quadHalf, 4.0);
+    boundR = Math.min(boundR, quadHalf * 1.18);
 
     const halfPx = params.radius * quadHalf;
     const l = cp.locs;
@@ -932,6 +981,7 @@ export class WebGLJellyEngine {
       halfPx * 2
     );
     gl.uniform1f(l.uQuadHalf, quadHalf);
+    gl.uniform1f(l.uBoundR, boundR);
     gl.uniform1f(l.uMorph, hasMorph ? rawMorph : 0);
     gl.uniform3f(l.uColA, params.colA[0], params.colA[1], params.colA[2]);
     gl.uniform3f(l.uColB, params.colB[0], params.colB[1], params.colB[2]);
@@ -1000,6 +1050,7 @@ export function drawJellyEyes2D(
     sleepy?: boolean;
     opacity?: number;
     rotZ?: number;
+    rotY?: number;
     scaleX?: number;
     scaleY?: number;
   }
@@ -1010,6 +1061,9 @@ export function drawJellyEyes2D(
   const anchor = opts.anchor;
   const sx = opts.scaleX ?? 1;
   const sy = opts.scaleY ?? 1;
+  const rotY = opts.rotY ?? 0;
+  const yawShift = Math.sin(rotY) * radius * 0.24;
+  const yawSquash = Math.max(0.76, Math.cos(rotY));
   const lookX = Math.max(-radius * 0.06, Math.min(radius * 0.06, opts.lookX ?? 0));
   const lookY = Math.max(-radius * 0.05, Math.min(radius * 0.05, opts.lookY ?? 0));
 
@@ -1018,8 +1072,12 @@ export function drawJellyEyes2D(
   ctx.translate(cx, cy);
   if (opts.rotZ) ctx.rotate(opts.rotZ);
   ctx.scale(sx, sy);
-  ctx.translate(anchor.x * radius + lookX * 0.5, -anchor.y * radius + lookY * 0.5);
+  ctx.translate(
+    anchor.x * radius + yawShift + lookX * 0.5,
+    -anchor.y * radius + lookY * 0.5
+  );
   if (anchor.tilt) ctx.rotate(anchor.tilt);
+  if (yawSquash < 0.995) ctx.scale(yawSquash, 1);
 
   const sep = anchor.sep * radius;
   const er = anchor.size * radius;

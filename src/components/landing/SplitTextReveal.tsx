@@ -61,9 +61,9 @@ export function SplitHeadline({
   const triggerJellyHover = (centerIdx: number) => {
     const nextSeq = seqRef.current++;
     const hits: [number, "hit" | "ripple", number][] = [
-      [centerIdx, "hit", 430],
-      [centerIdx - 1, "ripple", 330],
-      [centerIdx + 1, "ripple", 330],
+      [centerIdx, "hit", 290],
+      [centerIdx - 1, "ripple", 230],
+      [centerIdx + 1, "ripple", 230],
     ];
 
     setCharPulse((prev) => {
@@ -112,7 +112,7 @@ export function SplitHeadline({
                 key={`${wIdx}-${cIdx}`}
                 onMouseEnter={() => triggerJellyHover(idx)}
                 onClick={() => triggerJellyHover(idx)}
-                className="inline-block cursor-default select-none transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                className="inline-block cursor-default select-none transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)]"
                 style={{
                   transitionDelay: startVisible
                     ? "0ms"
@@ -190,7 +190,7 @@ export function ScrollReveal({
   return (
     <div
       ref={ref}
-      className={`transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${className}`}
+      className={`transition-all duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] ${className}`}
       style={{
         transitionDelay: `${delay}ms`,
         opacity: shown ? 1 : 0,

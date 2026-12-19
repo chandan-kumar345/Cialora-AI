@@ -1,0 +1,27 @@
+databases:
+  - name: cielora-postgres
+    databaseName: cielora_ai
+    user: cielora
+    plan: free
+    region: oregon
+    postgresMajorVersion: "16"
+
+services:
+  - type: web
+    name: cielora-ai-reply
+    runtime: docker
+    plan: free
+    region: oregon
+    rootDir: services/ai_reply
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: AI_REPLY_MODEL
+        value: gemini-3.8-flash
+      - key: AI_REPLY_SERVICE_TOKEN
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false

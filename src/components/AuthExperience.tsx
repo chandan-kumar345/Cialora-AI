@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -22,9 +22,23 @@ import {
 import { CieloraJellyLogo } from "@/components/landing/CieloraJellyLogo";
 import { GooSurface } from "@/components/landing/GooSurface";
 import { JellyCanvas } from "@/components/landing/JellyCanvas";
+import { clamp, hexToRgb, rgbCss } from "@/components/landing/jellyRenderer";
 import { SplitHeadline } from "@/components/landing/SplitTextReveal";
 import { GLOBAL_COUNTRIES, GLOBAL_CURRENCIES } from "@/lib/format";
 import { isSafeRedirectPath } from "@/lib/security";
+
+function easeOutCubic(x: number): number {
+  const c = clamp(x, 0, 1);
+  const inv = 1 - c;
+  return 1 - inv * inv * inv;
+}
+
+const AUTH_PREWARM_ICONS: RoleIconKey[] = ["megaphone", "reels", "ads", "leads"];
+
+const AUTH_NAV_LINKS = [
+  { id: "features", label: "Modules", href: "/features" },
+  { id: "pricing", label: "Pricing", href: "/pricing" },
+];
 
 type AuthMode = "login" | "register" | "forgot" | "reset";
 
@@ -83,6 +97,38 @@ export function AuthExperience({
   const [capIdx, setCapIdx] = useState(0);
   const [morphSignal, setMorphSignal] = useState(0);
 
+  // Full-viewport wavelength background color transition synced to jelly center
+  const [settledBg, setSettledBg] = useState(AUTH_CAPABILITIES[0].palette.bg);
+  const [wavePalette, setWavePalette] = useState<RolePalette>(
+    AUTH_CAPABILITIES[0].palette
+  );
+  const waveCanvasRef = useRef<HTMLCanvasElement>(null);
+  const jellyBoxRef = useRef<HTMLDivElement>(null);
+  const waveInitRef = useRef(true);
+  const waveAnimRef = useRef({
+    progress: 1,
+    toPal: AUTH_CAPABILITIES[0].palette,
+    toRgb: hexToRgb(AUTH_CAPABILITIES[0].palette.bg),
+    spotRgb: hexToRgb(AUTH_CAPABILITIES[0].palette.spot),
+    headerFired: true,
+    rafId: 0,
+    originX: 400,
+    originY: 360,
+  });
+
+  // Header shell sheen, squish & hover liquid bead state
+  const headerShellRef = useRef<HTMLDivElement>(null);
+  const navLinkRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
+  const [hoveredNavId, setHoveredNavId] = useState<string | null>(null);
+  const [navBead, setNavBead] = useState({
+    left: 0,
+    width: 0,
+    opacity: 0,
+    animate: false,
+  });
+  const beadVisibleRef = useRef(false);
+  const reducedMotionRef = useRef(false);
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -100,7 +146,228 @@ export function AuthExperience({
   const [notice, setNotice] = useState<string | null>(null);
 
   const activeCap = AUTH_CAPABILITIES[capIdx];
-  const palette = activeCap.palette;
+  const palette = wavePalette;
+
+  useEffect(() => {
+    reducedMotionRef.current = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+  }, []);
+
+  const syncNavBead = useCallback((id: string | null) => {
+    const el = id ? navLinkRefs.current[id] : null;
+    if (!el || el.offsetWidth === 0) {
+      beadVisibleRef.current = false;
+      setNavBead((prev) =>
+        prev.opacity === 0 ? prev : { ...prev, opacity: 0, animate: false }
+      );
+      return;
+    }
+    const shouldAnimate = beadVisibleRef.current && !reducedMotionRef.current;
+    beadVisibleRef.current = true;
+    setNavBead({
+      left: el.offsetLeft,
+      width: el.offsetWidth,
+      opacity: 1,
+      animate: shouldAnimate,
+    });
+  }, []);
+
+  useEffect(() => {
+    syncNavBead(hoveredNavId);
+  }, [hoveredNavId, syncNavBead]);
+
+  const handleHeaderEnter = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse" || reducedMotionRef.current) return;
+    const el = headerShellRef.current;
+    if (!el) return;
+    el.dataset.squish = "false";
+    void el.offsetWidth;
+    el.dataset.squish = "true";
+    el.style.setProperty("--hdr-sheen-o", "1");
+  };
+
+  const handleHeaderMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse" || reducedMotionRef.current) return;
+    const el = headerShellRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const px = clamp(e.clientX - rect.left, 0, rect.width);
+    const py = clamp(e.clientY - rect.top, 0, rect.height);
+    const nx = (px / rect.width - 0.5) * 2;
+    const ny = (py / rect.height - 0.5) * 2;
+    el.style.setProperty("--hdr-mx", `${px.toFixed(1)}px`);
+    el.style.setProperty("--hdr-my", `${py.toFixed(1)}px`);
+    el.style.setProperty("--hdr-tx", `${(nx * 3.5).toFixed(2)}px`);
+    el.style.setProperty("--hdr-ty", `${(ny * 2.2).toFixed(2)}px`);
+    el.style.setProperty("--hdr-sheen-o", "1");
+  };
+
+  const handleHeaderLeave = () => {
+    setHoveredNavId(null);
+    const el = headerShellRef.current;
+    if (!el) return;
+    el.style.setProperty("--hdr-tx", "0px");
+    el.style.setProperty("--hdr-ty", "0px");
+    el.style.setProperty("--hdr-sheen-o", "0");
+  };
+
+  // Launch full-viewport undulating liquid color wave radiating outward from jelly center
+  useEffect(() => {
+    if (waveInitRef.current) {
+      waveInitRef.current = false;
+      return;
+    }
+
+    const nextPal = activeCap.palette;
+    const anim = waveAnimRef.current;
+    if (anim.rafId) {
+      window.cancelAnimationFrame(anim.rafId);
+      anim.rafId = 0;
+    }
+
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setWavePalette(nextPal);
+      setSettledBg(nextPal.bg);
+      return;
+    }
+
+    const canvas = waveCanvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) {
+      setWavePalette(nextPal);
+      setSettledBg(nextPal.bg);
+      return;
+    }
+
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Originate wave from the exact screen center of the jelly
+    const jellyRect = jellyBoxRef.current?.getBoundingClientRect();
+    const wx = jellyRect ? jellyRect.left + jellyRect.width * 0.5 : width * 0.3;
+    const wy = jellyRect ? jellyRect.top + jellyRect.height * 0.5 : height * 0.56;
+
+    anim.originX = wx;
+    anim.originY = wy;
+    anim.progress = 0;
+    anim.toPal = nextPal;
+    anim.toRgb = hexToRgb(nextPal.bg);
+    anim.spotRgb = hexToRgb(nextPal.spot);
+    anim.headerFired = false;
+
+    const maxRad =
+      Math.max(
+        Math.hypot(wx, wy),
+        Math.hypot(width - wx, wy),
+        Math.hypot(wx, height - wy),
+        Math.hypot(width - wx, height - wy)
+      ) * 1.12;
+    const headerBottomY = width >= 640 ? 78 : 68;
+    let lastTime = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+      const t = now / 1000;
+
+      const curW = window.innerWidth;
+      const curH = window.innerHeight;
+      if (
+        canvas.width !== Math.round(curW * dpr) ||
+        canvas.height !== Math.round(curH * dpr)
+      ) {
+        canvas.width = Math.round(curW * dpr);
+        canvas.height = Math.round(curH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      anim.progress = clamp(anim.progress + dt * 1.48, 0, 1);
+      const wEase = easeOutCubic(anim.progress);
+      const baseRad = Math.max(48, 64 + wEase * maxRad);
+      const waveAmp = Math.sin(wEase * Math.PI) * Math.min(58, curW * 0.05);
+
+      const count = 48;
+      const pts: { x: number; y: number }[] = [];
+      for (let i = 0; i < count; i++) {
+        const theta = (i / count) * Math.PI * 2;
+        const ripple =
+          Math.sin(theta * 3 + t * 1.8 - wEase * 3.0) * waveAmp +
+          Math.cos(theta * 2 - t * 1.2) * (waveAmp * 0.52);
+        const rr = Math.max(24, baseRad + ripple);
+        pts.push({
+          x: wx + Math.cos(theta) * rr,
+          y: wy + Math.sin(theta) * rr,
+        });
+      }
+
+      ctx.clearRect(0, 0, curW, curH);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(
+        (pts[count - 1].x + pts[0].x) * 0.5,
+        (pts[count - 1].y + pts[0].y) * 0.5
+      );
+      for (let i = 0; i < count; i++) {
+        const nxt = pts[(i + 1) % count];
+        ctx.quadraticCurveTo(
+          pts[i].x,
+          pts[i].y,
+          (pts[i].x + nxt.x) * 0.5,
+          (pts[i].y + nxt.y) * 0.5
+        );
+      }
+      ctx.closePath();
+
+      ctx.strokeStyle = `rgba(${anim.spotRgb[0]}, ${anim.spotRgb[1]}, ${anim.spotRgb[2]}, ${
+        0.26 * (1 - wEase * 0.55)
+      })`;
+      ctx.lineWidth = 38;
+      ctx.stroke();
+
+      ctx.fillStyle = rgbCss(anim.toRgb);
+      ctx.fill();
+      ctx.restore();
+
+      const topTheta = -Math.PI * 0.5;
+      const topRipple =
+        Math.sin(topTheta * 3 + t * 1.8 - wEase * 3.0) * waveAmp +
+        Math.cos(topTheta * 2 - t * 1.2) * (waveAmp * 0.52);
+      if (
+        !anim.headerFired &&
+        baseRad + topRipple >= Math.max(0, wy - headerBottomY)
+      ) {
+        anim.headerFired = true;
+        setWavePalette(anim.toPal);
+      }
+
+      if (anim.progress < 1) {
+        anim.rafId = window.requestAnimationFrame(step);
+      } else {
+        anim.rafId = 0;
+        if (!anim.headerFired) {
+          anim.headerFired = true;
+          setWavePalette(anim.toPal);
+        }
+        setSettledBg(anim.toPal.bg);
+        ctx.clearRect(0, 0, curW, curH);
+      }
+    };
+
+    anim.rafId = window.requestAnimationFrame(step);
+
+    return () => {
+      if (anim.rafId) {
+        window.cancelAnimationFrame(anim.rafId);
+        anim.rafId = 0;
+      }
+    };
+  }, [capIdx, activeCap.palette]);
 
   useEffect(() => {
     if (
@@ -270,63 +537,174 @@ export function AuthExperience({
 
   return (
     <div
-      className="relative flex min-h-[100svh] w-full flex-col justify-center overflow-x-clip px-4 pb-5 pt-[76px] transition-colors duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-8 lg:h-[100svh] lg:overflow-hidden lg:pb-4 lg:pt-[72px]"
+      className="relative flex min-h-screen w-full flex-col justify-center overflow-x-clip px-4 pb-8 pt-24 sm:px-8"
       style={
         {
-          backgroundColor: palette.bg,
+          backgroundColor: settledBg,
           color: palette.ink,
+          paddingTop: "104px",
+          paddingBottom: "32px",
+          "--goo-jelly": palette.spot,
           "--goo-dark-top": palette.darkPillEdge,
           "--goo-dark-mid": palette.darkPill,
           "--goo-dark-bot": palette.darkPill,
         } as React.CSSProperties
       }
     >
-      {/* Floating Jelly Navbar Matching Main Landing UI */}
-      <header className="fixed inset-x-0 top-3 z-50 px-3 sm:px-6">
-        <div className="mx-auto max-w-[950px]">
+      {/* Full-Viewport Expanding Wavelength Color Wave Backdrop */}
+      <canvas
+        ref={waveCanvasRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 h-screen w-screen"
+      />
+
+      {/* Centered Floating Goo Capsule Navbar Matching Main Landing UI */}
+      <header
+        className="fixed inset-x-0 z-50 px-4 sm:px-6"
+        style={{ top: "14px" }}
+      >
+        <div
+          ref={headerShellRef}
+          onPointerEnter={handleHeaderEnter}
+          onPointerMove={handleHeaderMove}
+          onPointerLeave={handleHeaderLeave}
+          onAnimationEnd={(e) => {
+            if (e.target === e.currentTarget && headerShellRef.current) {
+              headerShellRef.current.dataset.squish = "false";
+            }
+          }}
+          className="goo-navbar-shell mx-auto"
+          style={
+            {
+              maxWidth: "950px",
+              "--nav-bead-bg": palette.spot,
+              "--nav-jelly": palette.spot,
+            } as React.CSSProperties
+          }
+        >
           <GooSurface
             variant="light"
             shape="pill"
-            bulge={1.8}
+            jellyColor={palette.spot}
+            bulge={1.4}
             className="backdrop-blur-md"
-            contentClassName="flex h-[52px] items-center justify-between gap-3 px-4 sm:h-[56px] sm:px-6"
+            contentClassName="relative flex items-center justify-between gap-4"
           >
-            <Link
-              href="/"
-              className="flex items-center gap-2 focus:outline-none"
+            <div
+              className="relative flex w-full items-center justify-between"
+              style={{
+                height: "62px",
+                paddingLeft: "26px",
+                paddingRight: "9px",
+                gap: "16px",
+              }}
             >
-              <CieloraJellyLogo
-                size="sm"
-                showWordmark
-                inkColor={palette.ink}
-                mutedColor={palette.muted}
+              {/* Cursor-following wet-glass specular sheen clipped inside the capsule */}
+              <span
+                aria-hidden="true"
+                className="goo-navbar-sheen pointer-events-none absolute inset-0 rounded-full"
               />
-            </Link>
 
-            <div className="flex items-center gap-2">
+              {/* Left: Cielora AI Logo with colored gradient AI */}
               <Link
                 href="/"
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-3 py-1.5 text-xs font-bold transition-transform hover:-translate-x-0.5 sm:text-[13px]"
-                style={{ color: palette.ink }}
+                className="jelly-nav-item relative z-10 flex shrink-0 items-center rounded-full focus:outline-none"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Back to Cielora</span>
+                <CieloraJellyLogo
+                  size="sm"
+                  showWordmark
+                  showTagline={false}
+                  inkColor={palette.ink}
+                  mutedColor={palette.muted}
+                />
               </Link>
 
-              <Link
-                href="/features"
-                className="hidden rounded-full px-3 py-1.5 text-[13px] font-semibold transition-opacity hover:opacity-75 sm:inline-flex"
-                style={{ color: palette.ink }}
+              {/* Center: Balanced Navigation Links with Liquid Hover Bead */}
+              <nav
+                aria-label="Primary links"
+                onPointerLeave={() => setHoveredNavId(null)}
+                className="relative z-10 hidden items-center sm:flex"
+                style={{ gap: "10px" }}
               >
-                Modules
-              </Link>
-              <Link
-                href="/pricing"
-                className="hidden rounded-full px-3 py-1.5 text-[13px] font-semibold transition-opacity hover:opacity-75 md:inline-flex"
-                style={{ color: palette.ink }}
-              >
-                Pricing
-              </Link>
+                <span
+                  aria-hidden="true"
+                  className="goo-navbar-bead pointer-events-none absolute left-0 rounded-full"
+                  style={{
+                    top: "1px",
+                    bottom: "1px",
+                    width: `${navBead.width}px`,
+                    opacity: navBead.opacity,
+                    transform: `translate3d(${navBead.left}px, 0, 0)`,
+                    transition: navBead.animate
+                      ? "transform 240ms cubic-bezier(0.22, 1.38, 0.36, 1), width 220ms cubic-bezier(0.22, 1.38, 0.36, 1), opacity 140ms ease"
+                      : "transform 160ms cubic-bezier(0.22, 1.4, 0.36, 1), opacity 140ms ease",
+                  }}
+                />
+
+                {AUTH_NAV_LINKS.map((item) => (
+                  <Link
+                    key={item.id}
+                    ref={(el) => {
+                      navLinkRefs.current[item.id] = el;
+                    }}
+                    href={item.href}
+                    onPointerEnter={() => setHoveredNavId(item.id)}
+                    onFocus={() => setHoveredNavId(item.id)}
+                    onBlur={() => setHoveredNavId(null)}
+                    className="jelly-nav-item relative z-10 inline-flex items-center rounded-full font-bold whitespace-nowrap focus:outline-none"
+                    style={{
+                      color: palette.ink,
+                      height: "42px",
+                      lineHeight: "42px",
+                      paddingLeft: "18px",
+                      paddingRight: "18px",
+                      fontSize: "16px",
+                      letterSpacing: "-0.01em",
+                    }}
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              </nav>
+
+              {/* Right: Concentric Dark Goo Pill ("Back to Cielora") */}
+              <div className="relative z-10 flex shrink-0 items-center">
+                <Link
+                  href="/"
+                  className="jelly-cta-pill block shrink-0 rounded-full focus:outline-none"
+                >
+                  <GooSurface
+                    variant="dark"
+                    shape="pill"
+                    jellyColor={palette.spot}
+                    tintColor={palette.darkPillEdge}
+                    accentColor={palette.darkPill}
+                    contentClassName="flex items-center justify-center whitespace-nowrap"
+                  >
+                    <span
+                      className="inline-flex shrink-0 items-center justify-center whitespace-nowrap"
+                      style={{
+                        height: "44px",
+                        paddingLeft: "20px",
+                        paddingRight: "22px",
+                        gap: "8px",
+                      }}
+                    >
+                      <ArrowLeft className="h-4 w-4 shrink-0 text-white" />
+                      <span
+                        className="font-display font-normal text-white whitespace-nowrap"
+                        style={{
+                          fontSize: "16px",
+                          lineHeight: "44px",
+                          letterSpacing: "-0.01em",
+                        }}
+                      >
+                        Back to Cielora
+                      </span>
+                    </span>
+                  </GooSurface>
+                </Link>
+              </div>
             </div>
           </GooSurface>
         </div>
@@ -350,27 +728,32 @@ export function AuthExperience({
           </p>
 
           {/* Live Interactive 3D Sculpted Jelly Showcase */}
-          <div className="relative mt-4 h-[275px] w-full max-w-[480px] sm:h-[310px] xl:h-[350px]">
+          <div
+            ref={jellyBoxRef}
+            className="relative mt-2 h-[330px] w-full max-w-[540px] sm:h-[400px] xl:h-[445px]"
+          >
             <JellyCanvas
               mode="companion"
-              colorA={palette.jellyA}
-              colorB={palette.jellyB}
+              colorA={activeCap.palette.jellyA}
+              colorB={activeCap.palette.jellyB}
               bgWord=""
               icon={activeCap.icon}
               roleLabel={activeCap.label}
               morphSignal={morphSignal}
               showFluidBackdrop={false}
               enableColorWave={false}
-              fluidColor={palette.wall}
-              scale={1.06}
+              fluidColor={activeCap.palette.wall}
+              scale={1.34}
+              maxRadius={192}
               showEyes
               interactive
+              prewarmIcons={AUTH_PREWARM_ICONS}
             />
           </div>
         </div>
 
         {/* Right Glossy Goo Auth Card — Engineered to Fit Cleanly on One Screen */}
-        <div className="w-full lg:col-span-6">
+        <div className="w-full lg:col-span-6 lg:mt-10" style={{ paddingTop: "20px" }}>
           <div
             className={`mx-auto w-full ${
               mode === "register" ? "max-w-[490px]" : "max-w-[450px]"
@@ -379,6 +762,7 @@ export function AuthExperience({
             <GooSurface
               variant="light"
               shape="card"
+              jellyColor={palette.spot}
               bulge={2.2}
               className="backdrop-blur-xl"
               contentClassName="px-5 py-4 sm:px-7 sm:py-5"
@@ -661,6 +1045,7 @@ export function AuthExperience({
                     variant="dark"
                     shape="pill"
                     interactive
+                    jellyColor={palette.spot}
                     tintColor={palette.darkPillEdge}
                     accentColor={palette.darkPill}
                     contentClassName="flex items-center justify-center gap-2 py-2.5 text-xs font-black text-white sm:text-sm"

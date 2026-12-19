@@ -119,7 +119,7 @@ export function CialoraLandingClient({
       setCustomHeroRole(null);
       setHeroRoleIdx((prev) => (prev + 1) % CIALORA_ROLES.length);
       setMorphSignal((s) => s + 1);
-    }, 5000);
+    }, 4200);
 
     return () => window.clearInterval(timer);
   }, [heroPaused, activeNavId]);
