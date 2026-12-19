@@ -12,10 +12,13 @@ import {
   MessagesSquare,
   QrCode,
   RefreshCw,
-  Sparkles,
   WandSparkles,
   X,
 } from "lucide-react";
+import { GooSurface } from "@/components/landing/GooSurface";
+import { JellyCanvas } from "@/components/landing/JellyCanvas";
+import { SplitHeadline } from "@/components/landing/SplitTextReveal";
+import type { RoleIconKey } from "@/components/landing/cialoraData";
 import {
   FacebookBrandBadge,
   InstagramBrandBadge,
@@ -44,9 +47,45 @@ const PRIMARY_TABS: Array<{
   { id: "workflows", label: "Workflows", icon: GitBranch },
 ];
 
+const HERO_SCENES: Array<{
+  word: string;
+  label: string;
+  icon: RoleIconKey;
+  colorA: string;
+  colorB: string;
+  wordColor: string;
+}> = [
+  {
+    word: "AUTOMATE",
+    label: "Automation",
+    icon: "automation",
+    colorA: "#FF6CB0",
+    colorB: "#E11D74",
+    wordColor: "rgba(219, 39, 119, 0.28)",
+  },
+  {
+    word: "WHATSAPP",
+    label: "WhatsApp AI",
+    icon: "message",
+    colorA: "#34D399",
+    colorB: "#059669",
+    wordColor: "rgba(5, 150, 105, 0.26)",
+  },
+  {
+    word: "CAMPAIGN",
+    label: "Social Posts",
+    icon: "megaphone",
+    colorA: "#A78BFA",
+    colorB: "#6D28D9",
+    wordColor: "rgba(109, 40, 217, 0.26)",
+  },
+];
+
 export default function AutomationPage() {
   const [activeTab, setActiveTab] = useState<AutomationTab>("overview");
   const [waStep, setWaStep] = useState<WhatsAppSubStep>("chats");
+  const [sceneIdx, setSceneIdx] = useState(0);
+  const [morphSignal, setMorphSignal] = useState(0);
 
   const [loading, setLoading] = useState(true);
   const [workflows, setWorkflows] = useState<WorkflowItem[]>([]);
@@ -70,6 +109,20 @@ export default function AutomationPage() {
   const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(
     null
   );
+
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setSceneIdx((prev) => (prev + 1) % HERO_SCENES.length);
+      setMorphSignal((s) => s + 1);
+    }, 9000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const showNotice = useCallback((tone: "ok" | "err", text: string) => {
     setNotice({ tone, text });
@@ -148,144 +201,219 @@ export default function AutomationPage() {
     };
   }, [posts, aiState]);
 
+  const activeScene = HERO_SCENES[sceneIdx];
+
   if (loading) {
     return (
       <div className="jelly-surface flex min-h-[380px] items-center justify-center text-sm font-semibold text-violet-700">
         <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-        Loading Jelly Automation Studio…
+        Loading Automation Studio…
       </div>
     );
   }
 
   return (
-    <div className="jelly-studio-canvas space-y-5 pb-8">
-      {/* Jelly Hero Header */}
-      <section className="jelly-surface p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <span className="jelly-card-rose inline-flex items-center gap-1.5 rounded-full px-4 py-1 text-[11px] font-display tracking-wide text-[#831843]">
-              <Sparkles className="h-3.5 w-3.5 text-fuchsia-600" />
-              Automation Studio
-            </span>
-            <h1 className="jelly-text-display mt-3 text-[26px] leading-[1.08] text-[#240B52] sm:text-[36px]">
-              Schedule Posts &amp; Live WhatsApp AI
-            </h1>
-            <p className="mt-1.5 max-w-2xl text-xs font-semibold leading-relaxed text-[#4C2C82] sm:text-sm">
-              Manage Instagram &amp; Facebook queues, view live chats from your linked WhatsApp number, switch on instant AUTO replies, and train your AI brain.
+    <div className="space-y-4 pb-8">
+      {/* Pearl-Pink GooSurface Hero matching the Dashboard reference */}
+      <GooSurface
+        variant="tinted"
+        shape="card"
+        tintColor="#FAF8FFF5"
+        accentColor="#FCECF6E6"
+        jellyColor="#FF8FC2"
+        bulge={2.2}
+        className="backdrop-blur-xl transition-colors duration-700"
+        contentClassName="px-5 py-5 sm:px-8 sm:py-6"
+      >
+        <div className="grid grid-cols-1 items-center gap-5 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <SplitHeadline
+              as="h1"
+              text="Schedule Posts & Live WhatsApp AI"
+              className="font-display text-[clamp(1.65rem,3vw,2.45rem)] font-black leading-[1.06] tracking-[-0.02em] text-[#160A36]"
+            />
+            <p className="mt-2.5 max-w-[540px] text-xs font-medium leading-relaxed text-[#4A337D] sm:text-[13.5px]">
+              Publish to Instagram &amp; Facebook, chat live from your linked WhatsApp number, and automate replies with AI.
+            </p>
+
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() =>
+                  jumpToWaStep(stats.waConnected ? "train" : "connect")
+                }
+                className="cursor-pointer focus:outline-none"
+              >
+                <GooSurface
+                  variant="dark"
+                  shape="pill"
+                  interactive
+                  tintColor="#351A73"
+                  accentColor="#1A0D3D"
+                  jellyColor="#FF5C9E"
+                  contentClassName="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-black text-white"
+                >
+                  <span className="font-display">
+                    {stats.waConnected ? "Train AI Replies" : "Scan WhatsApp QR"}
+                  </span>
+                  <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
+                </GooSurface>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => jumpToWaStep("chats")}
+                className="cursor-pointer focus:outline-none"
+              >
+                <GooSurface
+                  variant="light"
+                  shape="pill"
+                  interactive
+                  jellyColor="#FF8FC2"
+                  contentClassName="inline-flex items-center gap-1.5 px-4.5 py-2.5 text-xs font-bold text-[#160A36]"
+                >
+                  <MessagesSquare className="h-3.5 w-3.5 text-[#D9468F]" />
+                  <span>Live Chats</span>
+                </GooSurface>
+              </button>
+            </div>
+          </div>
+
+          <div className="relative h-[220px] w-full sm:h-[255px] lg:col-span-5">
+            <JellyCanvas
+              mode="companion"
+              colorA={activeScene.colorA}
+              colorB={activeScene.colorB}
+              bgWord={activeScene.word}
+              bgWordColor={activeScene.wordColor}
+              bgWordStrokeColor="rgba(255, 255, 255, 0.88)"
+              icon={activeScene.icon}
+              roleLabel={activeScene.label}
+              morphSignal={morphSignal}
+              showFluidBackdrop={false}
+              enableColorWave={false}
+              fluidColor="#FCECF6"
+              showEyes
+              interactive
+            />
+          </div>
+        </div>
+      </GooSurface>
+
+      {/* 4 Airy Wet-Glass Readiness Cards */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <button
+          type="button"
+          onClick={() => setActiveTab("scheduler")}
+          className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[24px] border border-white/95 bg-white/82 p-4 text-left shadow-[0_10px_28px_-14px_rgba(219,39,119,0.2)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/95"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-pink-200/55 blur-xl"
+          />
+          <div className="relative">
+            <p className="font-display text-[11px] tracking-wide text-[#9D174D]">
+              IG &amp; FB Queue
+            </p>
+            <p className="font-display mt-0.5 text-2xl text-[#160A36] tabular-nums">
+              {stats.scheduledPosts.length}
+              <span className="ml-1.5 font-sans text-xs font-semibold text-slate-500">
+                scheduled
+              </span>
             </p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => jumpToWaStep("chats")}
-              className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-extrabold text-violet-900"
-            >
-              <MessagesSquare className="h-3.5 w-3.5 text-fuchsia-600" />
-              Live Chats
-            </button>
-            <button
-              type="button"
-              onClick={() => jumpToWaStep(stats.waConnected ? "train" : "connect")}
-              className="jelly-pill-active inline-flex cursor-pointer items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-extrabold"
-            >
-              <QrCode className="h-3.5 w-3.5" />
-              {stats.waConnected ? "Train AI Replies" : "Scan WhatsApp QR"}
-            </button>
+          <div className="relative flex -space-x-1.5">
+            <InstagramBrandBadge size="sm" />
+            <FacebookBrandBadge size="sm" />
           </div>
-        </div>
+        </button>
 
-        {/* 4 Candy-Tinted Jelly Readiness Cards */}
-        <div className="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-          <button
-            type="button"
-            onClick={() => setActiveTab("scheduler")}
-            className="jelly-card-rose flex cursor-pointer items-center justify-between gap-3 rounded-[26px] p-4 text-left transition hover:-translate-y-0.5"
+        <button
+          type="button"
+          onClick={() => jumpToWaStep(stats.waConnected ? "chats" : "connect")}
+          className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[24px] border border-white/95 bg-white/82 p-4 text-left shadow-[0_10px_28px_-14px_rgba(16,185,129,0.2)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/95"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-emerald-200/55 blur-xl"
+          />
+          <div className="relative min-w-0">
+            <p className="font-display text-[11px] tracking-wide text-[#047857]">
+              WhatsApp Link
+            </p>
+            <p className="font-display mt-0.5 truncate text-lg text-[#160A36]">
+              {stats.waConnected ? "Connected" : "Not Linked"}
+            </p>
+          </div>
+          <span
+            className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white ${
+              stats.waConnected
+                ? "bg-gradient-to-br from-emerald-100 to-teal-100 text-emerald-700"
+                : "bg-slate-100 text-slate-500"
+            }`}
           >
-            <div>
-              <p className="text-[11px] font-display tracking-wide text-[#831843]">IG &amp; FB Queue</p>
-              <p className="font-display mt-0.5 text-2xl text-[#3E0631] tabular-nums">
-                {stats.scheduledPosts.length}
-                <span className="ml-1.5 font-sans text-xs font-bold text-[#831843]/80">
-                  scheduled
-                </span>
-              </p>
-            </div>
-            <div className="flex -space-x-1.5">
-              <InstagramBrandBadge size="sm" />
-              <FacebookBrandBadge size="sm" />
-            </div>
-          </button>
+            {stats.waConnected ? (
+              <CheckCircle2 className="h-5 w-5" />
+            ) : (
+              <QrCode className="h-5 w-5" />
+            )}
+          </span>
+        </button>
 
-          <button
-            type="button"
-            onClick={() => jumpToWaStep(stats.waConnected ? "chats" : "connect")}
-            className="jelly-card-mint flex cursor-pointer items-center justify-between gap-3 rounded-[26px] p-4 text-left transition hover:-translate-y-0.5"
-          >
-            <div className="min-w-0">
-              <p className="text-[11px] font-display tracking-wide text-[#065F46]">WhatsApp Link</p>
-              <p className="font-display mt-0.5 truncate text-lg text-[#064E3B]">
-                {stats.waConnected ? "Connected" : "Not Linked"}
-              </p>
-            </div>
-            <span
-              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[15px] ${
-                stats.waConnected
-                  ? "jelly-pill-mint"
-                  : "bg-white/80 text-emerald-700 shadow-sm"
-              }`}
-            >
-              {stats.waConnected ? (
-                <CheckCircle2 className="h-5 w-5" />
-              ) : (
-                <QrCode className="h-5 w-5" />
-              )}
-            </span>
-          </button>
+        <button
+          type="button"
+          onClick={() => jumpToWaStep("configure")}
+          className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[24px] border border-white/95 bg-white/82 p-4 text-left shadow-[0_10px_28px_-14px_rgba(124,58,237,0.2)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/95"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-violet-200/55 blur-xl"
+          />
+          <div className="relative">
+            <p className="font-display text-[11px] tracking-wide text-[#6D28D9]">
+              AI Reply Engine
+            </p>
+            <p className="font-display mt-0.5 text-lg text-[#160A36]">
+              {aiState.settings.enabled
+                ? `On · ${aiState.settings.mode}`
+                : "Paused (Off)"}
+            </p>
+          </div>
+          <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white bg-gradient-to-br from-violet-100 to-fuchsia-100 text-violet-700">
+            <Bot className="h-5 w-5" />
+          </span>
+        </button>
 
-          <button
-            type="button"
-            onClick={() => jumpToWaStep("configure")}
-            className="jelly-card-violet flex cursor-pointer items-center justify-between gap-3 rounded-[26px] p-4 text-left transition hover:-translate-y-0.5"
-          >
-            <div>
-              <p className="text-[11px] font-display tracking-wide text-[#4C1D95]">AI Reply Engine</p>
-              <p className="font-display mt-0.5 text-lg text-[#240B52]">
-                {aiState.settings.enabled
-                  ? `On · ${aiState.settings.mode}`
-                  : "Paused (Off)"}
-              </p>
-            </div>
-            <span className="jelly-pill-active flex h-10 w-10 shrink-0 items-center justify-center rounded-[15px]">
-              <Bot className="h-5 w-5" />
-            </span>
-          </button>
+        <button
+          type="button"
+          onClick={() => jumpToWaStep("train")}
+          className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[24px] border border-white/95 bg-white/82 p-4 text-left shadow-[0_10px_28px_-14px_rgba(245,158,11,0.2)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/95"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-amber-200/55 blur-xl"
+          />
+          <div className="relative">
+            <p className="font-display text-[11px] tracking-wide text-[#B45309]">
+              AI Training
+            </p>
+            <p className="font-display mt-0.5 text-2xl text-[#160A36] tabular-nums">
+              {aiState.rules.length + aiState.examples.length}
+              <span className="ml-1.5 font-sans text-xs font-semibold text-slate-500">
+                items
+              </span>
+            </p>
+          </div>
+          <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white bg-gradient-to-br from-amber-100 to-orange-100 text-amber-600">
+            <WandSparkles className="h-5 w-5" />
+          </span>
+        </button>
+      </div>
 
-          <button
-            type="button"
-            onClick={() => jumpToWaStep("train")}
-            className="jelly-card-amber flex cursor-pointer items-center justify-between gap-3 rounded-[26px] p-4 text-left transition hover:-translate-y-0.5"
-          >
-            <div>
-              <p className="text-[11px] font-display tracking-wide text-[#92400E]">AI Training</p>
-              <p className="font-display mt-0.5 text-2xl text-[#451A03] tabular-nums">
-                {aiState.rules.length + aiState.examples.length}
-                <span className="ml-1.5 font-sans text-xs font-bold text-[#92400E]/80">
-                  items
-                </span>
-              </p>
-            </div>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[15px] bg-white/85 text-amber-600 shadow-sm">
-              <WandSparkles className="h-5 w-5" />
-            </span>
-          </button>
-        </div>
-      </section>
-
-      {/* Plump Jelly Tab Bar */}
+      {/* Clean Airy Pearl-Blush Tab Capsule Bar */}
       <nav
         aria-label="Automation Studio navigation"
-        className="jelly-surface no-scrollbar flex gap-2 overflow-x-auto rounded-full p-2"
+        className="jelly-surface no-scrollbar flex gap-2 overflow-x-auto rounded-full p-1.5"
       >
         {PRIMARY_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -295,16 +423,18 @@ export default function AutomationPage() {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full px-5 py-2.5 text-xs font-extrabold ${
-                active ? "jelly-pill-active" : "jelly-pill text-[#26164D]"
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full px-5 py-2.5 text-xs ${
+                active ? "jelly-pill-active" : "jelly-pill text-[#160A36]"
               }`}
             >
               <Icon className="h-4 w-4" />
               <span>{tab.label}</span>
               {tab.id === "whatsapp" && stats.pendingReviews > 0 && (
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
-                    active ? "bg-white text-violet-700" : "bg-fuchsia-500 text-white"
+                  className={`rounded-full px-1.5 py-0.5 font-sans text-[10px] font-bold ${
+                    active
+                      ? "bg-white/25 text-white"
+                      : "bg-pink-100 text-pink-700"
                   }`}
                 >
                   {stats.pendingReviews}
@@ -338,16 +468,18 @@ export default function AutomationPage() {
 
       {/* TAB 1: OVERVIEW */}
       {activeTab === "overview" && (
-        <div className="space-y-5">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-4">
             {[
               {
                 step: "STEP 1",
                 title: "Schedule IG & FB Posts",
                 desc: "Compose once, preview for Instagram & Facebook, and schedule or dispatch via Meta API.",
                 cta: "Open Post Scheduler",
-                done: stats.scheduledPosts.length > 0 || stats.publishedPosts.length > 0,
-                cls: "jelly-card-rose",
+                done:
+                  stats.scheduledPosts.length > 0 ||
+                  stats.publishedPosts.length > 0,
+                glow: "bg-pink-200/45",
                 onClick: () => setActiveTab("scheduler"),
               },
               {
@@ -356,51 +488,59 @@ export default function AutomationPage() {
                 desc: "Scan from WhatsApp Linked Devices and read or reply to live 1:1 conversations.",
                 cta: stats.waConnected ? "Open Live Chats" : "Scan QR Code",
                 done: stats.waConnected,
-                cls: "jelly-card-mint",
-                onClick: () => jumpToWaStep(stats.waConnected ? "chats" : "connect"),
+                glow: "bg-emerald-200/45",
+                onClick: () =>
+                  jumpToWaStep(stats.waConnected ? "chats" : "connect"),
               },
               {
                 step: "STEP 3",
                 title: "Enable AUTO Replies",
                 desc: "Switch between REVIEW approval queue and instant 24/7 AUTO-reply mode.",
-                cta: aiState.settings.enabled ? "Configure Mode" : "Turn On AI Reply",
-                done: aiState.settings.enabled && aiState.settings.mode === "AUTO",
-                cls: "jelly-card-violet",
+                cta: aiState.settings.enabled
+                  ? "Configure Mode"
+                  : "Turn On AI Reply",
+                done:
+                  aiState.settings.enabled && aiState.settings.mode === "AUTO",
+                glow: "bg-violet-200/45",
                 onClick: () => jumpToWaStep("configure"),
               },
               {
                 step: "STEP 4",
                 title: "Train & Test Your AI",
-                desc: "Add business info, priority FAQ rules, approved examples, and test live.",
+                desc: "Add business info, image/location/voice FAQ rules, and test live.",
                 cta: "Train Your AI",
                 done: aiState.rules.length + aiState.examples.length > 0,
-                cls: "jelly-card-amber",
+                glow: "bg-amber-200/45",
                 onClick: () => jumpToWaStep("train"),
               },
             ].map((card) => (
               <div
                 key={card.step}
-                className={`${card.cls} flex flex-col justify-between rounded-[28px] p-5 transition hover:-translate-y-0.5`}
+                className="relative flex flex-col justify-between overflow-hidden rounded-[26px] border border-white/95 bg-white/82 p-5 shadow-[0_12px_28px_-14px_rgba(31,15,66,0.14)] backdrop-blur-md transition hover:-translate-y-0.5"
               >
-                <div>
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full blur-2xl ${card.glow}`}
+                />
+                <div className="relative">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black tracking-widest text-slate-700">
+                    <span className="font-display text-[10px] tracking-widest text-[#6D28D9]">
                       {card.step}
                     </span>
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                         card.done
-                          ? "bg-emerald-600 text-white"
-                          : "bg-white/80 text-slate-600"
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-pink-50 text-pink-700"
                       }`}
                     >
                       {card.done ? "Ready" : "Pending"}
                     </span>
                   </div>
-                  <h3 className="font-display mt-3 text-[19px] leading-tight text-[#240B52]">
+                  <h3 className="font-display mt-2.5 text-[18px] leading-tight text-[#160A36]">
                     {card.title}
                   </h3>
-                  <p className="mt-1.5 text-xs font-semibold leading-relaxed text-[#3B2168]/85">
+                  <p className="mt-1.5 text-xs font-medium leading-relaxed text-[#4A337D]">
                     {card.desc}
                   </p>
                 </div>
@@ -408,7 +548,7 @@ export default function AutomationPage() {
                 <button
                   type="button"
                   onClick={card.onClick}
-                  className="jelly-pill mt-4 inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold text-[#180C3D]"
+                  className="jelly-pill relative mt-4 inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-xs text-[#160A36]"
                 >
                   {card.cta}
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -417,22 +557,22 @@ export default function AutomationPage() {
             ))}
           </div>
 
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             <section className="jelly-surface p-5">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="font-display text-lg text-[#240B52]">
+                <h3 className="font-display text-lg text-[#160A36]">
                   Upcoming Social Posts
                 </h3>
                 <button
                   type="button"
                   onClick={() => setActiveTab("scheduler")}
-                  className="cursor-pointer text-xs font-extrabold text-violet-700 hover:underline"
+                  className="cursor-pointer text-xs font-bold text-[#6D28D9] hover:underline"
                 >
                   View all →
                 </button>
               </div>
               {stats.scheduledPosts.length === 0 ? (
-                <p className="jelly-card-violet rounded-[20px] p-4 text-xs text-slate-600">
+                <p className="rounded-2xl border border-pink-100/80 bg-[#FDF7FB] p-4 text-xs text-[#4A337D]">
                   No scheduled Instagram or Facebook posts yet. Open{" "}
                   <strong>Post Scheduler</strong> to create your first queue item.
                 </p>
@@ -441,7 +581,7 @@ export default function AutomationPage() {
                   {stats.scheduledPosts.slice(0, 4).map((post) => (
                     <div
                       key={post.id}
-                      className="jelly-pill flex items-center gap-3 rounded-[20px] px-3.5 py-2.5"
+                      className="flex items-center gap-3 rounded-2xl border border-white/95 bg-white/85 px-3.5 py-2.5 shadow-[0_6px_18px_-10px_rgba(31,15,66,0.14)]"
                     >
                       {post.platform === "INSTAGRAM" ? (
                         <InstagramBrandBadge size="xs" />
@@ -449,7 +589,7 @@ export default function AutomationPage() {
                         <FacebookBrandBadge size="xs" />
                       )}
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-extrabold text-[#180C3D]">
+                        <p className="truncate text-xs font-bold text-[#160A36]">
                           {post.title}
                         </p>
                         <p className="text-[11px] text-slate-500">
@@ -466,19 +606,19 @@ export default function AutomationPage() {
 
             <section className="jelly-surface p-5">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="font-display text-lg text-[#240B52]">
+                <h3 className="font-display text-lg text-[#160A36]">
                   Recent WhatsApp AI Activity
                 </h3>
                 <button
                   type="button"
                   onClick={() => jumpToWaStep("chats")}
-                  className="cursor-pointer text-xs font-extrabold text-violet-700 hover:underline"
+                  className="cursor-pointer text-xs font-bold text-[#6D28D9] hover:underline"
                 >
                   Open Live Chats →
                 </button>
               </div>
               {aiState.events.length === 0 ? (
-                <p className="jelly-card-mint rounded-[20px] p-4 text-xs text-slate-600">
+                <p className="rounded-2xl border border-pink-100/80 bg-[#FDF7FB] p-4 text-xs text-[#4A337D]">
                   No WhatsApp AI events logged yet. Chat with your linked number to watch live conversations and AI replies stream in.
                 </p>
               ) : (
@@ -486,20 +626,20 @@ export default function AutomationPage() {
                   {aiState.events.slice(0, 4).map((ev) => (
                     <div
                       key={ev.id}
-                      className="jelly-pill flex items-center justify-between gap-3 rounded-[20px] px-3.5 py-2.5 text-xs"
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-white/95 bg-white/85 px-3.5 py-2.5 text-xs shadow-[0_6px_18px_-10px_rgba(31,15,66,0.14)]"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <MessageCircle className="h-4 w-4 shrink-0 text-emerald-600" />
-                        <p className="truncate font-semibold text-[#180C3D]">
+                        <p className="truncate font-semibold text-[#160A36]">
                           {ev.customerMessage}
                         </p>
                       </div>
                       <span
-                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                           ev.status === "SENT"
-                            ? "bg-emerald-600 text-white"
+                            ? "bg-emerald-100 text-emerald-700"
                             : ev.status === "PENDING_REVIEW"
-                              ? "bg-amber-500 text-white"
+                              ? "bg-amber-100 text-amber-800"
                               : "bg-violet-100 text-violet-700"
                         }`}
                       >

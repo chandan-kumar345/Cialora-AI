@@ -611,125 +611,89 @@ body {
   font-family: var(--font-display);
   font-weight: 400;
   letter-spacing: 0.025em;
-  text-shadow: 0 2px 0 rgba(24, 6, 62, 0.24);
 }
 
 .jelly-surface {
   position: relative;
-  border-radius: 34px;
+  border-radius: 30px;
   background:
-    radial-gradient(ellipse 85% 36% at 14% 0%, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0) 68%),
-    linear-gradient(160deg, #ffffff 0%, #f5eeff 55%, #fff5fc 100%);
-  border: 3px solid rgba(255, 255, 255, 0.98);
+    radial-gradient(ellipse 80% 42% at 15% 0%, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(150deg, #faf8ff 0%, #fcf4f9 55%, #f7f3ff 100%);
+  border: 2px solid rgba(251, 207, 232, 0.72);
   box-shadow:
-    inset 0 4px 0 rgba(255, 255, 255, 1),
-    inset 0 -8px 18px -8px rgba(147, 51, 234, 0.24),
-    0 8px 0 #dfd0ff,
-    0 22px 34px -14px rgba(91, 33, 182, 0.3);
+    inset 0 2px 0 rgba(255, 255, 255, 0.98),
+    0 12px 30px -16px rgba(109, 40, 217, 0.14);
 }
 
 .jelly-card-violet {
   position: relative;
   background:
-    radial-gradient(ellipse 82% 40% at 16% 0%, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0) 65%),
-    linear-gradient(145deg, #efe4ff 0%, #d8c2ff 56%, #f0e6ff 100%);
-  border: 3px solid rgba(255, 255, 255, 0.95);
+    radial-gradient(ellipse 82% 40% at 16% 0%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0) 65%),
+    linear-gradient(145deg, #f8f5ff 0%, #efe7ff 100%);
+  border: 2px solid rgba(221, 214, 254, 0.88);
   box-shadow:
-    inset 0 4px 2px rgba(255, 255, 255, 0.92),
-    inset 0 -8px 16px -8px rgba(109, 40, 217, 0.38),
-    0 7px 0 #b794f6,
-    0 18px 28px -12px rgba(109, 40, 217, 0.38);
+    inset 0 2px 0 rgba(255, 255, 255, 0.98),
+    0 10px 24px -14px rgba(109, 40, 217, 0.16);
 }
 
 .jelly-card-rose {
   position: relative;
   background:
-    radial-gradient(ellipse 82% 40% at 16% 0%, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0) 65%),
-    linear-gradient(145deg, #ffe2f0 0%, #ffb7dc 58%, #ffdbf0 100%);
-  border: 3px solid rgba(255, 255, 255, 0.95);
+    radial-gradient(ellipse 82% 40% at 16% 0%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0) 65%),
+    linear-gradient(145deg, #fff5fa 0%, #ffe4f1 100%);
+  border: 2px solid rgba(251, 207, 232, 0.9);
   box-shadow:
-    inset 0 4px 2px rgba(255, 255, 255, 0.94),
-    inset 0 -8px 16px -8px rgba(219, 39, 119, 0.35),
-    0 7px 0 #f472b6,
-    0 18px 28px -12px rgba(190, 24, 93, 0.34);
+    inset 0 2px 0 rgba(255, 255, 255, 0.98),
+    0 10px 24px -14px rgba(236, 72, 153, 0.16);
 }
 
 .jelly-card-mint {
   position: relative;
   background:
-    radial-gradient(ellipse 82% 40% at 16% 0%, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0) 65%),
-    linear-gradient(145deg, #d7ffee 0%, #86efc6 58%, #c7fae8 100%);
-  border: 3px solid rgba(255, 255, 255, 0.95);
+    radial-gradient(ellipse 82% 40% at 16% 0%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0) 65%),
+    linear-gradient(145deg, #f2fff9 0%, #defbef 100%);
+  border: 2px solid rgba(167, 243, 208, 0.9);
   box-shadow:
-    inset 0 4px 2px rgba(255, 255, 255, 0.94),
-    inset 0 -8px 16px -8px rgba(5, 150, 105, 0.35),
-    0 7px 0 #34d399,
-    0 18px 28px -12px rgba(4, 120, 87, 0.32);
+    inset 0 2px 0 rgba(255, 255, 255, 0.98),
+    0 10px 24px -14px rgba(16, 185, 129, 0.16);
 }
 
 .jelly-card-amber {
   position: relative;
   background:
-    radial-gradient(ellipse 82% 40% at 16% 0%, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0) 65%),
-    linear-gradient(145deg, #fff3c7 0%, #ffd275 58%, #ffebb0 100%);
-  border: 3px solid rgba(255, 255, 255, 0.95);
+    radial-gradient(ellipse 82% 40% at 16% 0%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0) 65%),
+    linear-gradient(145deg, #fffbeb 0%, #fef0c7 100%);
+  border: 2px solid rgba(253, 230, 138, 0.9);
   box-shadow:
-    inset 0 4px 2px rgba(255, 255, 255, 0.94),
-    inset 0 -8px 16px -8px rgba(217, 119, 6, 0.32),
-    0 7px 0 #fbbf24,
-    0 18px 28px -12px rgba(180, 83, 9, 0.28);
+    inset 0 2px 0 rgba(255, 255, 255, 0.98),
+    0 10px 24px -14px rgba(245, 158, 11, 0.16);
 }
 
-.jelly-dark-berry {
-  position: relative;
-  background:
-    radial-gradient(ellipse 75% 36% at 18% 0%, rgba(244, 114, 182, 0.45) 0%, rgba(244, 114, 182, 0) 68%),
-    radial-gradient(ellipse 60% 42% at 88% 96%, rgba(168, 85, 247, 0.45) 0%, transparent 72%),
-    linear-gradient(155deg, #2a0c66 0%, #4c119e 52%, #7e19b8 100%);
-  border: 3px solid rgba(255, 255, 255, 0.34);
-  box-shadow:
-    inset 0 4px 2px rgba(255, 255, 255, 0.38),
-    inset 0 -10px 24px -8px rgba(236, 72, 153, 0.45),
-    0 9px 0 #1f074b,
-    0 24px 38px -14px rgba(31, 7, 75, 0.56);
-}
-
-/* Tactile 3D extruded gummy buttons with specular gloss + squish press */
 .jelly-pill {
   position: relative;
   font-family: var(--font-display);
   font-weight: 400;
   letter-spacing: 0.02em;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.99) 0%, rgba(243, 234, 255, 0.96) 56%, rgba(229, 214, 255, 0.98) 100%);
-  border: 2.5px solid #ffffff;
-  color: #2d1065;
+    radial-gradient(ellipse 80% 48% at 24% 8%, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(180deg, #fff5fa 0%, #ffe8f3 100%);
+  border: 2px solid rgba(251, 207, 232, 0.92);
+  color: #160a36;
   box-shadow:
-    inset 0 3px 0 rgba(255, 255, 255, 1),
-    inset 0 -4px 8px -4px rgba(124, 58, 237, 0.28),
-    0 5px 0 #c4b5fd,
-    0 12px 18px -8px rgba(91, 33, 182, 0.28);
-  transition:
-    transform 160ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    box-shadow 160ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    filter 150ms ease;
+    inset 0 2px 0 rgba(255, 255, 255, 0.98),
+    0 8px 18px -10px rgba(219, 39, 119, 0.18);
+  transition: transform 160ms cubic-bezier(0.22, 1.4, 0.36, 1), box-shadow 160ms ease, filter 150ms ease;
 }
 
 .jelly-pill:hover {
-  transform: translateY(-2px) scale(1.03, 0.99);
+  transform: translateY(-1px) scale(1.02);
   box-shadow:
-    inset 0 3px 0 rgba(255, 255, 255, 1),
-    inset 0 -4px 8px -4px rgba(124, 58, 237, 0.28),
-    0 7px 0 #c4b5fd,
-    0 16px 24px -10px rgba(109, 40, 217, 0.34);
+    inset 0 2px 0 rgba(255, 255, 255, 1),
+    0 12px 22px -10px rgba(219, 39, 119, 0.24);
 }
 
 .jelly-pill:active {
-  transform: translateY(3px) scale(1.02, 0.95);
-  box-shadow:
-    inset 0 2px 4px rgba(109, 40, 217, 0.16),
-    0 2px 0 #c4b5fd,
-    0 4px 10px -4px rgba(109, 40, 217, 0.24);
+  transform: translateY(1px) scale(0.97);
 }
 
 .jelly-pill-active {
@@ -737,39 +701,27 @@ body {
   font-family: var(--font-display);
   font-weight: 400;
   letter-spacing: 0.025em;
-  text-shadow: 0 2px 0 rgba(46, 16, 101, 0.34);
   background:
-    radial-gradient(ellipse 68% 42% at 26% 12%, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0) 70%),
-    linear-gradient(135deg, #ff3fa4 0%, #c026d3 48%, #7c3aed 100%);
-  border: 2.5px solid rgba(255, 255, 255, 0.92);
+    radial-gradient(ellipse 70% 44% at 26% 12%, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(135deg, #431880 0%, #240b52 55%, #1a0d3d 100%);
+  border: 2px solid rgba(244, 114, 182, 0.58);
   color: #ffffff;
   box-shadow:
-    inset 0 3px 2px rgba(255, 255, 255, 0.65),
-    inset 0 -6px 10px -4px rgba(59, 7, 100, 0.45),
-    0 6px 0 #5b18a8,
-    0 16px 26px -8px rgba(192, 38, 211, 0.56);
-  transition:
-    transform 160ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    box-shadow 160ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    filter 150ms ease;
+    inset 0 2px 2px rgba(255, 255, 255, 0.34),
+    0 10px 22px -10px rgba(67, 24, 128, 0.42);
+  transition: transform 160ms cubic-bezier(0.22, 1.4, 0.36, 1), box-shadow 160ms ease, filter 150ms ease;
 }
 
 .jelly-pill-active:hover {
-  filter: brightness(1.06);
-  transform: translateY(-2px) scale(1.03, 0.98);
+  filter: brightness(1.08);
+  transform: translateY(-1px) scale(1.02);
   box-shadow:
-    inset 0 3px 3px rgba(255, 255, 255, 0.72),
-    inset 0 -6px 10px -4px rgba(59, 7, 100, 0.45),
-    0 8px 0 #5b18a8,
-    0 20px 30px -10px rgba(236, 72, 153, 0.6);
+    inset 0 2px 3px rgba(255, 255, 255, 0.42),
+    0 14px 26px -10px rgba(192, 38, 211, 0.38);
 }
 
 .jelly-pill-active:active {
-  transform: translateY(4px) scale(1.03, 0.94);
-  box-shadow:
-    inset 0 3px 6px rgba(59, 7, 100, 0.36),
-    0 2px 0 #5b18a8,
-    0 6px 14px -6px rgba(147, 51, 234, 0.48);
+  transform: translateY(1px) scale(0.97);
 }
 
 .jelly-pill-mint {
@@ -777,17 +729,15 @@ body {
   font-family: var(--font-display);
   font-weight: 400;
   letter-spacing: 0.025em;
-  text-shadow: 0 2px 0 rgba(6, 78, 59, 0.34);
   background:
-    radial-gradient(ellipse 68% 42% at 26% 12%, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0) 70%),
-    linear-gradient(135deg, #2ee59d 0%, #10b981 52%, #059669 100%);
-  border: 2.5px solid rgba(255, 255, 255, 0.92);
+    radial-gradient(ellipse 68% 42% at 26% 12%, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(135deg, #34d399 0%, #10b981 52%, #059669 100%);
+  border: 2px solid rgba(255, 255, 255, 0.88);
   color: #ffffff;
   box-shadow:
-    inset 0 3px 2px rgba(255, 255, 255, 0.65),
-    inset 0 -6px 10px -4px rgba(6, 78, 59, 0.42),
-    0 6px 0 #047857,
-    0 14px 24px -8px rgba(5, 150, 105, 0.52);
+    inset 0 2.5px 2px rgba(255, 255, 255, 0.58),
+    inset 0 -4px 10px -4px rgba(5, 150, 105, 0.24),
+    0 12px 24px -10px rgba(16, 185, 129, 0.4);
   transition:
     transform 160ms cubic-bezier(0.22, 1.4, 0.36, 1),
     box-shadow 160ms cubic-bezier(0.22, 1.4, 0.36, 1),
@@ -795,21 +745,19 @@ body {
 }
 
 .jelly-pill-mint:hover {
-  filter: brightness(1.06);
-  transform: translateY(-2px) scale(1.03, 0.98);
+  filter: brightness(1.05);
+  transform: translateY(-1.5px) scale(1.025, 0.985);
   box-shadow:
-    inset 0 3px 3px rgba(255, 255, 255, 0.72),
-    inset 0 -6px 10px -4px rgba(6, 78, 59, 0.42),
-    0 8px 0 #047857,
-    0 18px 28px -10px rgba(16, 185, 129, 0.56);
+    inset 0 2.5px 3px rgba(255, 255, 255, 0.65),
+    inset 0 -4px 10px -4px rgba(5, 150, 105, 0.24),
+    0 16px 28px -10px rgba(16, 185, 129, 0.46);
 }
 
 .jelly-pill-mint:active {
-  transform: translateY(4px) scale(1.03, 0.94);
+  transform: translateY(1.5px) scale(1.02, 0.95);
   box-shadow:
-    inset 0 3px 6px rgba(6, 78, 59, 0.32),
-    0 2px 0 #047857,
-    0 6px 12px -6px rgba(5, 150, 105, 0.42);
+    inset 0 3px 6px rgba(5, 150, 105, 0.22),
+    0 6px 12px -6px rgba(16, 185, 129, 0.34);
 }
 
 .jelly-btn-rose {
@@ -819,14 +767,13 @@ body {
   letter-spacing: 0.02em;
   background:
     radial-gradient(ellipse 68% 42% at 26% 12%, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0) 70%),
-    linear-gradient(135deg, #ffe0ec 0%, #ffa8cc 60%, #ff8cb8 100%);
-  border: 2.5px solid #ffffff;
+    linear-gradient(135deg, #ffe5ef 0%, #ffb7d4 60%, #ff9ec4 100%);
+  border: 2px solid #ffffff;
   color: #9f1239;
   box-shadow:
-    inset 0 3px 1px rgba(255, 255, 255, 0.88),
-    inset 0 -5px 8px -4px rgba(190, 18, 60, 0.32),
-    0 5px 0 #e11d48,
-    0 12px 20px -8px rgba(225, 29, 72, 0.38);
+    inset 0 2.5px 1px rgba(255, 255, 255, 0.88),
+    inset 0 -4px 8px -4px rgba(225, 29, 72, 0.18),
+    0 10px 20px -8px rgba(244, 63, 94, 0.3);
   transition:
     transform 160ms cubic-bezier(0.22, 1.4, 0.36, 1),
     box-shadow 160ms cubic-bezier(0.22, 1.4, 0.36, 1),
@@ -834,15 +781,15 @@ body {
 }
 
 .jelly-btn-rose:hover {
-  transform: translateY(-2px) scale(1.03, 0.98);
+  transform: translateY(-1.5px) scale(1.025, 0.985);
   filter: brightness(1.03);
 }
 
 .jelly-btn-rose:active {
-  transform: translateY(3px) scale(1.02, 0.94);
+  transform: translateY(1.5px) scale(1.02, 0.95);
   box-shadow:
-    inset 0 2px 5px rgba(190, 18, 60, 0.25),
-    0 2px 0 #e11d48;
+    inset 0 2px 5px rgba(225, 29, 72, 0.16),
+    0 4px 10px -6px rgba(244, 63, 94, 0.24);
 }
 
 .jelly-btn-violet {
@@ -850,17 +797,15 @@ body {
   font-family: var(--font-display);
   font-weight: 400;
   letter-spacing: 0.025em;
-  text-shadow: 0 2px 0 rgba(46, 16, 101, 0.34);
   background:
-    radial-gradient(ellipse 68% 42% at 26% 12%, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0) 70%),
-    linear-gradient(135deg, #a78bfa 0%, #7c3aed 54%, #5b21b6 100%);
-  border: 2.5px solid rgba(255, 255, 255, 0.9);
+    radial-gradient(ellipse 68% 42% at 26% 12%, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(135deg, #a78bfa 0%, #8b5cf6 52%, #7c3aed 100%);
+  border: 2px solid rgba(255, 255, 255, 0.88);
   color: #ffffff;
   box-shadow:
-    inset 0 3px 2px rgba(255, 255, 255, 0.62),
-    inset 0 -6px 10px -4px rgba(46, 16, 101, 0.42),
-    0 6px 0 #4c1d95,
-    0 14px 24px -8px rgba(109, 40, 217, 0.54);
+    inset 0 2.5px 2px rgba(255, 255, 255, 0.58),
+    inset 0 -4px 10px -4px rgba(109, 40, 217, 0.24),
+    0 12px 24px -10px rgba(124, 58, 237, 0.42);
   transition:
     transform 160ms cubic-bezier(0.22, 1.4, 0.36, 1),
     box-shadow 160ms cubic-bezier(0.22, 1.4, 0.36, 1),
@@ -868,57 +813,54 @@ body {
 }
 
 .jelly-btn-violet:hover {
-  transform: translateY(-2px) scale(1.03, 0.98);
-  filter: brightness(1.06);
+  transform: translateY(-1.5px) scale(1.025, 0.985);
+  filter: brightness(1.05);
 }
 
 .jelly-btn-violet:active {
-  transform: translateY(4px) scale(1.03, 0.94);
+  transform: translateY(1.5px) scale(1.02, 0.95);
   box-shadow:
-    inset 0 3px 6px rgba(46, 16, 101, 0.32),
-    0 2px 0 #4c1d95;
+    inset 0 3px 6px rgba(109, 40, 217, 0.2),
+    0 6px 12px -6px rgba(124, 58, 237, 0.34);
 }
 
 .jelly-btn-icon {
   background:
-    linear-gradient(180deg, #ffffff 0%, #efe6ff 60%, #dfd0ff 100%);
-  border: 2.5px solid #ffffff;
+    linear-gradient(180deg, #ffffff 0%, #f3ecff 65%, #e8dcff 100%);
+  border: 2px solid #ffffff;
   box-shadow:
-    inset 0 2.5px 0 #ffffff,
-    0 4px 0 #bfa6f7,
-    0 10px 16px -6px rgba(91, 33, 182, 0.3);
+    inset 0 2px 0 #ffffff,
+    0 8px 16px -8px rgba(109, 40, 217, 0.24);
   transition:
     transform 160ms cubic-bezier(0.22, 1.4, 0.36, 1),
     box-shadow 160ms cubic-bezier(0.22, 1.4, 0.36, 1);
 }
 
 .jelly-btn-icon:hover {
-  transform: translateY(-2px) scale(1.08);
+  transform: translateY(-1.5px) scale(1.07);
   box-shadow:
-    inset 0 2.5px 0 #ffffff,
-    0 6px 0 #bfa6f7,
-    0 14px 20px -8px rgba(124, 58, 237, 0.38);
+    inset 0 2px 0 #ffffff,
+    0 12px 20px -8px rgba(124, 58, 237, 0.3);
 }
 
 .jelly-btn-icon:active {
-  transform: translateY(2px) scale(0.94);
+  transform: translateY(1px) scale(0.94);
   box-shadow:
-    inset 0 2px 4px rgba(91, 33, 182, 0.16),
-    0 1px 0 #bfa6f7;
+    inset 0 2px 4px rgba(109, 40, 217, 0.14),
+    0 4px 10px -6px rgba(109, 40, 217, 0.2);
 }
 
-/* Chunky Puffy 3D Candy Jelly Text Fields */
+/* Smooth Puffy Candy Jelly Text Fields */
 .jelly-input {
   background:
-    linear-gradient(180deg, #faf5ff 0%, #ffffff 48%, #f3e8ff 100%);
-  border: 2.5px solid #ffffff;
+    linear-gradient(180deg, #fbf7ff 0%, #ffffff 48%, #f5eeff 100%);
+  border: 2px solid #ffffff;
   color: #240b52;
   font-weight: 700;
   box-shadow:
-    inset 0 4px 8px rgba(109, 40, 217, 0.14),
-    inset 0 -3px 0 rgba(255, 255, 255, 0.95),
-    0 4px 0 #d6c3fa,
-    0 10px 18px -10px rgba(91, 33, 182, 0.24);
+    inset 0 3px 6px rgba(124, 58, 237, 0.1),
+    inset 0 -2px 0 rgba(255, 255, 255, 0.95),
+    0 8px 18px -10px rgba(109, 40, 217, 0.18);
   transition:
     border-color 180ms ease,
     box-shadow 200ms cubic-bezier(0.22, 1.35, 0.36, 1),
@@ -936,22 +878,19 @@ body {
   border-color: #e879f9;
   background: #ffffff;
   box-shadow:
-    0 0 0 5px rgba(232, 121, 249, 0.24),
-    inset 0 3px 6px rgba(147, 51, 234, 0.08),
-    0 5px 0 #c084fc,
-    0 14px 24px -10px rgba(192, 38, 211, 0.34);
-  transform: translateY(-1px);
+    0 0 0 4px rgba(232, 121, 249, 0.2),
+    inset 0 2px 5px rgba(147, 51, 234, 0.06),
+    0 12px 22px -10px rgba(192, 38, 211, 0.24);
+  transform: translateY(-0.5px);
 }
 
 .jelly-input-dark {
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.12) 100%);
-  border: 2.5px solid rgba(255, 255, 255, 0.42);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.11) 100%);
+  border: 2px solid rgba(255, 255, 255, 0.36);
   color: #ffffff;
   font-weight: 700;
-  box-shadow:
-    inset 0 4px 10px rgba(23, 5, 60, 0.36),
-    0 4px 0 rgba(25, 6, 62, 0.45);
+  box-shadow: inset 0 3px 8px rgba(46, 16, 101, 0.26);
   transition: border-color 180ms ease, box-shadow 200ms ease, transform 180ms ease;
 }
 
@@ -959,47 +898,44 @@ body {
   outline: none;
   border-color: #f9a8d4;
   box-shadow:
-    0 0 0 5px rgba(244, 114, 182, 0.28),
-    inset 0 3px 8px rgba(23, 5, 60, 0.28),
-    0 5px 0 rgba(25, 6, 62, 0.45);
-  transform: translateY(-1px);
+    0 0 0 4px rgba(244, 114, 182, 0.24),
+    inset 0 2px 6px rgba(46, 16, 101, 0.2);
+  transform: translateY(-0.5px);
 }
 
 .jelly-segmented {
   background:
-    linear-gradient(180deg, #dfd0ff 0%, #f1e8ff 100%);
-  border: 2.5px solid #ffffff;
+    linear-gradient(180deg, #e7dcff 0%, #f4edff 100%);
+  border: 2px solid #ffffff;
   box-shadow:
-    inset 0 4px 8px rgba(91, 33, 182, 0.16),
-    0 4px 0 #c9b5f9;
+    inset 0 3px 6px rgba(124, 58, 237, 0.12),
+    0 6px 14px -8px rgba(109, 40, 217, 0.14);
   border-radius: 9999px;
 }
 
 .jelly-bubble-in {
   background:
     radial-gradient(ellipse 90% 45% at 20% 0%, rgba(255, 255, 255, 0.98) 0%, transparent 72%),
-    linear-gradient(155deg, #ffffff 0%, #efe6ff 100%);
-  border: 2.5px solid #ffffff;
+    linear-gradient(155deg, #ffffff 0%, #f2eaff 100%);
+  border: 2px solid #ffffff;
   color: #240b52;
   font-weight: 600;
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 1),
-    0 4px 0 #d5c2fb,
-    0 10px 18px -10px rgba(91, 33, 182, 0.24);
+    0 10px 20px -10px rgba(109, 40, 217, 0.2);
 }
 
 .jelly-bubble-out {
   background:
-    radial-gradient(ellipse 75% 38% at 20% 8%, rgba(255, 255, 255, 0.46) 0%, transparent 70%),
+    radial-gradient(ellipse 75% 38% at 20% 8%, rgba(255, 255, 255, 0.44) 0%, transparent 70%),
     linear-gradient(135deg, #ff4ca6 0%, #a855f7 56%, #7c3aed 100%);
-  border: 2.5px solid rgba(255, 255, 255, 0.8);
+  border: 2px solid rgba(255, 255, 255, 0.78);
   color: #ffffff;
   font-weight: 700;
   box-shadow:
-    inset 0 3px 2px rgba(255, 255, 255, 0.55),
-    inset 0 -5px 10px rgba(59, 7, 100, 0.32),
-    0 5px 0 #5b18a8,
-    0 12px 22px -10px rgba(168, 85, 247, 0.52);
+    inset 0 2.5px 2px rgba(255, 255, 255, 0.52),
+    inset 0 -4px 10px rgba(109, 40, 217, 0.24),
+    0 12px 24px -10px rgba(168, 85, 247, 0.42);
 }
 
 @media (prefers-reduced-motion: reduce) {
