@@ -393,10 +393,10 @@ export default function PostSchedulerPanel({
         >
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h3 className="text-lg font-extrabold tracking-tight text-[#140D33]">
+              <h3 className="jelly-text-display text-[22px] text-[#240B52]">
                 {editingId ? "Edit Scheduled Post" : "Schedule Instagram & Facebook Post"}
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs font-semibold text-[#4C2C82]">
                 Publish to one or both platforms simultaneously with a single caption &amp; schedule.
               </p>
             </div>
@@ -487,7 +487,7 @@ export default function PostSchedulerPanel({
 
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             <label className="block sm:col-span-2">
-              <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
+              <span className="font-display mb-1.5 block text-xs tracking-wide text-[#4C1D95]">
                 Headline / Campaign Title
               </span>
               <input
@@ -503,7 +503,7 @@ export default function PostSchedulerPanel({
 
             <label className="block sm:col-span-2">
               <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-xs font-extrabold text-[#180C3D]">
+                <span className="font-display text-xs tracking-wide text-[#4C1D95]">
                   Caption &amp; Hashtags
                 </span>
                 <span className="text-[11px] font-semibold text-violet-500 tabular-nums">
@@ -522,9 +522,9 @@ export default function PostSchedulerPanel({
             </label>
 
             <label className="block sm:col-span-2">
-              <span className="mb-1.5 flex items-center gap-1.5 text-xs font-extrabold text-[#180C3D]">
+              <span className="font-display mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-[#4C1D95]">
                 <ImageIcon className="h-3.5 w-3.5 text-fuchsia-600" />
-                Media Image URL <span className="font-semibold text-slate-400">(HTTPS)</span>
+                Media Image URL <span className="font-sans font-semibold text-violet-500">(HTTPS)</span>
               </span>
               <input
                 type="url"
@@ -536,7 +536,7 @@ export default function PostSchedulerPanel({
             </label>
 
             <label className="block">
-              <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
+              <span className="font-display mb-1.5 block text-xs tracking-wide text-[#4C1D95]">
                 Status
               </span>
               <div className="jelly-segmented grid grid-cols-2 gap-1.5 p-1">
@@ -558,7 +558,7 @@ export default function PostSchedulerPanel({
             </label>
 
             <label className="block">
-              <span className="mb-1.5 flex items-center gap-1.5 text-xs font-extrabold text-[#180C3D]">
+              <span className="font-display mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-[#4C1D95]">
                 <Clock className="h-3.5 w-3.5 text-fuchsia-600" />
                 Publish Date &amp; Time
               </span>
@@ -606,7 +606,7 @@ export default function PostSchedulerPanel({
         {/* Live Platform Preview */}
         <aside className="jelly-card-violet rounded-[30px] p-5 sm:p-6 xl:col-span-5">
           <div className="mb-4 flex items-center justify-between gap-2">
-            <h4 className="text-sm font-extrabold text-[#180C3D]">Live Preview</h4>
+            <h4 className="jelly-text-display text-lg text-[#240B52]">Live Preview</h4>
             <div className="jelly-segmented inline-flex gap-1 p-1 text-[11px] font-extrabold">
               {(["INSTAGRAM", "FACEBOOK"] as const).map((plat) => (
                 <button

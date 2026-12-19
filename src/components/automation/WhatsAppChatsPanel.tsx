@@ -222,7 +222,7 @@ export default function WhatsAppChatsPanel({
             <Smartphone className="h-5 w-5" />
           </span>
           <div>
-            <h3 className="text-base font-extrabold text-[#180C3D]">
+            <h3 className="jelly-text-display text-[20px] text-[#240B52]">
               Connected WhatsApp Chats
             </h3>
             <p className="text-xs text-slate-600">
@@ -266,7 +266,7 @@ export default function WhatsAppChatsPanel({
           <span className="flex h-16 w-16 items-center justify-center rounded-[24px] bg-white/80 text-violet-600 shadow-lg">
             <MessageCircle className="h-8 w-8" />
           </span>
-          <h4 className="text-base font-extrabold text-[#180C3D]">
+          <h4 className="jelly-text-display text-xl text-[#240B52]">
             No linked WhatsApp chats yet
           </h4>
           <p className="max-w-sm text-xs leading-relaxed text-slate-600">

@@ -277,7 +277,7 @@ export default function ConnectWhatsAppPanel({
               <MessageCircle className="h-5 w-5" strokeWidth={2.2} />
             </span>
             <div>
-              <h3 className="text-[19px] font-extrabold tracking-tight text-[#140D33]">
+              <h3 className="jelly-text-display text-[22px] text-[#240B52]">
                 Connect WhatsApp Business
               </h3>
               <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
@@ -629,7 +629,7 @@ export default function ConnectWhatsAppPanel({
               </span>
             )}
             <div>
-              <h4 className="text-[15.5px] font-extrabold text-[#140D33]">
+              <h4 className="jelly-text-display text-[17px] text-[#240B52]">
                 {isConnected
                   ? "WhatsApp Connected"
                   : isPairing
@@ -657,7 +657,7 @@ export default function ConnectWhatsAppPanel({
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-100 text-[#6D28D9]">
               <Laptop className="h-4 w-4" />
             </span>
-            <h4 className="text-[15px] font-extrabold text-[#140D33]">
+            <h4 className="jelly-text-display text-[17px] text-[#240B52]">
               Linked Device Details
             </h4>
           </div>
@@ -763,7 +763,7 @@ export default function ConnectWhatsAppPanel({
               <ShieldCheck className="h-4.5 w-4.5" />
             </span>
             <div>
-              <h4 className="text-[14.5px] font-extrabold text-[#140D33]">
+              <h4 className="jelly-text-display text-[17px] text-[#240B52]">
                 Security &amp; Privacy
               </h4>
               <p className="mt-1 text-xs leading-relaxed text-slate-500">

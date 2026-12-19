@@ -135,7 +135,7 @@ export default function WorkflowsPanel({
             <p className="text-[11px] font-bold uppercase tracking-widest text-violet-200">
               Automation System Architecture
             </p>
-            <h3 className="mt-0.5 text-lg font-extrabold tracking-tight">
+            <h3 className="font-display mt-0.5 text-[24px] tracking-wide text-white">
               Unified Social + WhatsApp + AI Pipeline
             </h3>
           </div>
@@ -192,13 +192,13 @@ export default function WorkflowsPanel({
         >
           <div className="flex items-center gap-2">
             <GitBranch className="h-4.5 w-4.5 text-violet-600" />
-            <h3 className="text-base font-extrabold text-[#140D33]">
+            <h3 className="jelly-text-display text-xl text-[#240B52]">
               Create If → Then Rule
             </h3>
           </div>
 
           <label className="block">
-            <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
+            <span className="font-display mb-1.5 block text-xs tracking-wide text-[#4C1D95]">
               Rule Name
             </span>
             <input
@@ -213,7 +213,7 @@ export default function WorkflowsPanel({
           </label>
 
           <label className="block">
-            <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
+            <span className="font-display mb-1.5 block text-xs tracking-wide text-[#4C1D95]">
               IF Trigger Occurs
             </span>
             <select
@@ -230,7 +230,7 @@ export default function WorkflowsPanel({
           </label>
 
           <label className="block">
-            <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
+            <span className="font-display mb-1.5 block text-xs tracking-wide text-[#4C1D95]">
               THEN Dispatch Via
             </span>
             <select
@@ -247,7 +247,7 @@ export default function WorkflowsPanel({
           </label>
 
           <label className="block">
-            <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
+            <span className="font-display mb-1.5 block text-xs tracking-wide text-[#4C1D95]">
               Action Template
             </span>
             <textarea
@@ -278,7 +278,7 @@ export default function WorkflowsPanel({
         {/* Active Rules List */}
         <section className="jelly-surface p-5 xl:col-span-7">
           <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-base font-extrabold text-[#140D33]">
+            <h3 className="jelly-text-display text-xl text-[#240B52]">
               Saved Workflows ({workflows.length})
             </h3>
           </div>

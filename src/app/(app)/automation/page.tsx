@@ -163,14 +163,14 @@ export default function AutomationPage() {
       <section className="jelly-surface p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <span className="jelly-card-violet inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-extrabold text-violet-700">
-              <Sparkles className="h-3 w-3 text-fuchsia-600" />
+            <span className="jelly-card-rose inline-flex items-center gap-1.5 rounded-full px-4 py-1 text-[11px] font-display tracking-wide text-[#831843]">
+              <Sparkles className="h-3.5 w-3.5 text-fuchsia-600" />
               Automation Studio
             </span>
-            <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight text-[#180C3D] sm:text-[30px]">
+            <h1 className="jelly-text-display mt-3 text-[26px] leading-[1.08] text-[#240B52] sm:text-[36px]">
               Schedule Posts &amp; Live WhatsApp AI
             </h1>
-            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-600 sm:text-sm">
+            <p className="mt-1.5 max-w-2xl text-xs font-semibold leading-relaxed text-[#4C2C82] sm:text-sm">
               Manage Instagram &amp; Facebook queues, view live chats from your linked WhatsApp number, switch on instant AUTO replies, and train your AI brain.
             </p>
           </div>
@@ -203,10 +203,10 @@ export default function AutomationPage() {
             className="jelly-card-rose flex cursor-pointer items-center justify-between gap-3 rounded-[26px] p-4 text-left transition hover:-translate-y-0.5"
           >
             <div>
-              <p className="text-[11px] font-bold text-rose-900/70">IG &amp; FB Queue</p>
-              <p className="mt-0.5 text-xl font-black text-[#260921] tabular-nums">
+              <p className="text-[11px] font-display tracking-wide text-[#831843]">IG &amp; FB Queue</p>
+              <p className="font-display mt-0.5 text-2xl text-[#3E0631] tabular-nums">
                 {stats.scheduledPosts.length}
-                <span className="ml-1 text-xs font-bold text-rose-800/60">
+                <span className="ml-1.5 font-sans text-xs font-bold text-[#831843]/80">
                   scheduled
                 </span>
               </p>
@@ -223,8 +223,8 @@ export default function AutomationPage() {
             className="jelly-card-mint flex cursor-pointer items-center justify-between gap-3 rounded-[26px] p-4 text-left transition hover:-translate-y-0.5"
           >
             <div className="min-w-0">
-              <p className="text-[11px] font-bold text-emerald-900/70">WhatsApp Link</p>
-              <p className="mt-0.5 truncate text-base font-black text-emerald-950">
+              <p className="text-[11px] font-display tracking-wide text-[#065F46]">WhatsApp Link</p>
+              <p className="font-display mt-0.5 truncate text-lg text-[#064E3B]">
                 {stats.waConnected ? "Connected" : "Not Linked"}
               </p>
             </div>
@@ -249,8 +249,8 @@ export default function AutomationPage() {
             className="jelly-card-violet flex cursor-pointer items-center justify-between gap-3 rounded-[26px] p-4 text-left transition hover:-translate-y-0.5"
           >
             <div>
-              <p className="text-[11px] font-bold text-violet-900/70">AI Reply Engine</p>
-              <p className="mt-0.5 text-base font-black text-[#180C3D]">
+              <p className="text-[11px] font-display tracking-wide text-[#4C1D95]">AI Reply Engine</p>
+              <p className="font-display mt-0.5 text-lg text-[#240B52]">
                 {aiState.settings.enabled
                   ? `On · ${aiState.settings.mode}`
                   : "Paused (Off)"}
@@ -267,10 +267,10 @@ export default function AutomationPage() {
             className="jelly-card-amber flex cursor-pointer items-center justify-between gap-3 rounded-[26px] p-4 text-left transition hover:-translate-y-0.5"
           >
             <div>
-              <p className="text-[11px] font-bold text-amber-900/70">AI Training</p>
-              <p className="mt-0.5 text-xl font-black text-amber-950 tabular-nums">
+              <p className="text-[11px] font-display tracking-wide text-[#92400E]">AI Training</p>
+              <p className="font-display mt-0.5 text-2xl text-[#451A03] tabular-nums">
                 {aiState.rules.length + aiState.examples.length}
-                <span className="ml-1 text-xs font-bold text-amber-800/60">
+                <span className="ml-1.5 font-sans text-xs font-bold text-[#92400E]/80">
                   items
                 </span>
               </p>
@@ -397,10 +397,10 @@ export default function AutomationPage() {
                       {card.done ? "Ready" : "Pending"}
                     </span>
                   </div>
-                  <h3 className="mt-2.5 text-base font-extrabold text-[#180C3D]">
+                  <h3 className="font-display mt-3 text-[19px] leading-tight text-[#240B52]">
                     {card.title}
                   </h3>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-700/90">
+                  <p className="mt-1.5 text-xs font-semibold leading-relaxed text-[#3B2168]/85">
                     {card.desc}
                   </p>
                 </div>
@@ -420,7 +420,7 @@ export default function AutomationPage() {
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
             <section className="jelly-surface p-5">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-sm font-extrabold text-[#180C3D]">
+                <h3 className="font-display text-lg text-[#240B52]">
                   Upcoming Social Posts
                 </h3>
                 <button
@@ -466,7 +466,7 @@ export default function AutomationPage() {
 
             <section className="jelly-surface p-5">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-sm font-extrabold text-[#180C3D]">
+                <h3 className="font-display text-lg text-[#240B52]">
                   Recent WhatsApp AI Activity
                 </h3>
                 <button

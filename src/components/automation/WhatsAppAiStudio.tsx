@@ -766,10 +766,10 @@ export default function WhatsAppAiStudio({
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
           <div className="jelly-surface space-y-5 p-5 sm:p-6 xl:col-span-7">
             <div>
-              <h3 className="text-lg font-extrabold text-[#180C3D]">
+              <h3 className="jelly-text-display text-[22px] text-[#240B52]">
                 Enable &amp; Configure AI Reply Engine
               </h3>
-              <p className="text-xs text-slate-600">
+              <p className="text-xs font-semibold text-[#4C2C82]">
                 Choose instant 24/7 AUTO replies or human-approved REVIEW drafts.
               </p>
             </div>
@@ -831,7 +831,7 @@ export default function WhatsAppAiStudio({
 
             {/* Tone Grid */}
             <div>
-              <p className="mb-2 text-xs font-extrabold text-[#180C3D]">Response Tone</p>
+              <p className="font-display mb-2 text-xs tracking-wide text-[#4C1D95]">Response Tone</p>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 {TONES.map((t) => (
                   <button
@@ -887,7 +887,7 @@ export default function WhatsAppAiStudio({
             {/* Handoff */}
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <label className="block">
-                <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
+                <span className="font-display mb-1.5 block text-xs tracking-wide text-[#4C1D95]">
                   Human Handoff Keywords
                 </span>
                 <input
@@ -899,7 +899,7 @@ export default function WhatsAppAiStudio({
                 />
               </label>
               <label className="block">
-                <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
+                <span className="font-display mb-1.5 block text-xs tracking-wide text-[#4C1D95]">
                   Handoff Message
                 </span>
                 <input
@@ -975,7 +975,7 @@ export default function WhatsAppAiStudio({
             </div>
 
             <div className="jelly-surface p-5 sm:p-6">
-              <h4 className="text-sm font-extrabold text-[#180C3D]">
+              <h4 className="jelly-text-display text-lg text-[#240B52]">
                 How Each Message Flows
               </h4>
               <ol className="mt-3 space-y-2.5">
@@ -1037,10 +1037,10 @@ export default function WhatsAppAiStudio({
             <section className="jelly-surface space-y-4 p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-base font-extrabold text-[#180C3D]">
+                  <h3 className="jelly-text-display text-[21px] text-[#240B52]">
                     Business Knowledge &amp; Instructions
                   </h3>
-                  <p className="text-xs text-slate-600">
+                  <p className="text-xs font-semibold text-[#4C2C82]">
                     Teach Cielora your pricing, hours, policies, and reply boundaries.
                   </p>
                 </div>
@@ -1060,7 +1060,7 @@ export default function WhatsAppAiStudio({
               </div>
 
               <label className="block">
-                <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
+                <span className="font-display mb-1.5 block text-xs tracking-wide text-[#4C1D95]">
                   Business Description
                 </span>
                 <textarea
@@ -1078,7 +1078,7 @@ export default function WhatsAppAiStudio({
               </label>
 
               <label className="block">
-                <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
+                <span className="font-display mb-1.5 block text-xs tracking-wide text-[#4C1D95]">
                   Reply Rules &amp; Guardrails
                 </span>
                 <textarea
@@ -1096,7 +1096,7 @@ export default function WhatsAppAiStudio({
             {/* Predefined FAQ Rules (with Image, Location & Voice Note support) */}
             <section className="jelly-surface space-y-3.5 p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-base font-extrabold text-[#180C3D]">
+                <h3 className="jelly-text-display text-[21px] text-[#240B52]">
                   Priority FAQ Rules ({rules.length})
                 </h3>
                 <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
@@ -1417,7 +1417,7 @@ export default function WhatsAppAiStudio({
 
             {/* Approved Examples */}
             <section className="jelly-surface space-y-3.5 p-5 sm:p-6">
-              <h3 className="text-base font-extrabold text-[#180C3D]">
+              <h3 className="jelly-text-display text-[21px] text-[#240B52]">
                 Approved Reply Examples ({examples.length})
               </h3>
               <div className="grid grid-cols-1 gap-2.5">
@@ -1487,7 +1487,7 @@ export default function WhatsAppAiStudio({
                   <Bot className="h-5 w-5 text-fuchsia-300" />
                 </span>
                 <div>
-                  <h4 className="text-sm font-extrabold">Live Reply Simulator</h4>
+                  <h4 className="font-display text-lg text-white">Live Reply Simulator</h4>
                   <p className="text-[11px] text-violet-200/85">
                     Test unsaved FAQ rules, tone &amp; examples instantly
                   </p>
@@ -1578,7 +1578,7 @@ export default function WhatsAppAiStudio({
         <section className="jelly-surface p-5 sm:p-6">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-lg font-extrabold text-[#180C3D]">
+              <h3 className="jelly-text-display text-[22px] text-[#240B52]">
                 Conversation Logs &amp; Review Queue ({data.events.length})
               </h3>
               <p className="text-xs text-slate-600">
