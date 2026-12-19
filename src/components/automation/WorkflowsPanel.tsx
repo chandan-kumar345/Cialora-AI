@@ -198,7 +198,7 @@ export default function WorkflowsPanel({
           </div>
 
           <label className="block">
-            <span className="mb-1 block text-xs font-bold text-slate-700">
+            <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
               Rule Name
             </span>
             <input
@@ -208,18 +208,18 @@ export default function WorkflowsPanel({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="New Lead Instant WhatsApp Follow-Up"
-              className="w-full rounded-xl border border-violet-100 bg-[#FAF9FF] px-3 py-2 text-sm focus:border-violet-400 focus:bg-white focus:outline-none"
+              className="jelly-input w-full rounded-full px-4 py-2.5 text-sm placeholder:text-slate-400"
             />
           </label>
 
           <label className="block">
-            <span className="mb-1 block text-xs font-bold text-slate-700">
+            <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
               IF Trigger Occurs
             </span>
             <select
               value={triggerType}
               onChange={(e) => setTriggerType(e.target.value)}
-              className="w-full rounded-xl border border-violet-100 bg-[#FAF9FF] px-3 py-2 text-sm focus:border-violet-400 focus:bg-white focus:outline-none"
+              className="jelly-input w-full cursor-pointer rounded-full px-4 py-2.5 text-sm font-semibold"
             >
               {TRIGGERS.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -230,13 +230,13 @@ export default function WorkflowsPanel({
           </label>
 
           <label className="block">
-            <span className="mb-1 block text-xs font-bold text-slate-700">
+            <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
               THEN Dispatch Via
             </span>
             <select
               value={actionChannel}
               onChange={(e) => setActionChannel(e.target.value)}
-              className="w-full rounded-xl border border-violet-100 bg-[#FAF9FF] px-3 py-2 text-sm focus:border-violet-400 focus:bg-white focus:outline-none"
+              className="jelly-input w-full cursor-pointer rounded-full px-4 py-2.5 text-sm font-semibold"
             >
               {CHANNELS.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -247,7 +247,7 @@ export default function WorkflowsPanel({
           </label>
 
           <label className="block">
-            <span className="mb-1 block text-xs font-bold text-slate-700">
+            <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
               Action Template
             </span>
             <textarea
@@ -257,7 +257,7 @@ export default function WorkflowsPanel({
               value={actionTemplate}
               onChange={(e) => setActionTemplate(e.target.value)}
               placeholder="Hi {{name}}, thanks for reaching out! Our team will assist you shortly."
-              className="w-full resize-none rounded-xl border border-violet-100 bg-[#FAF9FF] px-3 py-2 text-sm focus:border-violet-400 focus:bg-white focus:outline-none"
+              className="jelly-input w-full resize-none rounded-[22px] px-4 py-3 text-sm placeholder:text-slate-400"
             />
           </label>
 
@@ -284,7 +284,7 @@ export default function WorkflowsPanel({
           </div>
 
           {workflows.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-violet-200 bg-[#FAF9FF] py-12 text-center">
+            <div className="jelly-card-violet flex flex-col items-center justify-center gap-2 rounded-[26px] py-12 text-center">
               <Zap className="h-8 w-8 text-violet-300" />
               <p className="text-sm font-bold text-slate-800">No workflow rules yet</p>
               <p className="max-w-xs text-xs text-slate-500">
@@ -330,13 +330,13 @@ export default function WorkflowsPanel({
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       disabled={busyId === wf.id || !wf.isActive}
                       onClick={() => void handleRun(wf.id)}
                       title="Run once now"
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-violet-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-violet-700 disabled:opacity-45"
+                      className="jelly-btn-violet inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold disabled:opacity-45"
                     >
                       <Play className="h-3 w-3" />
                       Run
@@ -346,7 +346,7 @@ export default function WorkflowsPanel({
                       disabled={busyId === wf.id}
                       onClick={() => void handleToggle(wf)}
                       title={wf.isActive ? "Pause" : "Resume"}
-                      className="cursor-pointer rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50"
+                      className="jelly-btn-icon cursor-pointer rounded-full p-2 text-violet-700"
                     >
                       {wf.isActive ? (
                         <Pause className="h-3.5 w-3.5" />
@@ -359,7 +359,7 @@ export default function WorkflowsPanel({
                       disabled={busyId === wf.id}
                       onClick={() => void handleDelete(wf.id)}
                       title="Delete"
-                      className="cursor-pointer rounded-lg border border-rose-200 bg-rose-50/70 p-1.5 text-rose-600 hover:bg-rose-100"
+                      className="jelly-btn-rose cursor-pointer rounded-full p-2"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

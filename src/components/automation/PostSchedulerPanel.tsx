@@ -343,7 +343,7 @@ export default function PostSchedulerPanel({
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/integrations"
-            className="rounded-xl border border-violet-200 bg-white px-3 py-1.5 text-xs font-semibold text-violet-700 transition hover:bg-violet-50"
+            className="jelly-pill rounded-full px-4 py-2 text-xs font-extrabold text-violet-800"
           >
             Manage Tokens
           </Link>
@@ -404,7 +404,7 @@ export default function PostSchedulerPanel({
               <button
                 type="button"
                 onClick={resetComposer}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold text-slate-700"
               >
                 <X className="h-3.5 w-3.5" />
                 Cancel edit
@@ -421,28 +421,28 @@ export default function PostSchedulerPanel({
                 setSelectedIG((v) => !v);
                 setPreviewPlatform("INSTAGRAM");
               }}
-              className={`flex cursor-pointer items-center justify-between rounded-2xl border px-3.5 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-70 ${
+              className={`flex cursor-pointer items-center justify-between rounded-[24px] px-4 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-70 ${
                 selectedIG
-                  ? "border-fuchsia-300 bg-gradient-to-r from-amber-50/70 via-pink-50/70 to-violet-50/80 ring-2 ring-fuchsia-200/70"
-                  : "border-slate-200 bg-slate-50/60 hover:bg-white"
+                  ? "jelly-card-rose ring-2 ring-fuchsia-400/60"
+                  : "jelly-pill"
               }`}
             >
               <span className="flex items-center gap-2.5">
                 <InstagramBrandBadge size="sm" />
                 <span>
-                  <span className="block text-xs font-extrabold text-slate-900">
+                  <span className="block text-xs font-extrabold text-[#180C3D]">
                     Instagram
                   </span>
-                  <span className="block text-[10.5px] text-slate-500">
+                  <span className="block text-[10.5px] text-slate-600">
                     Image URL required for API
                   </span>
                 </span>
               </span>
               <span
-                className={`flex h-5 w-5 items-center justify-center rounded-full border ${
+                className={`flex h-5 w-5 items-center justify-center rounded-full shadow-xs ${
                   selectedIG
-                    ? "border-fuchsia-600 bg-fuchsia-600 text-white"
-                    : "border-slate-300 bg-white"
+                    ? "jelly-pill-active"
+                    : "border border-violet-200 bg-white"
                 }`}
               >
                 {selectedIG && <Check className="h-3 w-3" strokeWidth={3} />}
@@ -456,28 +456,28 @@ export default function PostSchedulerPanel({
                 setSelectedFB((v) => !v);
                 setPreviewPlatform("FACEBOOK");
               }}
-              className={`flex cursor-pointer items-center justify-between rounded-2xl border px-3.5 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-70 ${
+              className={`flex cursor-pointer items-center justify-between rounded-[24px] px-4 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-70 ${
                 selectedFB
-                  ? "border-blue-300 bg-blue-50/70 ring-2 ring-blue-200/70"
-                  : "border-slate-200 bg-slate-50/60 hover:bg-white"
+                  ? "jelly-card-violet ring-2 ring-violet-400/60"
+                  : "jelly-pill"
               }`}
             >
               <span className="flex items-center gap-2.5">
                 <FacebookBrandBadge size="sm" />
                 <span>
-                  <span className="block text-xs font-extrabold text-slate-900">
+                  <span className="block text-xs font-extrabold text-[#180C3D]">
                     Facebook Page
                   </span>
-                  <span className="block text-[10.5px] text-slate-500">
+                  <span className="block text-[10.5px] text-slate-600">
                     Text or photo post
                   </span>
                 </span>
               </span>
               <span
-                className={`flex h-5 w-5 items-center justify-center rounded-full border ${
+                className={`flex h-5 w-5 items-center justify-center rounded-full shadow-xs ${
                   selectedFB
-                    ? "border-[#1877F2] bg-[#1877F2] text-white"
-                    : "border-slate-300 bg-white"
+                    ? "jelly-btn-violet"
+                    : "border border-violet-200 bg-white"
                 }`}
               >
                 {selectedFB && <Check className="h-3 w-3" strokeWidth={3} />}
@@ -487,7 +487,7 @@ export default function PostSchedulerPanel({
 
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             <label className="block sm:col-span-2">
-              <span className="mb-1 block text-xs font-bold text-slate-700">
+              <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
                 Headline / Campaign Title
               </span>
               <input
@@ -496,17 +496,17 @@ export default function PostSchedulerPanel({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Weekend Launch Offer — 25% Off"
-                className="w-full rounded-xl border border-violet-100 bg-[#FAF9FF] px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-violet-400 focus:bg-white focus:outline-none"
+                className="jelly-input w-full rounded-full px-4 py-3 text-sm placeholder:text-slate-400"
                 required
               />
             </label>
 
             <label className="block sm:col-span-2">
-              <div className="mb-1 flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-700">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-xs font-extrabold text-[#180C3D]">
                   Caption &amp; Hashtags
                 </span>
-                <span className="text-[11px] text-slate-400 tabular-nums">
+                <span className="text-[11px] font-semibold text-violet-500 tabular-nums">
                   {content.length} / 2200
                 </span>
               </div>
@@ -516,39 +516,39 @@ export default function PostSchedulerPanel({
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 placeholder="Write a clear hook, offer details, call-to-action, and #hashtags..."
-                className="w-full resize-none rounded-xl border border-violet-100 bg-[#FAF9FF] px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-violet-400 focus:bg-white focus:outline-none"
+                className="jelly-input w-full resize-none rounded-[24px] px-4 py-3 text-sm leading-relaxed placeholder:text-slate-400"
                 required
               />
             </label>
 
             <label className="block sm:col-span-2">
-              <span className="mb-1 flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                <ImageIcon className="h-3.5 w-3.5 text-violet-600" />
-                Media Image URL <span className="font-normal text-slate-400">(HTTPS)</span>
+              <span className="mb-1.5 flex items-center gap-1.5 text-xs font-extrabold text-[#180C3D]">
+                <ImageIcon className="h-3.5 w-3.5 text-fuchsia-600" />
+                Media Image URL <span className="font-semibold text-slate-400">(HTTPS)</span>
               </span>
               <input
                 type="url"
                 value={mediaUrl}
                 onChange={(e) => setMediaUrl(e.target.value)}
                 placeholder="https://your-cdn.com/post-creative.jpg"
-                className="w-full rounded-xl border border-violet-100 bg-[#FAF9FF] px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-violet-400 focus:bg-white focus:outline-none"
+                className="jelly-input w-full rounded-full px-4 py-3 text-sm placeholder:text-slate-400"
               />
             </label>
 
             <label className="block">
-              <span className="mb-1 block text-xs font-bold text-slate-700">
+              <span className="mb-1.5 block text-xs font-extrabold text-[#180C3D]">
                 Status
               </span>
-              <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-violet-100 bg-[#FAF7FF] p-1">
+              <div className="jelly-segmented grid grid-cols-2 gap-1.5 p-1">
                 {(["SCHEDULED", "DRAFT"] as const).map((m) => (
                   <button
                     key={m}
                     type="button"
                     onClick={() => setSaveMode(m)}
-                    className={`cursor-pointer rounded-lg py-1.5 text-xs font-bold transition ${
+                    className={`cursor-pointer rounded-full py-2 text-xs font-extrabold transition ${
                       saveMode === m
-                        ? "bg-white text-violet-700 shadow-xs"
-                        : "text-slate-500 hover:text-slate-800"
+                        ? "jelly-pill-active"
+                        : "text-violet-800/75 hover:text-[#180C3D]"
                     }`}
                   >
                     {m === "SCHEDULED" ? "Schedule" : "Save Draft"}
@@ -558,8 +558,8 @@ export default function PostSchedulerPanel({
             </label>
 
             <label className="block">
-              <span className="mb-1 flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                <Clock className="h-3.5 w-3.5 text-violet-600" />
+              <span className="mb-1.5 flex items-center gap-1.5 text-xs font-extrabold text-[#180C3D]">
+                <Clock className="h-3.5 w-3.5 text-fuchsia-600" />
                 Publish Date &amp; Time
               </span>
               <input
@@ -567,7 +567,7 @@ export default function PostSchedulerPanel({
                 value={scheduledFor}
                 disabled={saveMode === "DRAFT"}
                 onChange={(e) => setScheduledFor(e.target.value)}
-                className="w-full rounded-xl border border-violet-100 bg-[#FAF9FF] px-3 py-2 text-sm text-slate-900 disabled:opacity-50 focus:border-violet-400 focus:bg-white focus:outline-none"
+                className="jelly-input w-full rounded-full px-4 py-2.5 text-sm disabled:opacity-50"
               />
             </label>
           </div>
@@ -577,7 +577,7 @@ export default function PostSchedulerPanel({
               <button
                 type="button"
                 onClick={resetComposer}
-                className="cursor-pointer rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                className="jelly-pill cursor-pointer rounded-full px-4 py-2.5 text-xs font-extrabold text-slate-700"
               >
                 Clear
               </button>
@@ -606,17 +606,17 @@ export default function PostSchedulerPanel({
         {/* Live Platform Preview */}
         <aside className="jelly-card-violet rounded-[30px] p-5 sm:p-6 xl:col-span-5">
           <div className="mb-4 flex items-center justify-between gap-2">
-            <h4 className="text-sm font-extrabold text-[#140D33]">Live Preview</h4>
-            <div className="inline-flex rounded-full border border-violet-100 bg-white p-0.5 text-[11px] font-bold">
+            <h4 className="text-sm font-extrabold text-[#180C3D]">Live Preview</h4>
+            <div className="jelly-segmented inline-flex gap-1 p-1 text-[11px] font-extrabold">
               {(["INSTAGRAM", "FACEBOOK"] as const).map((plat) => (
                 <button
                   key={plat}
                   type="button"
                   onClick={() => setPreviewPlatform(plat)}
-                  className={`cursor-pointer rounded-full px-3 py-1 transition ${
+                  className={`cursor-pointer rounded-full px-3.5 py-1 transition ${
                     previewPlatform === plat
-                      ? "bg-[#7C3AED] text-white"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "jelly-pill-active"
+                      : "text-violet-800/75 hover:text-[#180C3D]"
                   }`}
                 >
                   {plat === "INSTAGRAM" ? "Instagram" : "Facebook"}
@@ -625,7 +625,7 @@ export default function PostSchedulerPanel({
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+          <div className="jelly-surface overflow-hidden rounded-[26px]">
             <div className="flex items-center justify-between px-3.5 py-2.5">
               <div className="flex items-center gap-2.5">
                 {previewPlatform === "INSTAGRAM" ? (
@@ -704,29 +704,29 @@ export default function PostSchedulerPanel({
                   key={tab}
                   type="button"
                   onClick={() => setStatusFilter(tab)}
-                  className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                  className={`cursor-pointer rounded-full px-4 py-1.5 text-xs font-extrabold ${
                     statusFilter === tab
-                      ? "bg-[#140D33] text-white"
-                      : "bg-[#FAF7FF] text-slate-600 hover:bg-violet-100/70"
+                      ? "jelly-pill-active"
+                      : "jelly-pill text-[#26164D]"
                   }`}
                 >
                   {tab === "ALL"
                     ? "All"
                     : tab.charAt(0) + tab.slice(1).toLowerCase()}{" "}
-                  <span className="opacity-70">({count})</span>
+                  <span className="opacity-75">({count})</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="inline-flex rounded-xl border border-violet-100 bg-[#FAF7FF] p-0.5 text-xs font-semibold">
+          <div className="jelly-segmented inline-flex gap-1 p-1 text-xs font-extrabold">
             <button
               type="button"
               onClick={() => setViewMode("list")}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 ${
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 ${
                 viewMode === "list"
-                  ? "bg-white text-violet-700 shadow-2xs"
-                  : "text-slate-500"
+                  ? "jelly-pill-active"
+                  : "text-violet-800/75"
               }`}
             >
               <LayoutList className="h-3.5 w-3.5" />
@@ -735,10 +735,10 @@ export default function PostSchedulerPanel({
             <button
               type="button"
               onClick={() => setViewMode("calendar")}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 ${
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 ${
                 viewMode === "calendar"
-                  ? "bg-white text-violet-700 shadow-2xs"
-                  : "text-slate-500"
+                  ? "jelly-pill-active"
+                  : "text-violet-800/75"
               }`}
             >
               <Calendar className="h-3.5 w-3.5" />
@@ -748,7 +748,7 @@ export default function PostSchedulerPanel({
         </div>
 
         {filteredPosts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-violet-200 bg-[#FAF9FF] py-12 text-center">
+          <div className="jelly-card-violet flex flex-col items-center justify-center gap-2 rounded-[26px] py-12 text-center">
             <Layers className="h-8 w-8 text-violet-300" />
             <p className="text-sm font-bold text-slate-800">No posts in this view</p>
             <p className="max-w-xs text-xs text-slate-500">
@@ -831,7 +831,7 @@ function PostQueueCard({
     new Date(post.scheduledAt).getTime() <= Date.now();
 
   return (
-    <article className="flex flex-col justify-between gap-3 rounded-2xl border border-violet-100/90 bg-[#FCFBFF] p-4 transition hover:border-violet-200 hover:bg-white">
+    <article className="jelly-card-violet flex flex-col justify-between gap-3 rounded-[26px] p-4 transition hover:-translate-y-0.5">
       <div className="flex items-start gap-3">
         {post.platform === "INSTAGRAM" ? (
           <InstagramBrandBadge size="sm" />
@@ -877,14 +877,14 @@ function PostQueueCard({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-violet-100/70 pt-2.5">
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/70 pt-3">
         {post.status !== "PUBLISHED" && (
           <>
             <button
               type="button"
               disabled={busy}
               onClick={() => onPublishApi(post.id)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-violet-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-violet-700 disabled:opacity-50"
+              className="jelly-btn-violet inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold disabled:opacity-50"
             >
               <Send className="h-3 w-3" />
               Publish via Meta
@@ -893,7 +893,7 @@ function PostQueueCard({
               type="button"
               disabled={busy}
               onClick={() => onMarkPublished(post.id)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+              className="jelly-pill-mint inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold disabled:opacity-50"
             >
               <CheckCircle2 className="h-3 w-3" />
               Mark Done
@@ -905,7 +905,7 @@ function PostQueueCard({
           disabled={busy}
           onClick={() => onEdit(post)}
           title="Edit post"
-          className="cursor-pointer rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50"
+          className="jelly-btn-icon cursor-pointer rounded-full p-2 text-violet-700"
         >
           <Pencil className="h-3.5 w-3.5" />
         </button>
@@ -914,7 +914,7 @@ function PostQueueCard({
           disabled={busy}
           onClick={() => onDuplicate(post)}
           title="Duplicate to IG & FB"
-          className="cursor-pointer rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50"
+          className="jelly-btn-icon cursor-pointer rounded-full p-2 text-violet-700"
         >
           <Copy className="h-3.5 w-3.5" />
         </button>
@@ -923,7 +923,7 @@ function PostQueueCard({
           disabled={busy}
           onClick={() => onDelete(post.id)}
           title="Delete post"
-          className="cursor-pointer rounded-lg border border-rose-200 bg-rose-50/70 p-1.5 text-rose-600 hover:bg-rose-100"
+          className="jelly-btn-rose cursor-pointer rounded-full p-2"
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>

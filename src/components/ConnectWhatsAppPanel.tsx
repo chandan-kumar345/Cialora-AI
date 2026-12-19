@@ -270,7 +270,7 @@ export default function ConnectWhatsAppPanel({
   return (
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
       {/* Left Main Card: Connect WhatsApp Business */}
-      <section className="xl:col-span-7 rounded-[24px] border border-violet-100/90 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.06)] sm:p-6">
+      <section className="jelly-surface p-5 sm:p-6 xl:col-span-7">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3.5">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#22C55E] text-white shadow-[0_6px_16px_-4px_rgba(34,197,94,0.5)]">
@@ -287,14 +287,14 @@ export default function ConnectWhatsAppPanel({
             </div>
           </div>
 
-          <div className="inline-flex rounded-full border border-violet-100 bg-[#FAF7FF] p-0.5 text-[11px] font-semibold">
+          <div className="jelly-segmented inline-flex gap-1 p-1 text-[11px] font-extrabold">
             <button
               type="button"
               onClick={() => setMode("qr")}
-              className={`rounded-full px-3 py-1 transition ${
+              className={`cursor-pointer rounded-full px-3.5 py-1.5 transition ${
                 mode === "qr"
-                  ? "bg-[#7C3AED] text-white shadow-2xs"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "jelly-pill-active"
+                  : "text-violet-800/75 hover:text-[#180C3D]"
               }`}
             >
               Linked Devices QR
@@ -302,10 +302,10 @@ export default function ConnectWhatsAppPanel({
             <button
               type="button"
               onClick={() => setMode("cloud")}
-              className={`rounded-full px-3 py-1 transition ${
+              className={`cursor-pointer rounded-full px-3.5 py-1.5 transition ${
                 mode === "cloud"
-                  ? "bg-[#7C3AED] text-white shadow-2xs"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "jelly-pill-active"
+                  : "text-violet-800/75 hover:text-[#180C3D]"
               }`}
             >
               Official Cloud API
@@ -497,7 +497,7 @@ export default function ConnectWhatsAppPanel({
                     !qrSupported
                   }
                   onClick={() => void handleRefreshQr()}
-                  className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 shadow-2xs transition hover:border-violet-300 hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="jelly-pill inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs font-extrabold text-[#180C3D] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <RefreshCw
                     className={`h-3.5 w-3.5 text-[#7C3AED] ${
@@ -513,7 +513,7 @@ export default function ConnectWhatsAppPanel({
                     (!isLinkConnected && !isQrReady && !isPairing)
                   }
                   onClick={() => void handleDisconnect()}
-                  className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/75 px-3 py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="jelly-btn-rose inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs font-extrabold disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Ban className="h-3.5 w-3.5" />
                   <span>Disconnect</span>
@@ -604,12 +604,12 @@ export default function ConnectWhatsAppPanel({
       <div className="xl:col-span-5 space-y-4">
         {/* Card 1: Status Banner */}
         <div
-          className={`rounded-[22px] border p-4 shadow-2xs ${
+          className={`rounded-[26px] p-4 ${
             isConnected
-              ? "border-emerald-200/90 bg-[#ECFAF1]"
+              ? "jelly-card-mint"
               : isQrReady
-                ? "border-violet-200 bg-[#FAF7FF]"
-                : "border-slate-200 bg-white"
+                ? "jelly-card-violet"
+                : "jelly-surface"
           }`}
         >
           <div className="flex items-center gap-3.5">
@@ -652,7 +652,7 @@ export default function ConnectWhatsAppPanel({
         </div>
 
         {/* Card 2: Linked Device Details */}
-        <div className="rounded-[24px] border border-violet-100/90 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)]">
+        <div className="jelly-card-violet rounded-[26px] p-5">
           <div className="flex items-center gap-2.5">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-100 text-[#6D28D9]">
               <Laptop className="h-4 w-4" />
@@ -757,7 +757,7 @@ export default function ConnectWhatsAppPanel({
         </div>
 
         {/* Card 3: Security & Privacy */}
-        <div className="rounded-[24px] border border-violet-100/90 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)]">
+        <div className="jelly-surface rounded-[26px] p-5">
           <div className="flex items-start gap-3">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-[#6D28D9]">
               <ShieldCheck className="h-4.5 w-4.5" />

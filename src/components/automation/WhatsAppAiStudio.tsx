@@ -895,7 +895,7 @@ export default function WhatsAppAiStudio({
                   value={keywordsText}
                   onChange={(e) => setKeywordsText(e.target.value)}
                   placeholder="human, agent, complaint, refund"
-                  className="jelly-input w-full rounded-2xl px-3.5 py-2.5 text-sm"
+                  className="jelly-input w-full rounded-full px-4 py-2.5 text-sm"
                 />
               </label>
               <label className="block">
@@ -908,7 +908,7 @@ export default function WhatsAppAiStudio({
                   onChange={(e) =>
                     setSettings((s) => ({ ...s, handoffMessage: e.target.value }))
                   }
-                  className="jelly-input w-full rounded-2xl px-3.5 py-2.5 text-sm"
+                  className="jelly-input w-full rounded-full px-4 py-2.5 text-sm"
                 />
               </label>
             </div>
@@ -1142,14 +1142,14 @@ export default function WhatsAppAiStudio({
                   value={newRuleTitle}
                   onChange={(e) => setNewRuleTitle(e.target.value)}
                   placeholder="Rule title (e.g. Office Location)"
-                  className="jelly-input rounded-2xl px-3.5 py-2.5 text-xs"
+                  className="jelly-input rounded-full px-4 py-2.5 text-xs"
                 />
                 <input
                   type="text"
                   value={newRuleTerms}
                   onChange={(e) => setNewRuleTerms(e.target.value)}
                   placeholder="Keywords: location, map, address"
-                  className="jelly-input rounded-2xl px-3.5 py-2.5 text-xs"
+                  className="jelly-input rounded-full px-4 py-2.5 text-xs"
                 />
 
                 {/* IMAGE ATTACHMENT */}
@@ -1178,7 +1178,7 @@ export default function WhatsAppAiStudio({
                         setNewRuleMediaMime("");
                       }}
                       placeholder="https://example.com/banner.jpg"
-                      className="jelly-input w-full rounded-xl px-3 py-2 text-xs"
+                      className="jelly-input w-full rounded-full px-4 py-2 text-xs"
                     />
                     {newRuleMediaUrl && (
                       <div className="relative inline-block overflow-hidden rounded-2xl border border-white shadow-md">
@@ -1223,14 +1223,14 @@ export default function WhatsAppAiStudio({
                         value={newRuleLocName}
                         onChange={(e) => setNewRuleLocName(e.target.value)}
                         placeholder="Place name (e.g. Hunter Club HQ)"
-                        className="jelly-input rounded-xl px-3 py-2 text-xs"
+                        className="jelly-input rounded-full px-3.5 py-2 text-xs"
                       />
                       <input
                         type="text"
                         value={newRuleLocAddr}
                         onChange={(e) => setNewRuleLocAddr(e.target.value)}
                         placeholder="Full address (optional)"
-                        className="jelly-input rounded-xl px-3 py-2 text-xs"
+                        className="jelly-input rounded-full px-3.5 py-2 text-xs"
                       />
                       <input
                         type="number"
@@ -1238,7 +1238,7 @@ export default function WhatsAppAiStudio({
                         value={newRuleLat}
                         onChange={(e) => setNewRuleLat(e.target.value)}
                         placeholder="Latitude (e.g. 28.6139)"
-                        className="jelly-input rounded-xl px-3 py-2 text-xs"
+                        className="jelly-input rounded-full px-3.5 py-2 text-xs"
                       />
                       <input
                         type="number"
@@ -1246,7 +1246,7 @@ export default function WhatsAppAiStudio({
                         value={newRuleLng}
                         onChange={(e) => setNewRuleLng(e.target.value)}
                         placeholder="Longitude (e.g. 77.2090)"
-                        className="jelly-input rounded-xl px-3 py-2 text-xs"
+                        className="jelly-input rounded-full px-3.5 py-2 text-xs"
                       />
                     </div>
                     {newRuleLat && newRuleLng && Number.isFinite(Number(newRuleLat)) && Number.isFinite(Number(newRuleLng)) && (
@@ -1426,14 +1426,14 @@ export default function WhatsAppAiStudio({
                   value={newExQ}
                   onChange={(e) => setNewExQ(e.target.value)}
                   placeholder='Sample message (e.g. "How do I start learning?")'
-                  className="jelly-input rounded-2xl px-3.5 py-2.5 text-xs"
+                  className="jelly-input rounded-full px-4 py-2.5 text-xs"
                 />
                 <input
                   type="text"
                   value={newExA}
                   onChange={(e) => setNewExA(e.target.value)}
                   placeholder='Ideal reply (e.g. "Start with Linux basics and our beginner CTF roadmap!")'
-                  className="jelly-input rounded-2xl px-3.5 py-2.5 text-xs"
+                  className="jelly-input rounded-full px-4 py-2.5 text-xs"
                 />
               </div>
               <button
@@ -1499,7 +1499,7 @@ export default function WhatsAppAiStudio({
                 value={simMsg}
                 onChange={(e) => setSimMsg(e.target.value)}
                 placeholder="Type a sample customer WhatsApp message..."
-                className="w-full resize-none rounded-[22px] border border-white/25 bg-white/10 px-4 py-3 text-sm text-white placeholder:text-violet-200/60 focus:border-fuchsia-300 focus:outline-none"
+                className="jelly-input-dark w-full resize-none rounded-[24px] px-4 py-3 text-sm placeholder:text-violet-200/60"
               />
 
               <button
@@ -1663,7 +1663,7 @@ export default function WhatsAppAiStudio({
                     </p>
 
                     {ev.errorCode && (
-                      <p className="rounded-xl bg-white/75 px-3 py-1.5 text-[11px] font-semibold text-rose-700">
+                      <p className="rounded-full bg-white/80 px-3.5 py-1.5 text-[11px] font-bold text-rose-700">
                         Reason: {ev.errorCode}
                       </p>
                     )}
