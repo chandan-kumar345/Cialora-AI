@@ -55,6 +55,8 @@ interface ChatMessageDto {
   direction: string;
   sender: string;
   text: string;
+  mediaType?: string;
+  mediaMetaJson?: string | null;
   timestamp: string;
   status: string;
 }
@@ -204,6 +206,8 @@ export async function GET(request: NextRequest) {
         direction: m.direction,
         sender: m.sender,
         text: m.text,
+        mediaType: m.mediaType || "NONE",
+        mediaMetaJson: m.mediaMetaJson ?? null,
         timestamp: m.timestamp.toISOString(),
         status: m.status,
       }));

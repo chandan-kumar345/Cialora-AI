@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Bot,
   CheckCheck,
+  MapPin,
   MessageCircle,
   QrCode,
   RefreshCw,
@@ -31,8 +32,23 @@ interface ChatMessage {
   direction: string;
   sender: string;
   text: string;
+  mediaType?: string;
+  mediaMetaJson?: string | null;
   timestamp: string;
   status: string;
+}
+
+function parseMediaMeta(raw?: string | null): {
+  locationLat?: number;
+  locationLng?: number;
+  locationName?: string | null;
+} | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
 }
 
 const AVATAR_GRADIENTS = [
@@ -402,6 +418,27 @@ export default function WhatsAppChatsPanel({
                           }`}
                         >
                           <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                          {m.mediaType === "LOCATION" && (() => {
+                            const meta = parseMediaMeta(m.mediaMetaJson);
+                            if (typeof meta?.locationLat !== "number" || typeof meta?.locationLng !== "number") return null;
+                            return (
+                              <a
+                                href={`https://maps.google.com/?q=${encodeURIComponent(
+                                  `${meta.locationLat},${meta.locationLng}`
+                                )}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={`mt-1.5 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-bold ${
+                                  outbound
+                                    ? "bg-white/20 text-white hover:bg-white/30"
+                                    : "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                                }`}
+                              >
+                                <MapPin className="h-3 w-3" />
+                                Open in Maps
+                              </a>
+                            );
+                          })()}
                         </div>
                         <div className="mt-1 flex items-center gap-1.5 px-1 text-[10px] font-semibold text-slate-400">
                           {outbound && (

@@ -6,7 +6,7 @@ import { isAiReplySchemaReady, prisma } from "@/lib/db";
 import { apiError, apiOk } from "@/lib/security";
 
 const previewSchema = z.object({
-  customerMessage: z.string().trim().min(2).max(2000),
+  customerMessage: z.string().trim().min(1).max(2000),
   settings: z.object({
     confidenceThreshold: z.number().min(0.5).max(1),
     businessDescription: z.string().max(3000),
@@ -17,7 +17,14 @@ const previewSchema = z.object({
   }).optional(),
   rules: z.array(z.object({
     terms: z.array(z.string().min(1).max(100)).max(20),
-    replyText: z.string().min(2).max(1024),
+    replyText: z.string().max(1024).optional().default(""),
+    mediaType: z.enum(["NONE", "IMAGE", "LOCATION", "VOICE"]).optional().default("NONE"),
+    mediaUrl: z.string().max(1_300_000).optional().nullable(),
+    mediaMimeType: z.string().max(80).optional().nullable(),
+    locationLat: z.number().min(-90).max(90).optional().nullable(),
+    locationLng: z.number().min(-180).max(180).optional().nullable(),
+    locationName: z.string().max(120).optional().nullable(),
+    locationAddress: z.string().max(240).optional().nullable(),
     priority: z.number().int().min(1).max(1000),
     isActive: z.boolean(),
   })).max(50).optional(),

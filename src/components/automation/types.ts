@@ -50,11 +50,20 @@ export interface AiReplySettings {
   handoffMessage: string;
 }
 
+export type RuleMediaType = "NONE" | "IMAGE" | "LOCATION" | "VOICE";
+
 export interface AiReplyRule {
   id?: string;
   title: string;
   terms: string[];
   replyText: string;
+  mediaType?: RuleMediaType;
+  mediaUrl?: string | null;
+  mediaMimeType?: string | null;
+  locationLat?: number | null;
+  locationLng?: number | null;
+  locationName?: string | null;
+  locationAddress?: string | null;
   priority: number;
   isActive: boolean;
 }

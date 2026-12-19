@@ -10,6 +10,69 @@ import {
   syncExpiredQrSessions,
 } from "@/lib/whatsapp-link";
 
+const safeMediaUrlSchema = z
+  .string()
+  .trim()
+  .max(1_300_000, "Media file is too large (keep images under 700 KB and voice notes under 850 KB).")
+  .refine(
+    (val) =>
+      val === "" ||
+      /^https:\/\/[^\s]+$/i.test(val) ||
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val) ||
+      /^data:audio\/(ogg|webm|mp4|mpeg|wav|x-m4a|mp3)(?:;\s*codecs=[A-Za-z0-9.,_-]+)?;base64,[A-Za-z0-9+/=]+$/i.test(val),
+    {
+      message: "Media must be an HTTPS URL, image upload (PNG/JPG/WebP/GIF), or voice/audio recording.",
+    }
+  )
+  .optional()
+  .nullable();
+
+const ruleItemSchema = z
+  .object({
+    id: z.string().trim().max(64).optional(),
+    title: z.string().trim().min(2).max(100),
+    terms: z.array(z.string().trim().min(1).max(100)).min(1).max(20),
+    replyText: z.string().trim().max(1024).optional().default(""),
+    mediaType: z.enum(["NONE", "IMAGE", "LOCATION", "VOICE"]).optional().default("NONE"),
+    mediaUrl: safeMediaUrlSchema,
+    mediaMimeType: z.string().trim().max(80).optional().nullable(),
+    locationLat: z.number().min(-90).max(90).optional().nullable(),
+    locationLng: z.number().min(-180).max(180).optional().nullable(),
+    locationName: z.string().trim().max(120).optional().nullable(),
+    locationAddress: z.string().trim().max(240).optional().nullable(),
+    priority: z.number().int().min(1).max(1000),
+    isActive: z.boolean(),
+  })
+  .superRefine((rule, ctx) => {
+    if (rule.mediaType === "NONE" && rule.replyText.trim().length < 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["replyText"],
+        message: "Text FAQ rules require a reply message.",
+      });
+    }
+    if ((rule.mediaType === "IMAGE" || rule.mediaType === "VOICE") && !rule.mediaUrl) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["mediaUrl"],
+        message:
+          rule.mediaType === "IMAGE"
+            ? "Attach an image or paste an HTTPS image URL."
+            : "Record or upload a voice note.",
+      });
+    }
+    if (
+      rule.mediaType === "LOCATION" &&
+      (typeof rule.locationLat !== "number" || typeof rule.locationLng !== "number")
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["locationLat"],
+        message: "Location rules require valid latitude and longitude coordinates.",
+      });
+    }
+  });
+
 const settingsSchema = z.object({
   enabled: z.boolean(),
   mode: z.enum(["REVIEW", "AUTO"]),
@@ -19,14 +82,7 @@ const settingsSchema = z.object({
   instructions: z.string().trim().max(2000),
   handoffKeywords: z.array(z.string().trim().min(1).max(50)).max(20),
   handoffMessage: z.string().trim().min(2).max(500),
-  rules: z.array(z.object({
-    id: z.string().trim().max(64).optional(),
-    title: z.string().trim().min(2).max(100),
-    terms: z.array(z.string().trim().min(1).max(100)).min(1).max(20),
-    replyText: z.string().trim().min(2).max(1024),
-    priority: z.number().int().min(1).max(1000),
-    isActive: z.boolean(),
-  })).max(50),
+  rules: z.array(ruleItemSchema).max(50),
   examples: z.array(z.object({
     id: z.string().trim().max(64).optional(),
     customerMessage: z.string().trim().min(2).max(1000),
@@ -102,6 +158,13 @@ export async function GET(request: NextRequest) {
           title: rule.title,
           terms: parseList(rule.termsJson),
           replyText: rule.replyText,
+          mediaType: (rule.mediaType || "NONE") as "NONE" | "IMAGE" | "LOCATION" | "VOICE",
+          mediaUrl: rule.mediaUrl ?? null,
+          mediaMimeType: rule.mediaMimeType ?? null,
+          locationLat: rule.locationLat ?? null,
+          locationLng: rule.locationLng ?? null,
+          locationName: rule.locationName ?? null,
+          locationAddress: rule.locationAddress ?? null,
           priority: rule.priority,
           isActive: rule.isActive,
         })),
@@ -116,7 +179,11 @@ export async function GET(request: NextRequest) {
         linkSession: serializeLinkSession(linkSession),
         capabilities: {
           webhookConfigured: Boolean(process.env.META_APP_SECRET?.trim() && process.env.META_WEBHOOK_VERIFY_TOKEN?.trim()),
-          aiServiceConfigured: Boolean(process.env.AI_REPLY_SERVICE_URL?.trim() && process.env.AI_REPLY_SERVICE_TOKEN?.trim()),
+          aiServiceConfigured: Boolean(
+            process.env.GEMINI_API_KEY?.trim() ||
+              (process.env.AI_REPLY_SERVICE_URL?.trim() && process.env.AI_REPLY_SERVICE_TOKEN?.trim())
+          ),
+          directGeminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
           bridgeConfigured: isBridgeConfigured(),
           qrSupported: isQrLinkingSupported(),
         },
@@ -207,7 +274,14 @@ export async function PUT(request: NextRequest) {
           userId: user.id,
           title: rule.title,
           termsJson: JSON.stringify(rule.terms),
-          replyText: rule.replyText,
+          replyText: rule.replyText || "",
+          mediaType: rule.mediaType || "NONE",
+          mediaUrl: rule.mediaUrl || null,
+          mediaMimeType: rule.mediaMimeType || null,
+          locationLat: rule.mediaType === "LOCATION" ? rule.locationLat ?? null : null,
+          locationLng: rule.mediaType === "LOCATION" ? rule.locationLng ?? null : null,
+          locationName: rule.mediaType === "LOCATION" ? rule.locationName || null : null,
+          locationAddress: rule.mediaType === "LOCATION" ? rule.locationAddress || null : null,
           priority: rule.priority,
           isActive: rule.isActive,
         })) });

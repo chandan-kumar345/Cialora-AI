@@ -6,6 +6,22 @@ export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   return withProtectedRoute(request, async () => {
+    const model = process.env.AI_REPLY_MODEL?.trim() || "gemini-3.5-flash-lite";
+    const directGeminiKey = Boolean(process.env.GEMINI_API_KEY?.trim());
+
+    if (directGeminiKey) {
+      return apiOk({
+        configured: true,
+        reachable: true,
+        status: 200,
+        ssoBlocked: false,
+        geminiConfigured: true,
+        directMode: true,
+        model,
+        detail: `Direct Gemini AI enabled (${model}) — bypasses cross-project SSO automatically.`,
+      });
+    }
+
     const serviceUrl = process.env.AI_REPLY_SERVICE_URL?.trim().replace(/\/$/, "");
     const hasToken = Boolean(process.env.AI_REPLY_SERVICE_TOKEN?.trim());
 
@@ -16,9 +32,10 @@ export async function GET(request: NextRequest) {
         status: 0,
         ssoBlocked: false,
         geminiConfigured: false,
+        directMode: false,
         model: null,
         detail:
-          "AI_REPLY_SERVICE_URL or AI_REPLY_SERVICE_TOKEN is not set. Priority FAQ rules still work automatically in AUTO mode.",
+          "Set GEMINI_API_KEY on cielora-ai to enable AI replies. Priority FAQ rules still work automatically in AUTO mode.",
       });
     }
 
@@ -44,9 +61,10 @@ export async function GET(request: NextRequest) {
           status: res.status,
           ssoBlocked: true,
           geminiConfigured: false,
+          directMode: false,
           model: null,
           detail:
-            "cielora-ai-reply is blocked by Vercel Authentication (SSO Protection). Set SSO Protection on cielora-ai-reply to Preview-only so the daemon can call /v1/reply.",
+            "cielora-ai-reply is blocked by Vercel SSO Protection. Set GEMINI_API_KEY on cielora-ai or switch cielora-ai-reply SSO Protection to Preview-only.",
         });
       }
 
@@ -57,6 +75,7 @@ export async function GET(request: NextRequest) {
           status: res.status,
           ssoBlocked: false,
           geminiConfigured: false,
+          directMode: false,
           model: null,
           detail: `AI reply service returned HTTP ${res.status}.`,
         });
@@ -74,10 +93,11 @@ export async function GET(request: NextRequest) {
         status: res.status,
         ssoBlocked: false,
         geminiConfigured,
+        directMode: false,
         model: typeof body.model === "string" ? body.model : null,
         detail: geminiConfigured
           ? `Live Gemini AI service healthy (${body.model || "ready"}).`
-          : "AI service is reachable, but GEMINI_API_KEY is missing on cielora-ai-reply. Priority FAQ rules still auto-reply in AUTO mode.",
+          : "AI service is reachable, but GEMINI_API_KEY is missing.",
       });
     } catch {
       return apiOk({
@@ -86,6 +106,7 @@ export async function GET(request: NextRequest) {
         status: 0,
         ssoBlocked: false,
         geminiConfigured: false,
+        directMode: false,
         model: null,
         detail: "Could not reach AI_REPLY_SERVICE_URL within 5 seconds.",
       });

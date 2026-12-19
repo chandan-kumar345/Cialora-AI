@@ -7,8 +7,11 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  Image as ImageIcon,
+  MapPin,
   MessageCircle,
   MessagesSquare,
+  Mic,
   Plus,
   QrCode,
   RefreshCw,
@@ -16,7 +19,9 @@ import {
   Send,
   Settings2,
   Sparkles,
+  Square,
   Trash2,
+  Upload,
   WandSparkles,
   X,
   Zap,
@@ -29,6 +34,7 @@ import type {
   AiReplyRule,
   AiReplySettings,
   AiStudioState,
+  RuleMediaType,
   WhatsAppSubStep,
 } from "./types";
 
@@ -38,6 +44,57 @@ interface PreviewResult {
   source: "FAQ" | "AI" | "HANDOFF";
   needsReview: boolean;
   reason?: string;
+  mediaType?: RuleMediaType;
+  mediaUrl?: string | null;
+  mediaMimeType?: string | null;
+  locationLat?: number | null;
+  locationLng?: number | null;
+  locationName?: string | null;
+  locationAddress?: string | null;
+}
+
+async function compressImageToDataUrl(file: File): Promise<{ dataUrl: string; mimeType: string }> {
+  const bitmapUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not read image file."));
+      el.src = bitmapUrl;
+    });
+    const maxDim = 1280;
+    const scale = Math.min(1, maxDim / Math.max(img.width, img.height, 1));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable.");
+    ctx.drawImage(img, 0, 0, width, height);
+    let dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+    if (dataUrl.length > 920_000) {
+      dataUrl = canvas.toDataURL("image/jpeg", 0.62);
+    }
+    if (dataUrl.length > 1_100_000) {
+      throw new Error("Image is still too large after compression. Try a smaller photo.");
+    }
+    return { dataUrl, mimeType: "image/jpeg" };
+  } finally {
+    URL.revokeObjectURL(bitmapUrl);
+  }
+}
+
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      typeof reader.result === "string"
+        ? resolve(reader.result)
+        : reject(new Error("Could not read media file."));
+    reader.onerror = () => reject(new Error("Could not read media file."));
+    reader.readAsDataURL(blob);
+  });
 }
 
 interface HealthCheckResult {
@@ -97,10 +154,25 @@ export default function WhatsAppAiStudio({
   const [health, setHealth] = useState<HealthCheckResult | null>(null);
   const [checkingHealth, setCheckingHealth] = useState(false);
 
-  // Rule draft
+  // Rule draft (supports Text, Image+Text, Location Pin, Voice Record)
   const [newRuleTitle, setNewRuleTitle] = useState("");
   const [newRuleTerms, setNewRuleTerms] = useState("");
   const [newRuleReply, setNewRuleReply] = useState("");
+  const [newRuleMediaType, setNewRuleMediaType] = useState<RuleMediaType>("NONE");
+  const [newRuleMediaUrl, setNewRuleMediaUrl] = useState<string>("");
+  const [newRuleMediaMime, setNewRuleMediaMime] = useState<string>("");
+  const [newRuleLat, setNewRuleLat] = useState<string>("");
+  const [newRuleLng, setNewRuleLng] = useState<string>("");
+  const [newRuleLocName, setNewRuleLocName] = useState<string>("");
+  const [newRuleLocAddr, setNewRuleLocAddr] = useState<string>("");
+  const [locLoading, setLocLoading] = useState(false);
+
+  // Browser voice recorder
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const mediaRecorderRef = React.useRef<MediaRecorder | null>(null);
+  const recordChunksRef = React.useRef<BlobPart[]>([]);
+  const recordTimerRef = React.useRef<number | null>(null);
 
   // Example draft
   const [newExQ, setNewExQ] = useState("");
@@ -174,7 +246,14 @@ export default function WhatsAppAiStudio({
             ...(r.id ? { id: r.id } : {}),
             title: r.title.trim(),
             terms: r.terms.map((t) => t.trim()).filter(Boolean),
-            replyText: r.replyText.trim(),
+            replyText: (r.replyText || "").trim(),
+            mediaType: r.mediaType || "NONE",
+            mediaUrl: r.mediaUrl || null,
+            mediaMimeType: r.mediaMimeType || null,
+            locationLat: r.mediaType === "LOCATION" ? r.locationLat ?? null : null,
+            locationLng: r.mediaType === "LOCATION" ? r.locationLng ?? null : null,
+            locationName: r.mediaType === "LOCATION" ? r.locationName || null : null,
+            locationAddress: r.mediaType === "LOCATION" ? r.locationAddress || null : null,
             priority: Number.isFinite(r.priority) ? r.priority : (idx + 1) * 10,
             isActive: r.isActive,
           })),
@@ -222,6 +301,136 @@ export default function WhatsAppAiStudio({
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (recordTimerRef.current) window.clearInterval(recordTimerRef.current);
+      if (mediaRecorderRef.current?.state === "recording") {
+        mediaRecorderRef.current.stop();
+      }
+    };
+  }, []);
+
+  const handleImageUpload = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/") || file.type === "image/svg+xml") {
+      onNotify("err", "Choose a PNG, JPG, WebP, or GIF image.");
+      return;
+    }
+    try {
+      const { dataUrl, mimeType } = await compressImageToDataUrl(file);
+      setNewRuleMediaUrl(dataUrl);
+      setNewRuleMediaMime(mimeType);
+      onNotify("ok", "Image attached and optimized for WhatsApp.");
+    } catch (err) {
+      onNotify("err", err instanceof Error ? err.message : "Image upload failed.");
+    }
+  };
+
+  const handleAudioUpload = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 900_000) {
+      onNotify("err", "Keep audio files under 900 KB (or record a short voice note).");
+      return;
+    }
+    try {
+      const dataUrl = await readBlobAsDataUrl(file);
+      setNewRuleMediaUrl(dataUrl);
+      setNewRuleMediaMime(file.type || "audio/mpeg");
+      onNotify("ok", "Voice/audio file attached.");
+    } catch {
+      onNotify("err", "Could not read audio file.");
+    }
+  };
+
+  const toggleVoiceRecording = async () => {
+    if (isRecording) {
+      mediaRecorderRef.current?.stop();
+      setIsRecording(false);
+      if (recordTimerRef.current) {
+        window.clearInterval(recordTimerRef.current);
+        recordTimerRef.current = null;
+      }
+      return;
+    }
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      onNotify("err", "Microphone recording is unavailable in this browser. Upload an audio file instead.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const preferredTypes = [
+        "audio/ogg; codecs=opus",
+        "audio/webm; codecs=opus",
+        "audio/mp4",
+        "audio/webm",
+      ];
+      const mimeType = preferredTypes.find((t) =>
+        typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(t)
+      );
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 32000 })
+        : new MediaRecorder(stream);
+      recordChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) recordChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const finalMime = recorder.mimeType || mimeType || "audio/webm";
+        const blob = new Blob(recordChunksRef.current, { type: finalMime });
+        if (blob.size > 900_000) {
+          onNotify("err", "Recording exceeded 900 KB. Record a shorter clip.");
+          return;
+        }
+        const dataUrl = await readBlobAsDataUrl(blob);
+        setNewRuleMediaUrl(dataUrl);
+        setNewRuleMediaMime(finalMime.split(";")[0].includes("ogg") ? "audio/ogg; codecs=opus" : finalMime);
+        onNotify("ok", "Voice note recorded — preview it below and click Add FAQ Rule.");
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecording(true);
+      setRecordSeconds(0);
+      recordTimerRef.current = window.setInterval(() => {
+        setRecordSeconds((s) => {
+          if (s >= 89) {
+            recorder.stop();
+            setIsRecording(false);
+            if (recordTimerRef.current) {
+              window.clearInterval(recordTimerRef.current);
+              recordTimerRef.current = null;
+            }
+            return 90;
+          }
+          return s + 1;
+        });
+      }, 1000);
+    } catch {
+      onNotify("err", "Microphone permission denied. Allow mic access or upload an audio file.");
+    }
+  };
+
+  const handleUseCurrentLocation = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      onNotify("err", "Browser geolocation unavailable — enter latitude & longitude manually.");
+      return;
+    }
+    setLocLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setNewRuleLat(pos.coords.latitude.toFixed(6));
+        setNewRuleLng(pos.coords.longitude.toFixed(6));
+        setLocLoading(false);
+        onNotify("ok", "Current GPS coordinates filled.");
+      },
+      () => {
+        setLocLoading(false);
+        onNotify("err", "Location permission denied — enter coordinates manually.");
+      },
+      { timeout: 10000 }
+    );
+  };
+
   const addRule = () => {
     const title = newRuleTitle.trim();
     const terms = newRuleTerms
@@ -229,16 +438,62 @@ export default function WhatsAppAiStudio({
       .map((s) => s.trim())
       .filter(Boolean);
     const replyText = newRuleReply.trim();
-    if (!title || terms.length === 0 || !replyText) {
-      onNotify("err", "Fill in title, trigger keywords, and reply text.");
+    if (!title || terms.length === 0) {
+      onNotify("err", "Fill in a rule title and at least one trigger keyword.");
       return;
     }
+    if (newRuleMediaType === "NONE" && !replyText) {
+      onNotify("err", "Enter the reply message text.");
+      return;
+    }
+    if ((newRuleMediaType === "IMAGE" || newRuleMediaType === "VOICE") && !newRuleMediaUrl.trim()) {
+      onNotify(
+        "err",
+        newRuleMediaType === "IMAGE"
+          ? "Upload an image or paste an HTTPS image URL."
+          : "Record a voice note or upload an audio file."
+      );
+      return;
+    }
+    let lat: number | null = null;
+    let lng: number | null = null;
+    if (newRuleMediaType === "LOCATION") {
+      lat = Number(newRuleLat);
+      lng = Number(newRuleLng);
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        lat < -90 ||
+        lat > 90 ||
+        lng < -180 ||
+        lng > 180
+      ) {
+        onNotify("err", "Enter valid latitude (-90 to 90) and longitude (-180 to 180).");
+        return;
+      }
+    }
+
     setRules((prev) => [
       ...prev,
       {
         title,
         terms,
         replyText,
+        mediaType: newRuleMediaType,
+        mediaUrl:
+          newRuleMediaType === "IMAGE" || newRuleMediaType === "VOICE"
+            ? newRuleMediaUrl.trim()
+            : null,
+        mediaMimeType:
+          newRuleMediaType === "IMAGE" || newRuleMediaType === "VOICE"
+            ? newRuleMediaMime || null
+            : null,
+        locationLat: newRuleMediaType === "LOCATION" ? lat : null,
+        locationLng: newRuleMediaType === "LOCATION" ? lng : null,
+        locationName:
+          newRuleMediaType === "LOCATION" ? newRuleLocName.trim() || null : null,
+        locationAddress:
+          newRuleMediaType === "LOCATION" ? newRuleLocAddr.trim() || null : null,
         priority: (prev.length + 1) * 10,
         isActive: true,
       },
@@ -246,6 +501,13 @@ export default function WhatsAppAiStudio({
     setNewRuleTitle("");
     setNewRuleTerms("");
     setNewRuleReply("");
+    setNewRuleMediaType("NONE");
+    setNewRuleMediaUrl("");
+    setNewRuleMediaMime("");
+    setNewRuleLat("");
+    setNewRuleLng("");
+    setNewRuleLocName("");
+    setNewRuleLocAddr("");
     onNotify("ok", "FAQ rule added — click Save Training to persist.");
   };
 
@@ -286,7 +548,14 @@ export default function WhatsAppAiStudio({
           },
           rules: rules.map((r) => ({
             terms: r.terms,
-            replyText: r.replyText,
+            replyText: r.replyText || "",
+            mediaType: r.mediaType || "NONE",
+            mediaUrl: r.mediaUrl || null,
+            mediaMimeType: r.mediaMimeType || null,
+            locationLat: r.locationLat ?? null,
+            locationLng: r.locationLng ?? null,
+            locationName: r.locationName || null,
+            locationAddress: r.locationAddress || null,
             priority: r.priority,
             isActive: r.isActive,
           })),
@@ -824,36 +1093,243 @@ export default function WhatsAppAiStudio({
               </label>
             </section>
 
-            {/* Predefined FAQ Rules */}
+            {/* Predefined FAQ Rules (with Image, Location & Voice Note support) */}
             <section className="jelly-surface space-y-3.5 p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-base font-extrabold text-[#180C3D]">
                   Priority FAQ Rules ({rules.length})
                 </h3>
                 <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                  Works instantly without Gemini
+                  Text · Image · Location · Voice
                 </span>
               </div>
+
+              {/* 4-Mode Reply Type Switcher */}
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: "NONE" as const, label: "Text", icon: MessageCircle },
+                    { id: "IMAGE" as const, label: "Image + Text", icon: ImageIcon },
+                    { id: "LOCATION" as const, label: "Location Pin", icon: MapPin },
+                    { id: "VOICE" as const, label: "Voice Record", icon: Mic },
+                  ] as const
+                ).map((mode) => {
+                  const Icon = mode.icon;
+                  const active = newRuleMediaType === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => {
+                        setNewRuleMediaType(mode.id);
+                        setNewRuleMediaUrl("");
+                        setNewRuleMediaMime("");
+                      }}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11.5px] font-extrabold ${
+                        active ? "jelly-pill-active" : "jelly-pill text-[#26164D]"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {mode.label}
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <input
                   type="text"
                   value={newRuleTitle}
                   onChange={(e) => setNewRuleTitle(e.target.value)}
-                  placeholder="Rule title (e.g. How to Join)"
+                  placeholder="Rule title (e.g. Office Location)"
                   className="jelly-input rounded-2xl px-3.5 py-2.5 text-xs"
                 />
                 <input
                   type="text"
                   value={newRuleTerms}
                   onChange={(e) => setNewRuleTerms(e.target.value)}
-                  placeholder="Keywords: join, link, discord, hi"
+                  placeholder="Keywords: location, map, address"
                   className="jelly-input rounded-2xl px-3.5 py-2.5 text-xs"
                 />
+
+                {/* IMAGE ATTACHMENT */}
+                {newRuleMediaType === "IMAGE" && (
+                  <div className="jelly-card-violet space-y-2.5 rounded-[22px] p-3.5 sm:col-span-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold text-violet-800">
+                        <Upload className="h-3.5 w-3.5" />
+                        Upload Image
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          className="hidden"
+                          onChange={(e) => void handleImageUpload(e.target.files?.[0])}
+                        />
+                      </label>
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        or paste HTTPS image URL:
+                      </span>
+                    </div>
+                    <input
+                      type="url"
+                      value={newRuleMediaUrl.startsWith("data:") ? "" : newRuleMediaUrl}
+                      onChange={(e) => {
+                        setNewRuleMediaUrl(e.target.value);
+                        setNewRuleMediaMime("");
+                      }}
+                      placeholder="https://example.com/banner.jpg"
+                      className="jelly-input w-full rounded-xl px-3 py-2 text-xs"
+                    />
+                    {newRuleMediaUrl && (
+                      <div className="relative inline-block overflow-hidden rounded-2xl border border-white shadow-md">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={newRuleMediaUrl}
+                          alt="Rule attachment preview"
+                          className="max-h-36 w-auto rounded-2xl object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setNewRuleMediaUrl("")}
+                          className="absolute top-1.5 right-1.5 cursor-pointer rounded-full bg-black/65 p-1 text-white"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* LOCATION PIN */}
+                {newRuleMediaType === "LOCATION" && (
+                  <div className="jelly-card-mint space-y-2.5 rounded-[22px] p-3.5 sm:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-emerald-950">
+                        WhatsApp Location Pin
+                      </span>
+                      <button
+                        type="button"
+                        disabled={locLoading}
+                        onClick={handleUseCurrentLocation}
+                        className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold text-emerald-800 disabled:opacity-60"
+                      >
+                        <MapPin className="h-3.5 w-3.5" />
+                        {locLoading ? "Locating…" : "Use My Location"}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        value={newRuleLocName}
+                        onChange={(e) => setNewRuleLocName(e.target.value)}
+                        placeholder="Place name (e.g. Hunter Club HQ)"
+                        className="jelly-input rounded-xl px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={newRuleLocAddr}
+                        onChange={(e) => setNewRuleLocAddr(e.target.value)}
+                        placeholder="Full address (optional)"
+                        className="jelly-input rounded-xl px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="number"
+                        step="any"
+                        value={newRuleLat}
+                        onChange={(e) => setNewRuleLat(e.target.value)}
+                        placeholder="Latitude (e.g. 28.6139)"
+                        className="jelly-input rounded-xl px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="number"
+                        step="any"
+                        value={newRuleLng}
+                        onChange={(e) => setNewRuleLng(e.target.value)}
+                        placeholder="Longitude (e.g. 77.2090)"
+                        className="jelly-input rounded-xl px-3 py-2 text-xs"
+                      />
+                    </div>
+                    {newRuleLat && newRuleLng && Number.isFinite(Number(newRuleLat)) && Number.isFinite(Number(newRuleLng)) && (
+                      <a
+                        href={`https://maps.google.com/?q=${encodeURIComponent(`${newRuleLat},${newRuleLng}`)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-800 hover:underline"
+                      >
+                        <MapPin className="h-3 w-3" />
+                        Preview on Google Maps →
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {/* VOICE RECORDER */}
+                {newRuleMediaType === "VOICE" && (
+                  <div className="jelly-card-rose space-y-2.5 rounded-[22px] p-3.5 sm:col-span-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void toggleVoiceRecording()}
+                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold ${
+                          isRecording
+                            ? "bg-rose-600 text-white shadow-md"
+                            : "jelly-pill-active"
+                        }`}
+                      >
+                        {isRecording ? (
+                          <>
+                            <Square className="h-3 w-3 fill-white" />
+                            Stop Recording ({recordSeconds}s)
+                          </>
+                        ) : (
+                          <>
+                            <Mic className="h-3.5 w-3.5" />
+                            Record Voice Note
+                          </>
+                        )}
+                      </button>
+                      <label className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-extrabold text-rose-800">
+                        <Upload className="h-3.5 w-3.5" />
+                        Upload Audio
+                        <input
+                          type="file"
+                          accept="audio/ogg,audio/mpeg,audio/mp3,audio/mp4,audio/wav,audio/webm,audio/x-m4a"
+                          className="hidden"
+                          onChange={(e) => void handleAudioUpload(e.target.files?.[0])}
+                        />
+                      </label>
+                    </div>
+                    {newRuleMediaUrl && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <audio controls src={newRuleMediaUrl} className="h-9 max-w-full flex-1" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewRuleMediaUrl("");
+                            setNewRuleMediaMime("");
+                          }}
+                          className="cursor-pointer rounded-full bg-white/80 p-1.5 text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <textarea
                   rows={2}
                   value={newRuleReply}
                   onChange={(e) => setNewRuleReply(e.target.value)}
-                  placeholder="Exact reply to send when matched..."
+                  placeholder={
+                    newRuleMediaType === "IMAGE"
+                      ? "Caption to send with the image..."
+                      : newRuleMediaType === "LOCATION"
+                        ? "Optional message to send along with the location pin..."
+                        : newRuleMediaType === "VOICE"
+                          ? "Optional text note to accompany the voice recording..."
+                          : "Exact reply to send when matched..."
+                  }
                   className="jelly-input resize-none rounded-2xl px-3.5 py-2.5 text-xs sm:col-span-2"
                 />
               </div>
@@ -873,16 +1349,56 @@ export default function WhatsAppAiStudio({
                       key={`${rule.title}-${idx}`}
                       className="jelly-card-violet flex items-start justify-between gap-3 rounded-[22px] p-3.5"
                     >
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-[#180C3D]">
-                          {rule.title}{" "}
-                          <span className="font-semibold text-violet-600/80">
-                            · {rule.terms.join(", ")}
-                          </span>
-                        </p>
-                        <p className="mt-1 text-xs leading-relaxed text-slate-700">
-                          {rule.replyText}
-                        </p>
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-xs font-extrabold text-[#180C3D]">
+                            {rule.title}{" "}
+                            <span className="font-semibold text-violet-600/80">
+                              · {rule.terms.join(", ")}
+                            </span>
+                          </p>
+                          {rule.mediaType && rule.mediaType !== "NONE" && (
+                            <span className="rounded-full bg-white/85 px-2 py-0.5 text-[10px] font-black text-fuchsia-700">
+                              {rule.mediaType === "IMAGE"
+                                ? "📷 Image"
+                                : rule.mediaType === "LOCATION"
+                                  ? "📍 Location"
+                                  : "🎤 Voice"}
+                            </span>
+                          )}
+                        </div>
+                        {rule.replyText && (
+                          <p className="text-xs leading-relaxed text-slate-700">
+                            {rule.replyText}
+                          </p>
+                        )}
+                        {rule.mediaType === "IMAGE" && rule.mediaUrl && (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={rule.mediaUrl}
+                            alt={rule.title}
+                            className="max-h-28 w-auto rounded-xl border border-white shadow-sm"
+                          />
+                        )}
+                        {rule.mediaType === "LOCATION" &&
+                          typeof rule.locationLat === "number" &&
+                          typeof rule.locationLng === "number" && (
+                            <a
+                              href={`https://maps.google.com/?q=${encodeURIComponent(
+                                `${rule.locationLat},${rule.locationLng}`
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-white/80 px-3 py-1.5 text-[11px] font-extrabold text-emerald-800 hover:underline"
+                            >
+                              <MapPin className="h-3.5 w-3.5" />
+                              {rule.locationName ||
+                                `${rule.locationLat.toFixed(4)}, ${rule.locationLng.toFixed(4)}`}
+                            </a>
+                          )}
+                        {rule.mediaType === "VOICE" && rule.mediaUrl && (
+                          <audio controls src={rule.mediaUrl} className="h-8 max-w-full" />
+                        )}
                       </div>
                       <button
                         type="button"
@@ -1010,8 +1526,38 @@ export default function WhatsAppAiStudio({
                     </span>
                   </div>
                   <p className="leading-relaxed text-white">
-                    {simResult.reply || "(No reply drafted — review required)"}
+                    {simResult.reply ||
+                      (simResult.mediaType && simResult.mediaType !== "NONE"
+                        ? `(Sends ${simResult.mediaType.toLowerCase()} attachment)`
+                        : "(No reply drafted — review required)")}
                   </p>
+                  {simResult.mediaType === "IMAGE" && simResult.mediaUrl && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={simResult.mediaUrl}
+                      alt="Simulated image reply"
+                      className="max-h-40 w-auto rounded-xl border border-white/25"
+                    />
+                  )}
+                  {simResult.mediaType === "LOCATION" &&
+                    typeof simResult.locationLat === "number" &&
+                    typeof simResult.locationLng === "number" && (
+                      <a
+                        href={`https://maps.google.com/?q=${encodeURIComponent(
+                          `${simResult.locationLat},${simResult.locationLng}`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/25 px-3 py-1.5 text-[11px] font-bold text-emerald-200 hover:underline"
+                      >
+                        <MapPin className="h-3.5 w-3.5" />
+                        {simResult.locationName ||
+                          `${simResult.locationLat.toFixed(4)}, ${simResult.locationLng.toFixed(4)}`}
+                      </a>
+                    )}
+                  {simResult.mediaType === "VOICE" && simResult.mediaUrl && (
+                    <audio controls src={simResult.mediaUrl} className="h-8 w-full" />
+                  )}
                   {simResult.reason && (
                     <p className="text-[11px] text-violet-200/90">{simResult.reason}</p>
                   )}
