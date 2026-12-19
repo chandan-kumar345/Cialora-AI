@@ -6,7 +6,7 @@ WORKDIR /service
 COPY package.json ./package.json
 RUN npm install --omit=dev --no-audit --no-fund
 
-COPY server.mjs ./server.mjs
+COPY server.mjs daemon.mjs ./
 RUN mkdir -p /service/auth-data && chown -R node:node /service
 
 ENV NODE_ENV=production \

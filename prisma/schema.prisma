@@ -349,6 +349,23 @@ model WhatsAppLinkSession {
   @@index([userId, status, createdAt])
 }
 
+model WhatsAppBridgeCommand {
+  id           String    @id @default(cuid())
+  userId       String
+  sessionId    String?
+  type         String
+  payloadJson  String?
+  status       String    @default("PENDING")
+  errorMessage String?
+  expiresAt    DateTime?
+  processedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([userId, status])
+}
+
 model Notification {
   id        String   @id @default(cuid())
   userId    String

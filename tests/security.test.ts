@@ -26,6 +26,7 @@ import {
 } from "../src/lib/security";
 import { campaignCreateSchema } from "../src/lib/validation";
 import {
+  isDaemonEnabled,
   isQrLinkingSupported,
   isServerlessRuntime,
   verifyBridgeToken,
@@ -195,15 +196,18 @@ describe("Security & Global Formatting Unit Tests", () => {
     assert.throws(() => encodeQrMatrix("x".repeat(500)));
   });
 
-  it("gates serverless WhatsApp QR linking unless an external bridge is configured", () => {
+  it("gates serverless WhatsApp QR linking unless an external bridge or daemon is configured", () => {
     const prevVercel = process.env.VERCEL;
     const prevLambda = process.env.AWS_LAMBDA_FUNCTION_NAME;
     const prevBridgeUrl = process.env.WHATSAPP_LINK_BRIDGE_URL;
     const prevBridgeToken = process.env.WHATSAPP_LINK_BRIDGE_TOKEN;
+    const prevDaemon = process.env.WHATSAPP_LINK_DAEMON_ENABLED;
+    const prevDbUrl = process.env.DATABASE_URL;
     try {
       delete process.env.AWS_LAMBDA_FUNCTION_NAME;
       delete process.env.WHATSAPP_LINK_BRIDGE_URL;
       delete process.env.WHATSAPP_LINK_BRIDGE_TOKEN;
+      delete process.env.WHATSAPP_LINK_DAEMON_ENABLED;
       process.env.VERCEL = "1";
       assert.equal(isServerlessRuntime(), true);
       assert.equal(isQrLinkingSupported(), false);
@@ -211,6 +215,14 @@ describe("Security & Global Formatting Unit Tests", () => {
       process.env.WHATSAPP_LINK_BRIDGE_URL = "https://bridge.example.com";
       process.env.WHATSAPP_LINK_BRIDGE_TOKEN = "secret-token";
       assert.equal(isQrLinkingSupported(), true);
+
+      delete process.env.WHATSAPP_LINK_BRIDGE_URL;
+      delete process.env.WHATSAPP_LINK_BRIDGE_TOKEN;
+      process.env.WHATSAPP_LINK_DAEMON_ENABLED = "true";
+      process.env.DATABASE_URL = "mongodb+srv://example.mongodb.net/cielora_ai";
+      assert.equal(isDaemonEnabled(), true);
+      assert.equal(isQrLinkingSupported(), true);
+      delete process.env.WHATSAPP_LINK_DAEMON_ENABLED;
 
       delete process.env.VERCEL;
       delete process.env.WHATSAPP_LINK_BRIDGE_URL;
@@ -226,6 +238,10 @@ describe("Security & Global Formatting Unit Tests", () => {
       else process.env.WHATSAPP_LINK_BRIDGE_URL = prevBridgeUrl;
       if (prevBridgeToken === undefined) delete process.env.WHATSAPP_LINK_BRIDGE_TOKEN;
       else process.env.WHATSAPP_LINK_BRIDGE_TOKEN = prevBridgeToken;
+      if (prevDaemon === undefined) delete process.env.WHATSAPP_LINK_DAEMON_ENABLED;
+      else process.env.WHATSAPP_LINK_DAEMON_ENABLED = prevDaemon;
+      if (prevDbUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = prevDbUrl;
     }
   });
 

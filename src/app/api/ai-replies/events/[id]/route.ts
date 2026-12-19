@@ -6,7 +6,13 @@ import { isAiReplySchemaReady, prisma } from "@/lib/db";
 import { apiError, apiOk } from "@/lib/security";
 import { sendLinkedWhatsAppMessage } from "@/lib/whatsapp-baileys";
 import { LINKED_DEVICES_PHONE_ID } from "@/lib/whatsapp-baileys-replies";
-import { isBridgeConfigured, sendBridgeTextMessage } from "@/lib/whatsapp-link";
+import {
+  isBridgeConfigured,
+  isDaemonEnabled,
+  queueDaemonCommand,
+  sendBridgeTextMessage,
+  waitForDaemonCommand,
+} from "@/lib/whatsapp-link";
 
 export const runtime = "nodejs";
 
@@ -70,7 +76,19 @@ export async function PATCH(
     const sent = isLinkedDeviceEvent
       ? isBridgeConfigured()
         ? await sendBridgeTextMessage(user.id, event.contactWaId, payload.reply)
-        : await sendLinkedWhatsAppMessage(user.id, event.contactWaId, payload.reply)
+        : isDaemonEnabled()
+          ? (
+              await waitForDaemonCommand(
+                await queueDaemonCommand({
+                  userId: user.id,
+                  type: "SEND_TEXT",
+                  payload: { recipientJid: event.contactWaId, text: payload.reply },
+                  ttlMs: 25_000,
+                }),
+                12_000
+              )
+            ).status === "DONE"
+          : await sendLinkedWhatsAppMessage(user.id, event.contactWaId, payload.reply)
       : await sendWhatsAppText({
           phoneNumberId: event.phoneNumberId,
           recipient: event.contactWaId,

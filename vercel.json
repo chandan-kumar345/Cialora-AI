@@ -1,5 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "buildCommand": "npx prisma generate --schema=prisma/schema.mongodb.prisma && npm run build"
+  "buildCommand": "npx prisma generate --schema=prisma/schema.mongodb.prisma && npm run build",
+  "daemons": {
+    "whatsapp_bridge": {
+      "root": "services/whatsapp_bridge/",
+      "entrypoint": "Dockerfile",
+      "command": ["node", "daemon.mjs"],
+      "instances": { "iad1": 1 },
+      "resources": { "requests": { "memory": "1Gi" } },
+      "terminationGracePeriodSeconds": 30
+    }
+  }
 }

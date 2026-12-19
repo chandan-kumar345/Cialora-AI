@@ -17,11 +17,14 @@ import {
   disconnectBridgeSession,
   fetchBridgeQrPayload,
   isBridgeConfigured,
+  isDaemonEnabled,
   isQrLinkingSupported,
   isServerlessRuntime,
   QR_CHALLENGE_TTL_MS,
+  queueDaemonCommand,
   serializeLinkSession,
   syncExpiredQrSessions,
+  waitForDaemonCommand,
 } from "@/lib/whatsapp-link";
 
 export const runtime = "nodejs";
@@ -108,7 +111,8 @@ export async function POST(request: NextRequest) {
     }
 
     const bridgeConfigured = isBridgeConfigured();
-    if (!bridgeConfigured && isServerlessRuntime()) {
+    const daemonEnabled = isDaemonEnabled();
+    if (!bridgeConfigured && !daemonEnabled && isServerlessRuntime()) {
       return apiError(SERVERLESS_QR_UNSUPPORTED_MESSAGE, 503);
     }
 
@@ -162,6 +166,32 @@ export async function POST(request: NextRequest) {
       resolvedQr = bridgeResult.qr;
       if (bridgeResult.expiresAt) {
         resolvedExpiresAt = bridgeResult.expiresAt;
+      }
+    } else if (daemonEnabled) {
+      const cmdId = await queueDaemonCommand({
+        userId: user.id,
+        sessionId: session.id,
+        type: "START_QR",
+        ttlMs: 30_000,
+      });
+      const outcome = await waitForDaemonCommand(cmdId, 20_000);
+      const refreshed = await prisma.whatsAppLinkSession.findUnique({
+        where: { id: session.id },
+      });
+      if (outcome.status !== "DONE" || !refreshed?.qrPayload) {
+        await prisma.whatsAppLinkSession.updateMany({
+          where: { id: session.id, status: "QR_READY", revokedAt: null },
+          data: { status: "EXPIRED", qrPayload: null, revokedAt: new Date() },
+        });
+        return apiError(
+          outcome.errorMessage ||
+            "WhatsApp bridge worker did not return a QR code. Try Refresh QR.",
+          503
+        );
+      }
+      resolvedQr = refreshed.qrPayload;
+      if (refreshed.expiresAt) {
+        resolvedExpiresAt = refreshed.expiresAt;
       }
     } else {
       try {
@@ -228,6 +258,11 @@ export async function DELETE(request: NextRequest) {
 
     await Promise.all([
       disconnectBridgeSession(user.id),
+      isDaemonEnabled()
+        ? queueDaemonCommand({ userId: user.id, type: "DISCONNECT", ttlMs: 30_000 }).catch(
+            () => undefined
+          )
+        : Promise.resolve(),
       disconnectWhatsAppSocket(user.id),
     ]);
     const now = new Date();

@@ -120,8 +120,15 @@ export function isServerlessRuntime(): boolean {
   );
 }
 
+export function isDaemonEnabled(): boolean {
+  return Boolean(
+    process.env.WHATSAPP_LINK_DAEMON_ENABLED?.trim() === "true" &&
+      process.env.DATABASE_URL?.trim().startsWith("mongodb")
+  );
+}
+
 export function isQrLinkingSupported(): boolean {
-  return isBridgeConfigured() || !isServerlessRuntime();
+  return isBridgeConfigured() || isDaemonEnabled() || !isServerlessRuntime();
 }
 
 export function verifyBridgeToken(authHeader: string | null): boolean {
@@ -250,6 +257,54 @@ export async function sendBridgeTextMessage(
   } catch {
     return false;
   }
+}
+
+/**
+ * Enqueues a command for the persistent Vercel WhatsApp daemon (MongoDB-backed).
+ */
+export async function queueDaemonCommand(input: {
+  userId: string;
+  sessionId?: string;
+  type: "START_QR" | "DISCONNECT" | "SEND_TEXT";
+  payload?: Record<string, unknown>;
+  ttlMs?: number;
+}): Promise<string> {
+  const ttlMs = input.ttlMs ?? 30_000;
+  const cmd = await prisma.whatsAppBridgeCommand.create({
+    data: {
+      userId: input.userId,
+      sessionId: input.sessionId ?? null,
+      type: input.type,
+      payloadJson: input.payload ? JSON.stringify(input.payload) : null,
+      status: "PENDING",
+      expiresAt: new Date(Date.now() + ttlMs),
+    },
+    select: { id: true },
+  });
+  return cmd.id;
+}
+
+export async function waitForDaemonCommand(
+  commandId: string,
+  timeoutMs = 20_000
+): Promise<{ status: string; errorMessage: string | null }> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const cmd = await prisma.whatsAppBridgeCommand.findUnique({
+      where: { id: commandId },
+      select: { status: true, errorMessage: true },
+    });
+    if (!cmd) return { status: "FAILED", errorMessage: "Bridge command disappeared." };
+    if (cmd.status === "DONE" || cmd.status === "FAILED") {
+      return cmd;
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return {
+    status: "TIMEOUT",
+    errorMessage:
+      "WhatsApp bridge worker did not respond in time. Please wait a moment and click Refresh QR.",
+  };
 }
 
 export async function disconnectBridgeSession(userId: string): Promise<void> {
