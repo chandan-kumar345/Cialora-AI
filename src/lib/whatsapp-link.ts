@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import {
   generateOpaqueToken,
@@ -123,6 +124,18 @@ export function isQrLinkingSupported(): boolean {
   return isBridgeConfigured() || !isServerlessRuntime();
 }
 
+export function verifyBridgeToken(authHeader: string | null): boolean {
+  const expected = process.env.WHATSAPP_LINK_BRIDGE_TOKEN?.trim();
+  if (!expected || !authHeader || !authHeader.startsWith("Bearer ")) {
+    return false;
+  }
+  const supplied = authHeader.slice(7).trim();
+  if (!supplied) return false;
+  const expectedDigest = createHash("sha256").update(expected).digest();
+  const suppliedDigest = createHash("sha256").update(supplied).digest();
+  return timingSafeEqual(expectedDigest, suppliedDigest);
+}
+
 /**
  * Mints a signed challenge payload and computes its SHA-256 digest at rest.
  */
@@ -172,12 +185,13 @@ export function verifyPackedChallengeToken(
 }
 
 /**
- * Requests a live QR reference from an optional external Multi-Device bridge daemon.
+ * Requests a live QR reference from an external Multi-Device bridge daemon.
  */
 export async function fetchBridgeQrPayload(
   userId: string,
-  sessionNonce: string
-): Promise<string | null> {
+  sessionNonce: string,
+  sessionId?: string
+): Promise<{ qr: string; expiresAt: Date | null } | null> {
   const bridgeUrl = process.env.WHATSAPP_LINK_BRIDGE_URL?.trim();
   const bridgeToken = process.env.WHATSAPP_LINK_BRIDGE_TOKEN?.trim();
   if (!bridgeUrl || !bridgeToken) return null;
@@ -191,16 +205,50 @@ export async function fetchBridgeQrPayload(
           "Content-Type": "application/json",
           Authorization: `Bearer ${bridgeToken}`,
         },
-        body: JSON.stringify({ challenge: sessionNonce }),
+        body: JSON.stringify({ challenge: sessionNonce, sessionId }),
         cache: "no-store",
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(22000),
       }
     );
     if (!res.ok) return null;
-    const data = (await res.json()) as { qr?: unknown };
-    return typeof data.qr === "string" && data.qr.trim() ? data.qr.trim() : null;
+    const data = (await res.json()) as { qr?: unknown; expiresAt?: unknown };
+    if (typeof data.qr !== "string" || !data.qr.trim()) return null;
+    const parsedExp =
+      typeof data.expiresAt === "string" ? new Date(data.expiresAt) : null;
+    const expiresAt =
+      parsedExp && Number.isFinite(parsedExp.getTime()) ? parsedExp : null;
+    return { qr: data.qr.trim(), expiresAt };
   } catch {
     return null;
+  }
+}
+
+export async function sendBridgeTextMessage(
+  userId: string,
+  recipientJid: string,
+  text: string
+): Promise<boolean> {
+  const bridgeUrl = process.env.WHATSAPP_LINK_BRIDGE_URL?.trim();
+  const bridgeToken = process.env.WHATSAPP_LINK_BRIDGE_TOKEN?.trim();
+  if (!bridgeUrl || !bridgeToken) return false;
+
+  try {
+    const res = await fetch(
+      `${bridgeUrl.replace(/\/$/, "")}/v1/sessions/${encodeURIComponent(userId)}/send`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${bridgeToken}`,
+        },
+        body: JSON.stringify({ recipientJid, text }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(12000),
+      }
+    );
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 

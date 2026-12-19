@@ -17,3 +17,22 @@ services:
         generateValue: true
       - key: GEMINI_API_KEY
         sync: false
+
+  - type: web
+    name: cielora-whatsapp-bridge
+    runtime: docker
+    plan: free
+    region: oregon
+    rootDir: services/whatsapp_bridge
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: WHATSAPP_AUTH_DIR
+        value: /service/auth-data
+      - key: WHATSAPP_LINK_BRIDGE_TOKEN
+        generateValue: true
+      - key: CIELORA_APP_URL
+        sync: false

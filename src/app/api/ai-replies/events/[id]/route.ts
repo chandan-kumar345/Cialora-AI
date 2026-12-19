@@ -6,6 +6,7 @@ import { isAiReplySchemaReady, prisma } from "@/lib/db";
 import { apiError, apiOk } from "@/lib/security";
 import { sendLinkedWhatsAppMessage } from "@/lib/whatsapp-baileys";
 import { LINKED_DEVICES_PHONE_ID } from "@/lib/whatsapp-baileys-replies";
+import { isBridgeConfigured, sendBridgeTextMessage } from "@/lib/whatsapp-link";
 
 export const runtime = "nodejs";
 
@@ -67,7 +68,9 @@ export async function PATCH(
     if (claim.count !== 1) return apiError("This reply has already been handled.", 409);
 
     const sent = isLinkedDeviceEvent
-      ? await sendLinkedWhatsAppMessage(user.id, event.contactWaId, payload.reply)
+      ? isBridgeConfigured()
+        ? await sendBridgeTextMessage(user.id, event.contactWaId, payload.reply)
+        : await sendLinkedWhatsAppMessage(user.id, event.contactWaId, payload.reply)
       : await sendWhatsAppText({
           phoneNumberId: event.phoneNumberId,
           recipient: event.contactWaId,

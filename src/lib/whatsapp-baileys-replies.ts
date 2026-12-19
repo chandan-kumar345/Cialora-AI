@@ -13,9 +13,18 @@ export async function sendLinkedReplyDecision(input: {
   messageId: string;
   body: string;
   customerMessageAt: Date;
-  sendText: (targetJid: string, replyText: string) => Promise<boolean>;
-}): Promise<void> {
-  const { userId, remoteJid, messageId, body, customerMessageAt, sendText } = input;
+  sendText?: (targetJid: string, replyText: string) => Promise<boolean>;
+  deferSend?: boolean;
+}): Promise<{ eventId: string | null; sendReply: string | null }> {
+  const {
+    userId,
+    remoteJid,
+    messageId,
+    body,
+    customerMessageAt,
+    sendText,
+    deferSend = false,
+  } = input;
   const now = new Date();
 
   await prisma.whatsAppLinkSession
@@ -38,7 +47,7 @@ export async function sendLinkedReplyDecision(input: {
     }),
   ]);
 
-  if (!settings?.enabled) return;
+  if (!settings?.enabled) return { eventId: null, sendReply: null };
 
   const suggestion = await suggestReply({
     customerMessage: body,
@@ -77,12 +86,15 @@ export async function sendLinkedReplyDecision(input: {
   } catch (err) {
     // Ignore duplicate message events (P2002)
     if (err && typeof err === "object" && "code" in err && err.code === "P2002") {
-      return;
+      return { eventId: null, sendReply: null };
     }
     throw err;
   }
 
-  if (!sendAutomatically || !eventId) return;
+  if (!sendAutomatically || !eventId) return { eventId, sendReply: null };
+  if (deferSend || !sendText) {
+    return { eventId, sendReply: suggestion.reply };
+  }
 
   const sent = await sendText(remoteJid, suggestion.reply);
   await prisma.aiReplyEvent
@@ -95,4 +107,6 @@ export async function sendLinkedReplyDecision(input: {
       },
     })
     .catch(() => undefined);
+
+  return { eventId, sendReply: null };
 }

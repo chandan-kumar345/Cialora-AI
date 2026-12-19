@@ -144,8 +144,12 @@ export async function POST(request: NextRequest) {
     let resolvedExpiresAt = challenge.expiresAt;
 
     if (bridgeConfigured) {
-      resolvedQr = await fetchBridgeQrPayload(user.id, challenge.nonce);
-      if (!resolvedQr) {
+      const bridgeResult = await fetchBridgeQrPayload(
+        user.id,
+        challenge.nonce,
+        session.id
+      );
+      if (!bridgeResult) {
         await prisma.whatsAppLinkSession.update({
           where: { id: session.id },
           data: { status: "EXPIRED", qrPayload: null, revokedAt: new Date() },
@@ -154,6 +158,10 @@ export async function POST(request: NextRequest) {
           "WhatsApp Linked Devices bridge did not return a QR code. Check the bridge service and click Refresh QR.",
           503
         );
+      }
+      resolvedQr = bridgeResult.qr;
+      if (bridgeResult.expiresAt) {
+        resolvedExpiresAt = bridgeResult.expiresAt;
       }
     } else {
       try {

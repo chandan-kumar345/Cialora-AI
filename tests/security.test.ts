@@ -25,7 +25,11 @@ import {
   validateCsrfOrigin,
 } from "../src/lib/security";
 import { campaignCreateSchema } from "../src/lib/validation";
-import { isQrLinkingSupported, isServerlessRuntime } from "../src/lib/whatsapp-link";
+import {
+  isQrLinkingSupported,
+  isServerlessRuntime,
+  verifyBridgeToken,
+} from "../src/lib/whatsapp-link";
 
 describe("Security & Global Formatting Unit Tests", () => {
   it("hashes and verifies passwords with scrypt and rejects invalid passwords/hashes", async () => {
@@ -222,6 +226,23 @@ describe("Security & Global Formatting Unit Tests", () => {
       else process.env.WHATSAPP_LINK_BRIDGE_URL = prevBridgeUrl;
       if (prevBridgeToken === undefined) delete process.env.WHATSAPP_LINK_BRIDGE_TOKEN;
       else process.env.WHATSAPP_LINK_BRIDGE_TOKEN = prevBridgeToken;
+    }
+  });
+
+  it("verifies WhatsApp bridge bearer tokens in constant time", () => {
+    const prevToken = process.env.WHATSAPP_LINK_BRIDGE_TOKEN;
+    try {
+      delete process.env.WHATSAPP_LINK_BRIDGE_TOKEN;
+      assert.equal(verifyBridgeToken("Bearer anything"), false);
+
+      process.env.WHATSAPP_LINK_BRIDGE_TOKEN = "bridge-secret-123456";
+      assert.equal(verifyBridgeToken("Bearer bridge-secret-123456"), true);
+      assert.equal(verifyBridgeToken("Bearer bridge-secret-000000"), false);
+      assert.equal(verifyBridgeToken("Basic bridge-secret-123456"), false);
+      assert.equal(verifyBridgeToken(null), false);
+    } finally {
+      if (prevToken === undefined) delete process.env.WHATSAPP_LINK_BRIDGE_TOKEN;
+      else process.env.WHATSAPP_LINK_BRIDGE_TOKEN = prevToken;
     }
   });
 });
