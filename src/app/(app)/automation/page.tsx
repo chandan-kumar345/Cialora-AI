@@ -214,7 +214,7 @@ export default function AutomationPage() {
 
   return (
     <div className="space-y-4 pb-8">
-      {/* Pearl-Pink GooSurface Hero matching the Dashboard reference */}
+      {/* Pearl-Pink GooSurface Hero with 4 Status Cards along the top */}
       <GooSurface
         variant="tinted"
         shape="card"
@@ -223,8 +223,118 @@ export default function AutomationPage() {
         jellyColor="#FF8FC2"
         bulge={2.2}
         className="backdrop-blur-xl transition-colors duration-700"
-        contentClassName="px-5 py-5 sm:px-8 sm:py-6"
+        contentClassName="space-y-5 px-5 py-5 sm:px-7 sm:py-6"
       >
+        {/* 4 Airy Wet-Glass Readiness Cards inside Hero top */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <button
+            type="button"
+            onClick={() => setActiveTab("scheduler")}
+            className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[22px] border border-white/95 bg-white/88 px-4 py-3 text-left shadow-[0_10px_24px_-14px_rgba(219,39,119,0.22)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-pink-200/55 blur-xl"
+            />
+            <div className="relative">
+              <p className="font-display text-[11px] tracking-wide text-[#9D174D]">
+                IG &amp; FB Queue
+              </p>
+              <p className="font-display mt-0.5 text-2xl leading-tight text-[#160A36] tabular-nums">
+                {stats.scheduledPosts.length}
+                <span className="ml-1.5 font-sans text-xs font-semibold text-slate-500">
+                  scheduled
+                </span>
+              </p>
+            </div>
+            <div className="relative flex -space-x-1.5">
+              <InstagramBrandBadge size="sm" />
+              <FacebookBrandBadge size="sm" />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => jumpToWaStep(stats.waConnected ? "chats" : "connect")}
+            className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[22px] border border-white/95 bg-white/88 px-4 py-3 text-left shadow-[0_10px_24px_-14px_rgba(16,185,129,0.22)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-emerald-200/55 blur-xl"
+            />
+            <div className="relative min-w-0">
+              <p className="font-display text-[11px] tracking-wide text-[#047857]">
+                WhatsApp Link
+              </p>
+              <p className="font-display mt-0.5 truncate text-lg leading-tight text-[#160A36]">
+                {stats.waConnected ? "Connected" : "Not Linked"}
+              </p>
+            </div>
+            <span
+              className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-white ${
+                stats.waConnected
+                  ? "bg-gradient-to-br from-emerald-100 to-teal-100 text-emerald-700"
+                  : "bg-slate-100 text-slate-500"
+              }`}
+            >
+              {stats.waConnected ? (
+                <CheckCircle2 className="h-4.5 w-4.5" />
+              ) : (
+                <QrCode className="h-4.5 w-4.5" />
+              )}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => jumpToWaStep("configure")}
+            className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[22px] border border-white/95 bg-white/88 px-4 py-3 text-left shadow-[0_10px_24px_-14px_rgba(124,58,237,0.22)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-violet-200/55 blur-xl"
+            />
+            <div className="relative">
+              <p className="font-display text-[11px] tracking-wide text-[#6D28D9]">
+                AI Reply Engine
+              </p>
+              <p className="font-display mt-0.5 text-lg leading-tight text-[#160A36]">
+                {aiState.settings.enabled
+                  ? `On · ${aiState.settings.mode}`
+                  : "Paused (Off)"}
+              </p>
+            </div>
+            <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-white bg-gradient-to-br from-violet-100 to-fuchsia-100 text-violet-700">
+              <Bot className="h-4.5 w-4.5" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => jumpToWaStep("train")}
+            className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[22px] border border-white/95 bg-white/88 px-4 py-3 text-left shadow-[0_10px_24px_-14px_rgba(245,158,11,0.22)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-amber-200/55 blur-xl"
+            />
+            <div className="relative">
+              <p className="font-display text-[11px] tracking-wide text-[#B45309]">
+                AI Training
+              </p>
+              <p className="font-display mt-0.5 text-2xl leading-tight text-[#160A36] tabular-nums">
+                {aiState.rules.length + aiState.examples.length}
+                <span className="ml-1.5 font-sans text-xs font-semibold text-slate-500">
+                  items
+                </span>
+              </p>
+            </div>
+            <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-white bg-gradient-to-br from-amber-100 to-orange-100 text-amber-600">
+              <WandSparkles className="h-4.5 w-4.5" />
+            </span>
+          </button>
+        </div>
+
         <div className="grid grid-cols-1 items-center gap-5 lg:grid-cols-12">
           <div className="lg:col-span-7">
             <SplitHeadline
@@ -279,7 +389,7 @@ export default function AutomationPage() {
             </div>
           </div>
 
-          <div className="relative h-[220px] w-full sm:h-[255px] lg:col-span-5">
+          <div className="relative h-[200px] w-full sm:h-[230px] lg:col-span-5">
             <JellyCanvas
               mode="companion"
               colorA={activeScene.colorA}
@@ -299,116 +409,6 @@ export default function AutomationPage() {
           </div>
         </div>
       </GooSurface>
-
-      {/* 4 Airy Wet-Glass Readiness Cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <button
-          type="button"
-          onClick={() => setActiveTab("scheduler")}
-          className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[24px] border border-white/95 bg-white/82 p-4 text-left shadow-[0_10px_28px_-14px_rgba(219,39,119,0.2)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/95"
-        >
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-pink-200/55 blur-xl"
-          />
-          <div className="relative">
-            <p className="font-display text-[11px] tracking-wide text-[#9D174D]">
-              IG &amp; FB Queue
-            </p>
-            <p className="font-display mt-0.5 text-2xl text-[#160A36] tabular-nums">
-              {stats.scheduledPosts.length}
-              <span className="ml-1.5 font-sans text-xs font-semibold text-slate-500">
-                scheduled
-              </span>
-            </p>
-          </div>
-          <div className="relative flex -space-x-1.5">
-            <InstagramBrandBadge size="sm" />
-            <FacebookBrandBadge size="sm" />
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => jumpToWaStep(stats.waConnected ? "chats" : "connect")}
-          className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[24px] border border-white/95 bg-white/82 p-4 text-left shadow-[0_10px_28px_-14px_rgba(16,185,129,0.2)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/95"
-        >
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-emerald-200/55 blur-xl"
-          />
-          <div className="relative min-w-0">
-            <p className="font-display text-[11px] tracking-wide text-[#047857]">
-              WhatsApp Link
-            </p>
-            <p className="font-display mt-0.5 truncate text-lg text-[#160A36]">
-              {stats.waConnected ? "Connected" : "Not Linked"}
-            </p>
-          </div>
-          <span
-            className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white ${
-              stats.waConnected
-                ? "bg-gradient-to-br from-emerald-100 to-teal-100 text-emerald-700"
-                : "bg-slate-100 text-slate-500"
-            }`}
-          >
-            {stats.waConnected ? (
-              <CheckCircle2 className="h-5 w-5" />
-            ) : (
-              <QrCode className="h-5 w-5" />
-            )}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => jumpToWaStep("configure")}
-          className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[24px] border border-white/95 bg-white/82 p-4 text-left shadow-[0_10px_28px_-14px_rgba(124,58,237,0.2)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/95"
-        >
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-violet-200/55 blur-xl"
-          />
-          <div className="relative">
-            <p className="font-display text-[11px] tracking-wide text-[#6D28D9]">
-              AI Reply Engine
-            </p>
-            <p className="font-display mt-0.5 text-lg text-[#160A36]">
-              {aiState.settings.enabled
-                ? `On · ${aiState.settings.mode}`
-                : "Paused (Off)"}
-            </p>
-          </div>
-          <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white bg-gradient-to-br from-violet-100 to-fuchsia-100 text-violet-700">
-            <Bot className="h-5 w-5" />
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => jumpToWaStep("train")}
-          className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[24px] border border-white/95 bg-white/82 p-4 text-left shadow-[0_10px_28px_-14px_rgba(245,158,11,0.2)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/95"
-        >
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-amber-200/55 blur-xl"
-          />
-          <div className="relative">
-            <p className="font-display text-[11px] tracking-wide text-[#B45309]">
-              AI Training
-            </p>
-            <p className="font-display mt-0.5 text-2xl text-[#160A36] tabular-nums">
-              {aiState.rules.length + aiState.examples.length}
-              <span className="ml-1.5 font-sans text-xs font-semibold text-slate-500">
-                items
-              </span>
-            </p>
-          </div>
-          <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white bg-gradient-to-br from-amber-100 to-orange-100 text-amber-600">
-            <WandSparkles className="h-5 w-5" />
-          </span>
-        </button>
-      </div>
 
       {/* Clean Airy Pearl-Blush Tab Capsule Bar */}
       <nav
