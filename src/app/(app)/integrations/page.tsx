@@ -53,6 +53,35 @@ interface IntegrationItem {
 type IntegrationTab = "connected" | "add";
 type MetaFlowStep = 1 | 2 | 3;
 
+interface MetaOAuthPageOption {
+  id: string;
+  name: string;
+  category: string | null;
+  instagram: {
+    id: string;
+    username: string | null;
+    name: string | null;
+    profilePictureUrl: string | null;
+  } | null;
+}
+
+const META_OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  meta_not_configured:
+    "Meta OAuth is not configured on the server yet (META_APP_ID / META_APP_SECRET missing).",
+  invalid_oauth_state:
+    "Meta login security check expired. Please click Continue with Facebook again.",
+  token_exchange_failed:
+    "Meta rejected the login code. Confirm https://cielora-ai.vercel.app/api/integrations/meta/oauth/callback is listed in Valid OAuth Redirect URIs in your Meta App.",
+  pages_fetch_failed:
+    "Could not load your Facebook Pages. Make sure you granted pages_show_list and pages_read_engagement permissions.",
+  no_facebook_pages_found:
+    "No Facebook Pages were returned. You must be an Admin of a Facebook Page (with an Instagram Business/Creator account linked for IG posting).",
+  meta_unreachable:
+    "Could not reach Meta Graph API right now. Please try again in a moment.",
+  access_denied:
+    "Facebook login was cancelled before granting permissions.",
+};
+
 export default function IntegrationsPage() {
   const { user } = useWorkspace();
   const [items, setItems] = useState<IntegrationItem[]>([]);
@@ -87,6 +116,16 @@ export default function IntegrationsPage() {
   const [metaAccessToken, setMetaAccessToken] = useState("");
   const [metaSaving, setMetaSaving] = useState(false);
   const [metaError, setMetaError] = useState<string | null>(null);
+
+  // Real Meta OAuth Page/IG Account Picker state
+  const [oauthPickerOpen, setOauthPickerOpen] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState(false);
+  const [oauthSessionId, setOauthSessionId] = useState<string | null>(null);
+  const [oauthPages, setOauthPages] = useState<MetaOAuthPageOption[]>([]);
+  const [selectedFbPageId, setSelectedFbPageId] = useState<string>("");
+  const [selectedIgPageId, setSelectedIgPageId] = useState<string>("");
+  const [oauthError, setOauthError] = useState<string | null>(null);
+  const [oauthSubmitting, setOauthSubmitting] = useState(false);
 
   // Sync / row menu / guide modal / vault modal
   const [syncingProvider, setSyncingProvider] = useState<string | null>(null);
@@ -125,6 +164,92 @@ export default function IntegrationsPage() {
   useEffect(() => {
     loadIntegrations();
   }, [loadIntegrations]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const metaOauth = params.get("meta_oauth");
+    const errCode = params.get("meta_error");
+
+    if (errCode) {
+      setMetaError(
+        META_OAUTH_ERROR_MESSAGES[errCode] ||
+          `Meta login did not finish (${errCode}).`
+      );
+      setMetaStep(1);
+      setMetaFlowOpen(true);
+      window.history.replaceState({}, "", "/integrations");
+      return;
+    }
+
+    if (metaOauth === "select") {
+      setOauthPickerOpen(true);
+      setOauthLoading(true);
+      setOauthError(null);
+      window.history.replaceState({}, "", "/integrations");
+      fetch("/api/integrations/meta/oauth/accounts", { cache: "no-store" })
+        .then(async (res) => {
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.sessionId || !Array.isArray(data.pages)) {
+            throw new Error(
+              "Your Meta login session expired. Click Continue with Facebook again."
+            );
+          }
+          const pages = data.pages as MetaOAuthPageOption[];
+          setOauthSessionId(data.sessionId);
+          setOauthPages(pages);
+          setSelectedFbPageId(pages[0]?.id || "");
+          const firstWithIg = pages.find((p) => Boolean(p.instagram?.id));
+          setSelectedIgPageId(firstWithIg?.id || "");
+        })
+        .catch((err) => {
+          setOauthError(
+            err instanceof Error
+              ? err.message
+              : "Could not load accounts from Meta."
+          );
+        })
+        .finally(() => setOauthLoading(false));
+    }
+  }, []);
+
+  const handleCompleteMetaOAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!oauthSessionId) return;
+    if (!selectedFbPageId && !selectedIgPageId) {
+      setOauthError("Select at least one Facebook Page or Instagram account.");
+      return;
+    }
+    setOauthError(null);
+    setOauthSubmitting(true);
+    try {
+      const res = await fetch("/api/integrations/meta/oauth/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: oauthSessionId,
+          facebookPageId: selectedFbPageId || null,
+          instagramPageId: selectedIgPageId || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setOauthError(data.error ?? "Unable to finish connecting Meta accounts.");
+        return;
+      }
+      setOauthPickerOpen(false);
+      setOauthSessionId(null);
+      setOauthPages([]);
+      setMetaDetailOpen(true);
+      setActiveTab("connected");
+      await loadIntegrations();
+      showToast(
+        "Real Facebook & Instagram accounts connected with encrypted long-lived tokens."
+      );
+    } finally {
+      setOauthSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     if (!fbPageName) {
@@ -175,15 +300,24 @@ export default function IntegrationsPage() {
       setMetaError("Select at least one Facebook Page or Instagram account.");
       return;
     }
+    const tokenToStore = metaAccessToken.trim();
+    if (tokenToStore.length < 20) {
+      setMetaError(
+        "Paste a real Meta Page Access Token (never leave it blank), or go back and click Continue with Facebook."
+      );
+      return;
+    }
+    if (connectFb && !fbPageId.trim()) {
+      setMetaError("Enter your real numeric Facebook Page ID.");
+      return;
+    }
+    if (connectIg && !igAccountId.trim()) {
+      setMetaError("Enter your real numeric Instagram Business Account ID.");
+      return;
+    }
     setMetaError(null);
     setMetaSaving(true);
     try {
-      const tokenToStore =
-        metaAccessToken.trim() ||
-        `meta_oauth_${Date.now().toString(36)}_${Math.random()
-          .toString(36)
-          .slice(2, 8)}`;
-
       const requests: Array<Promise<Response>> = [];
       if (connectFb) {
         requests.push(
@@ -193,7 +327,7 @@ export default function IntegrationsPage() {
             body: JSON.stringify({
               displayName: fbPageName.trim() || `${user.workspaceName} Page`,
               apiKey: tokenToStore,
-              accountId: fbPageId.trim() || undefined,
+              accountId: fbPageId.trim(),
             }),
           })
         );
@@ -209,7 +343,7 @@ export default function IntegrationsPage() {
             body: JSON.stringify({
               displayName: cleanHandle,
               apiKey: tokenToStore,
-              accountId: igAccountId.trim() || undefined,
+              accountId: igAccountId.trim(),
             }),
           })
         );
@@ -322,7 +456,185 @@ export default function IntegrationsPage() {
   };
 
   // ============================================================================
-  // VIEW 1: INTERACTIVE META CONNECTION FLOW (3 STEPS FROM MOCKUP)
+  // VIEW 0: REAL META OAUTH ACCOUNT PICKER (AFTER FACEBOOK LOGIN REDIRECT)
+  // ============================================================================
+  if (oauthPickerOpen) {
+    return (
+      <div className="mx-auto max-w-xl space-y-4">
+        <button
+          type="button"
+          onClick={() => setOauthPickerOpen(false)}
+          className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 hover:text-violet-700"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span>Back to Integrations</span>
+        </button>
+
+        <div className="overflow-hidden rounded-[26px] border border-violet-100 bg-white p-6 shadow-[0_14px_40px_-14px_rgba(91,33,182,0.16)] sm:p-8">
+          <div className="text-center">
+            <div className="mx-auto inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700">
+              <CheckCircle2 className="h-4 w-4" />
+              <span>Facebook Login Verified</span>
+            </div>
+            <h1 className="mt-3 text-xl font-extrabold tracking-tight text-slate-900">
+              Choose Page &amp; Instagram Account
+            </h1>
+            <p className="mt-1 text-xs text-slate-500">
+              Tokens are stored encrypted on the server with AES-256-GCM and never exposed to the browser.
+            </p>
+          </div>
+
+          {oauthLoading ? (
+            <div className="mt-6 flex items-center justify-center gap-2 py-8 text-xs font-semibold text-violet-700">
+              <RefreshCw className="h-4 w-4 animate-spin" />
+              <span>Loading your Facebook Pages &amp; linked Instagram accounts…</span>
+            </div>
+          ) : (
+            <form onSubmit={handleCompleteMetaOAuth} className="mt-5 space-y-4">
+              {oauthError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  {oauthError}
+                </div>
+              )}
+
+              {oauthPages.length === 0 ? (
+                <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center text-xs text-amber-900">
+                  <p>No active Pages available from this login session.</p>
+                  <a
+                    href="/api/integrations/meta/oauth/start"
+                    className="cielora-ai-btn inline-flex items-center justify-center gap-2 rounded-full px-5 py-2 text-xs font-bold text-white"
+                  >
+                    Continue with Facebook Again
+                  </a>
+                </div>
+              ) : (
+                <>
+                  <div className="rounded-2xl border border-slate-200/90 bg-[#FAF9FE] p-4">
+                    <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-slate-900">
+                      <FacebookBrandBadge size="xs" />
+                      <span>Facebook Page (for Feed Posts &amp; Reels)</span>
+                    </div>
+                    <div className="space-y-2">
+                      {oauthPages.map((p) => (
+                        <label
+                          key={p.id}
+                          className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs ${
+                            selectedFbPageId === p.id
+                              ? "border-violet-400 bg-white ring-1 ring-violet-200"
+                              : "border-slate-200 bg-white/70"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <input
+                              type="radio"
+                              name="fbPage"
+                              checked={selectedFbPageId === p.id}
+                              onChange={() => setSelectedFbPageId(p.id)}
+                              className="accent-[#7C3AED]"
+                            />
+                            <span>
+                              <span className="block font-bold text-slate-900">
+                                {p.name}
+                              </span>
+                              <span className="block text-[11px] text-slate-500">
+                                ID: {p.id}
+                                {p.category ? ` · ${p.category}` : ""}
+                              </span>
+                            </span>
+                          </span>
+                        </label>
+                      ))}
+                      <label className="flex cursor-pointer items-center gap-2 px-2 pt-1 text-[11px] font-medium text-slate-500">
+                        <input
+                          type="radio"
+                          name="fbPage"
+                          checked={selectedFbPageId === ""}
+                          onChange={() => setSelectedFbPageId("")}
+                          className="accent-[#7C3AED]"
+                        />
+                        <span>Skip Facebook Page for now</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200/90 bg-[#FAF9FE] p-4">
+                    <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-slate-900">
+                      <InstagramBrandBadge size="xs" />
+                      <span>Instagram Business Account (linked to Page)</span>
+                    </div>
+                    {oauthPages.some((p) => p.instagram?.id) ? (
+                      <div className="space-y-2">
+                        {oauthPages
+                          .filter((p) => p.instagram?.id)
+                          .map((p) => (
+                            <label
+                              key={`ig-${p.id}`}
+                              className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs ${
+                                selectedIgPageId === p.id
+                                  ? "border-fuchsia-400 bg-white ring-1 ring-fuchsia-200"
+                                  : "border-slate-200 bg-white/70"
+                              }`}
+                            >
+                              <span className="flex items-center gap-2.5">
+                                <input
+                                  type="radio"
+                                  name="igPage"
+                                  checked={selectedIgPageId === p.id}
+                                  onChange={() => setSelectedIgPageId(p.id)}
+                                  className="accent-[#7C3AED]"
+                                />
+                                <span>
+                                  <span className="block font-bold text-slate-900">
+                                    @{p.instagram!.username?.replace(/^@/, "") || p.instagram!.name || p.instagram!.id}
+                                  </span>
+                                  <span className="block text-[11px] text-slate-500">
+                                    Linked to {p.name} · IG ID: {p.instagram!.id}
+                                  </span>
+                                </span>
+                              </span>
+                            </label>
+                          ))}
+                        <label className="flex cursor-pointer items-center gap-2 px-2 pt-1 text-[11px] font-medium text-slate-500">
+                          <input
+                            type="radio"
+                            name="igPage"
+                            checked={selectedIgPageId === ""}
+                            onChange={() => setSelectedIgPageId("")}
+                            className="accent-[#7C3AED]"
+                          />
+                          <span>Skip Instagram for now</span>
+                        </label>
+                      </div>
+                    ) : (
+                      <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-900">
+                        None of your returned Facebook Pages have a linked Instagram Business/Creator account yet. In Facebook Page Settings → Linked Accounts → Instagram, link your Professional Instagram account, then re-run Continue with Facebook.
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={oauthSubmitting}
+                    className="cielora-ai-btn inline-flex w-full items-center justify-center gap-2 rounded-full py-3 text-sm font-bold text-white transition disabled:opacity-60"
+                  >
+                    <span>
+                      {oauthSubmitting
+                        ? "Saving Encrypted Connections…"
+                        : "Connect Selected Accounts"}
+                    </span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </>
+              )}
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // VIEW 1: INTERACTIVE META CONNECTION FLOW (REAL OAUTH + MANUAL FALLBACK)
   // ============================================================================
   if (metaFlowOpen) {
     return (
@@ -331,9 +643,7 @@ export default function IntegrationsPage() {
           <button
             type="button"
             onClick={() =>
-              metaStep === 1
-                ? setMetaFlowOpen(false)
-                : setMetaStep((s) => (s === 3 ? 2 : 1))
+              metaStep === 1 ? setMetaFlowOpen(false) : setMetaStep(1)
             }
             className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 hover:text-violet-700"
           >
@@ -407,18 +717,34 @@ export default function IntegrationsPage() {
                 })}
               </div>
 
+              {metaError && (
+                <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-left text-xs text-rose-700">
+                  {metaError}
+                </div>
+              )}
+
               <div className="mt-5 inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
                 <ShieldCheck className="h-4 w-4 text-violet-600" />
-                <span>Secure connection by Meta</span>
+                <span>Secure OAuth connection by Meta (long-lived Page tokens)</span>
               </div>
+
+              <a
+                href="/api/integrations/meta/oauth/start"
+                className="cielora-ai-btn mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full py-3 text-sm font-bold text-white transition"
+              >
+                <span>Continue with Facebook</span>
+                <ArrowRight className="h-4 w-4" />
+              </a>
 
               <button
                 type="button"
-                onClick={() => setMetaStep(2)}
-                className="cielora-ai-btn mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full py-3 text-sm font-bold text-white transition"
+                onClick={() => {
+                  setMetaError(null);
+                  setMetaStep(3);
+                }}
+                className="mt-2.5 inline-flex w-full items-center justify-center rounded-full border border-slate-200 bg-white py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
               >
-                <span>Continue with Meta</span>
-                <span className="text-base leading-none">∞</span>
+                Paste Page ID &amp; Token manually (Advanced)
               </button>
 
               <p className="mt-3 text-[11px] text-slate-400">
@@ -600,15 +926,26 @@ export default function IntegrationsPage() {
 
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    Meta Graph Access Token (optional — encrypted with AES-256-GCM)
+                    Real Meta Page Access Token (required — encrypted with AES-256-GCM)
                   </label>
                   <input
                     type="password"
+                    required
                     value={metaAccessToken}
                     onChange={(e) => setMetaAccessToken(e.target.value)}
-                    placeholder="Leave blank to use secure OAuth session token"
+                    placeholder="Paste your long-lived Page Access Token or System User Token"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:border-violet-400 focus:bg-white focus:outline-none"
                   />
+                  <p className="mt-1 text-[10.5px] text-slate-500">
+                    Tip: Prefer{" "}
+                    <a
+                      href="/api/integrations/meta/oauth/start"
+                      className="font-semibold text-violet-700 underline"
+                    >
+                      Continue with Facebook
+                    </a>{" "}
+                    to fetch your Page IDs, IG Business ID, and long-lived token automatically.
+                  </p>
                 </div>
               </div>
 

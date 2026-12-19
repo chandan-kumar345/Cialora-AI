@@ -33,6 +33,8 @@ export async function POST(request: NextRequest) {
           data: {
             userId: user.id,
             platform,
+            postType: data.postType,
+            mediaType: data.mediaType,
             title: data.title,
             content: data.content,
             mediaUrl: data.mediaUrl ?? null,

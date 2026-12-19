@@ -25,6 +25,11 @@ const AI_REPLY_SERVICE_URL = (process.env.AI_REPLY_SERVICE_URL || "")
 const AI_REPLY_SERVICE_TOKEN = (process.env.AI_REPLY_SERVICE_TOKEN || "").trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
 const AI_REPLY_MODEL = (process.env.AI_REPLY_MODEL || "gemini-3.5-flash-lite").trim();
+const APP_ORIGIN = (process.env.APP_ORIGIN || "").trim().replace(/\/$/, "");
+const CRON_SECRET = (process.env.CRON_SECRET || "").trim();
+const SOCIAL_DISPATCH_INTERVAL_MS = 60_000;
+let lastSocialDispatchAt = 0;
+let socialDispatchInFlight = false;
 
 const WA_QR_LIFETIME_MS = 60_000;
 const IDLE_POLL_MS = 1200;
@@ -1610,6 +1615,59 @@ async function resumeRegisteredSessions() {
   }
 }
 
+async function maybeDispatchSocialPosts() {
+  if (!APP_ORIGIN || !CRON_SECRET || CRON_SECRET.length < 16) return;
+  if (socialDispatchInFlight) return;
+  const now = Date.now();
+  if (now - lastSocialDispatchAt < SOCIAL_DISPATCH_INTERVAL_MS) return;
+
+  // Quick MongoDB pre-check so idle minutes make zero HTTP calls
+  const due = await db
+    .collection("SocialPost")
+    .findOne(
+      {
+        $or: [
+          { status: "SCHEDULED", scheduledAt: { $lte: new Date(now) } },
+          { status: "PROCESSING" },
+        ],
+      },
+      { projection: { _id: 1 } }
+    )
+    .catch(() => null);
+
+  lastSocialDispatchAt = now;
+  if (!due) return;
+
+  socialDispatchInFlight = true;
+  try {
+    const res = await fetch(`${APP_ORIGIN}/api/social/cron`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${CRON_SECRET}` },
+      signal: AbortSignal.timeout(55_000),
+    });
+    if (res.ok) {
+      const body = await res.json().catch(() => ({}));
+      if (body.attempted > 0) {
+        logger.info(
+          {
+            attempted: body.attempted,
+            published: body.published,
+            processing: body.processing,
+            failed: body.failed,
+          },
+          "Dispatched due social posts"
+        );
+      }
+    } else {
+      logger.warn({ status: res.status }, "Social cron endpoint returned non-OK");
+    }
+  } catch (err) {
+    logger.warn({ err: String(err) }, "Social dispatch tick failed");
+  } finally {
+    socialDispatchInFlight = false;
+  }
+}
+
 async function main() {
   if (!DATABASE_URL || !DATABASE_URL.startsWith("mongodb")) {
     throw new Error("MongoDB DATABASE_URL is required for WhatsApp bridge daemon.");
@@ -1647,6 +1705,7 @@ async function main() {
         });
         await new Promise((r) => setTimeout(r, BUSY_POLL_MS));
       } else {
+        await maybeDispatchSocialPosts();
         await new Promise((r) => setTimeout(r, IDLE_POLL_MS));
       }
     } catch (err) {

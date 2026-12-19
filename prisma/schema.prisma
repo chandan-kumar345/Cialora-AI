@@ -42,6 +42,7 @@ model User {
   integrations         IntegrationConnection[]
   notifications       Notification[]
   auditLogs           AuditLog[]
+  metaOAuthSessions   MetaOAuthSession[]
 }
 
 model Session {
@@ -130,25 +131,43 @@ model CampaignMetricDaily {
 }
 
 model SocialPost {
-  id            String    @id @default(cuid())
-  userId        String
-  platform      String
-  title         String
-  content       String
-  mediaUrl      String?
-  status        String    @default("DRAFT")
-  scheduledAt   DateTime?
-  publishedAt   DateTime?
-  likesCount    Int       @default(0)
-  commentsCount Int       @default(0)
-  sharesCount   Int       @default(0)
-  reachCount    Int       @default(0)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id             String    @id @default(cuid())
+  userId         String
+  platform       String
+  postType       String    @default("POST")
+  mediaType      String    @default("NONE")
+  title          String
+  content        String
+  mediaUrl       String?
+  status         String    @default("DRAFT")
+  externalPostId String?
+  containerId    String?
+  lastError      String?
+  scheduledAt    DateTime?
+  publishedAt    DateTime?
+  likesCount     Int       @default(0)
+  commentsCount  Int       @default(0)
+  sharesCount    Int       @default(0)
+  reachCount     Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+  @@index([status, scheduledAt])
+}
+
+model MetaOAuthSession {
+  id               String   @id @default(cuid())
+  userId           String
+  encryptedPayload String
+  expiresAt        DateTime
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
 }
 
 model AdCampaign {

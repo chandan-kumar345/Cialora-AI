@@ -206,6 +206,9 @@ export const campaignEventSchema = z.object({
   impressionsCount: z.number().int().min(0).max(100_000_000).optional().default(0),
 });
 
+export const SOCIAL_POST_TYPES = ["POST", "REEL"] as const;
+export const SOCIAL_MEDIA_TYPES = ["NONE", "IMAGE", "VIDEO"] as const;
+
 export const socialPostCreateSchema = z.object({
   platform: z.enum(["INSTAGRAM", "FACEBOOK", "LINKEDIN", "X", "YOUTUBE"]),
   platforms: z
@@ -213,6 +216,8 @@ export const socialPostCreateSchema = z.object({
     .min(1)
     .max(5)
     .optional(),
+  postType: z.enum(SOCIAL_POST_TYPES).optional().default("POST"),
+  mediaType: z.enum(SOCIAL_MEDIA_TYPES).optional().default("NONE"),
   title: z.string().trim().min(2).max(140),
   content: z.string().trim().min(2).max(5000),
   mediaUrl: optionalSafeUrlSchema,
@@ -221,6 +226,9 @@ export const socialPostCreateSchema = z.object({
 });
 
 export const socialPostUpdateSchema = socialPostCreateSchema.partial().extend({
+  status: z
+    .enum(["DRAFT", "SCHEDULED", "PROCESSING", "FAILED", "PUBLISHED"])
+    .optional(),
   likesCount: z.number().int().min(0).max(100_000_000).optional(),
   commentsCount: z.number().int().min(0).max(100_000_000).optional(),
   sharesCount: z.number().int().min(0).max(100_000_000).optional(),

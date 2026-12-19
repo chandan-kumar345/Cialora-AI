@@ -19,10 +19,15 @@ export interface WorkflowItem {
 export interface SocialPostItem {
   id: string;
   platform: string;
+  postType?: "POST" | "REEL" | string;
+  mediaType?: "NONE" | "IMAGE" | "VIDEO" | string;
   title: string;
   content: string;
   mediaUrl: string | null;
   status: string;
+  externalPostId?: string | null;
+  containerId?: string | null;
+  lastError?: string | null;
   scheduledAt: string | null;
   publishedAt: string | null;
   likesCount: number;

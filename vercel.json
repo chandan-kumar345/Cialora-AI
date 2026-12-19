@@ -2,6 +2,13 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "buildCommand": "npx prisma generate --schema=prisma/schema.mongodb.prisma && npm run build",
+  "schedules": {
+    "social-post-dispatcher": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/social/cron",
+      "requestMethod": "POST"
+    }
+  },
   "daemons": {
     "whatsapp_bridge": {
       "root": "services/whatsapp_bridge/",

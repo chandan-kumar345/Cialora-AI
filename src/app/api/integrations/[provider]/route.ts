@@ -50,6 +50,7 @@ export async function PUT(request: NextRequest, context: RouteParams) {
       },
       update: {
         displayName: data.displayName,
+        providerAccountId: data.accountId?.trim() || null,
         status: "CONNECTED",
         encryptedConfig,
         configPreview,
@@ -59,6 +60,7 @@ export async function PUT(request: NextRequest, context: RouteParams) {
         userId: user.id,
         provider: normalized,
         displayName: data.displayName,
+        providerAccountId: data.accountId?.trim() || null,
         status: "CONNECTED",
         encryptedConfig,
         configPreview,

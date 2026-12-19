@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { upload } from "@vercel/blob/client";
 import {
   AlertCircle,
   Calendar,
@@ -9,6 +10,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Film,
   Image as ImageIcon,
   Layers,
   LayoutList,
@@ -18,6 +20,7 @@ import {
   RefreshCw,
   Send,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -58,11 +61,15 @@ export default function PostSchedulerPanel({
   const { user } = useWorkspace();
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [postType, setPostType] = useState<"POST" | "REEL">("POST");
+  const [mediaType, setMediaType] = useState<"NONE" | "IMAGE" | "VIDEO">("NONE");
   const [selectedIG, setSelectedIG] = useState(true);
   const [selectedFB, setSelectedFB] = useState(true);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [scheduledFor, setScheduledFor] = useState(defaultScheduleSlot);
   const [saveMode, setSaveMode] = useState<"SCHEDULED" | "DRAFT">("SCHEDULED");
   const [previewPlatform, setPreviewPlatform] = useState<"INSTAGRAM" | "FACEBOOK">(
@@ -70,7 +77,7 @@ export default function PostSchedulerPanel({
   );
 
   const [statusFilter, setStatusFilter] = useState<
-    "ALL" | "SCHEDULED" | "PUBLISHED" | "DRAFT"
+    "ALL" | "SCHEDULED" | "PROCESSING" | "PUBLISHED" | "FAILED" | "DRAFT"
   >("ALL");
   const [viewMode, setViewMode] = useState<"list" | "calendar">("list");
 
@@ -88,6 +95,8 @@ export default function PostSchedulerPanel({
 
   const resetComposer = () => {
     setEditingId(null);
+    setPostType("POST");
+    setMediaType("NONE");
     setSelectedIG(true);
     setSelectedFB(true);
     setTitle("");
@@ -95,6 +104,53 @@ export default function PostSchedulerPanel({
     setMediaUrl("");
     setScheduledFor(defaultScheduleSlot());
     setSaveMode("SCHEDULED");
+  };
+
+  const handleMediaFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    const isVideo = file.type.startsWith("video/");
+    const isImage = file.type.startsWith("image/");
+    if (!isVideo && !isImage) {
+      onNotify("err", "Choose an image (JPG/PNG/WebP) or video (MP4/MOV/WebM).");
+      return;
+    }
+    if (postType === "REEL" && !isVideo) {
+      onNotify("err", "Reels require an MP4, MOV, or WebM video file.");
+      return;
+    }
+    if (file.size > 100 * 1024 * 1024) {
+      onNotify("err", "File must be 100 MB or smaller.");
+      return;
+    }
+
+    setUploadingMedia(true);
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const blob = await upload(safeName, file, {
+        access: "public",
+        handleUploadUrl: "/api/social/upload",
+      });
+      setMediaUrl(blob.url);
+      setMediaType(isVideo ? "VIDEO" : "IMAGE");
+      onNotify(
+        "ok",
+        `Uploaded ${isVideo ? "video" : "image"} to cloud storage.`
+      );
+    } catch (err) {
+      onNotify(
+        "err",
+        err instanceof Error
+          ? err.message
+          : "Upload failed. You can also paste a public HTTPS media URL."
+      );
+    } finally {
+      setUploadingMedia(false);
+    }
   };
 
   const filteredPosts = useMemo(() => {
@@ -148,6 +204,35 @@ export default function PostSchedulerPanel({
       onNotify("err", "Pick a date and time to schedule this post.");
       return;
     }
+    const cleanMedia = mediaUrl.trim();
+    const inferredMediaType: "NONE" | "IMAGE" | "VIDEO" =
+      postType === "REEL"
+        ? "VIDEO"
+        : !cleanMedia
+          ? "NONE"
+          : mediaType === "VIDEO" ||
+              /\.(mp4|mov|m4v|webm)(\?.*)?$/i.test(cleanMedia)
+            ? "VIDEO"
+            : "IMAGE";
+
+    if (postType === "REEL" && !/^https:\/\//i.test(cleanMedia)) {
+      onNotify(
+        "err",
+        "Upload a Reel video (MP4/MOV) or paste a public HTTPS video URL."
+      );
+      return;
+    }
+    if (
+      saveMode === "SCHEDULED" &&
+      selectedIG &&
+      !/^https:\/\//i.test(cleanMedia)
+    ) {
+      onNotify(
+        "err",
+        "Instagram requires an uploaded image/video or a public HTTPS media URL."
+      );
+      return;
+    }
 
     setSaving(true);
     try {
@@ -162,9 +247,11 @@ export default function PostSchedulerPanel({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             platform: platforms[0],
+            postType,
+            mediaType: inferredMediaType,
             title: title.trim(),
             content: content.trim(),
-            mediaUrl: mediaUrl.trim() || null,
+            mediaUrl: cleanMedia || null,
             status: saveMode,
             scheduledAt: isoDate,
           }),
@@ -179,9 +266,11 @@ export default function PostSchedulerPanel({
           body: JSON.stringify({
             platform: platforms[0],
             platforms,
+            postType,
+            mediaType: inferredMediaType,
             title: title.trim(),
             content: content.trim(),
-            mediaUrl: mediaUrl.trim() || undefined,
+            mediaUrl: cleanMedia || undefined,
             status: saveMode,
             scheduledAt: isoDate,
           }),
@@ -191,7 +280,7 @@ export default function PostSchedulerPanel({
         onNotify(
           "ok",
           saveMode === "SCHEDULED"
-            ? `Scheduled across ${platforms.join(" & ")}.`
+            ? `Scheduled ${postType === "REEL" ? "Reel" : "Post"} across ${platforms.join(" & ")}.`
             : `Saved draft for ${platforms.join(" & ")}.`
         );
       }
@@ -215,22 +304,37 @@ export default function PostSchedulerPanel({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Dispatch failed.");
-      const { attempted, published, failed, skippedNoConnection, details } = data;
+      const {
+        attempted,
+        published,
+        processing = 0,
+        failed,
+        skippedNoConnection,
+        details,
+      } = data;
       if (attempted === 0) {
-        onNotify("ok", "No scheduled posts are due right now.");
-      } else if (published > 0 && failed === 0 && skippedNoConnection === 0) {
-        onNotify("ok", `Published ${published} post${published > 1 ? "s" : ""} via Meta API.`);
+        onNotify("ok", "No scheduled posts or Reels are due right now.");
+      } else if (
+        published > 0 &&
+        processing === 0 &&
+        failed === 0 &&
+        skippedNoConnection === 0
+      ) {
+        onNotify(
+          "ok",
+          `Published ${published} item${published > 1 ? "s" : ""} via Meta Graph API.`
+        );
       } else {
         const firstReason =
           details?.find((d: { reason?: string }) => d.reason)?.reason ?? "";
         setDispatchNote(
-          `Checked ${attempted}: ${published} published, ${skippedNoConnection} awaiting platform token, ${failed} failed.${
+          `Checked ${attempted}: ${published} published, ${processing} processing, ${skippedNoConnection} awaiting account connection, ${failed} failed.${
             firstReason ? ` (${firstReason})` : ""
           }`
         );
         onNotify(
           failed > 0 ? "err" : "ok",
-          `Dispatched ${attempted}: ${published} live, ${skippedNoConnection} skipped, ${failed} failed.`
+          `Dispatched ${attempted}: ${published} live, ${processing} processing, ${skippedNoConnection} skipped, ${failed} failed.`
         );
       }
       await onChanged();
@@ -276,6 +380,16 @@ export default function PostSchedulerPanel({
 
   const startEdit = (post: SocialPostItem) => {
     setEditingId(post.id);
+    setPostType(post.postType === "REEL" ? "REEL" : "POST");
+    setMediaType(
+      post.mediaType === "VIDEO" || post.mediaType === "IMAGE"
+        ? post.mediaType
+        : post.postType === "REEL"
+          ? "VIDEO"
+          : post.mediaUrl
+            ? "IMAGE"
+            : "NONE"
+    );
     setSelectedIG(post.platform === "INSTAGRAM");
     setSelectedFB(post.platform === "FACEBOOK");
     setPreviewPlatform(post.platform === "FACEBOOK" ? "FACEBOOK" : "INSTAGRAM");
@@ -289,6 +403,16 @@ export default function PostSchedulerPanel({
 
   const duplicatePost = (post: SocialPostItem) => {
     setEditingId(null);
+    setPostType(post.postType === "REEL" ? "REEL" : "POST");
+    setMediaType(
+      post.mediaType === "VIDEO" || post.mediaType === "IMAGE"
+        ? post.mediaType
+        : post.postType === "REEL"
+          ? "VIDEO"
+          : post.mediaUrl
+            ? "IMAGE"
+            : "NONE"
+    );
     setSelectedIG(true);
     setSelectedFB(true);
     setTitle(`${post.title} (Copy)`.slice(0, 140));
@@ -300,6 +424,10 @@ export default function PostSchedulerPanel({
   };
 
   const validPreviewMedia = /^https?:\/\//i.test(mediaUrl.trim());
+  const previewIsVideo =
+    postType === "REEL" ||
+    mediaType === "VIDEO" ||
+    /\.(mp4|mov|m4v|webm)(\?.*)?$/i.test(mediaUrl.trim());
 
   return (
     <div className="space-y-5">
@@ -333,7 +461,7 @@ export default function PostSchedulerPanel({
             </span>
           </div>
           <span className="text-[11px] text-slate-500">
-            Timezone:{" "}
+            Auto-publishes on schedule (~1 min) ·{" "}
             <strong className="font-semibold text-slate-700">
               {user?.timezone || "UTC"}
             </strong>
@@ -410,6 +538,40 @@ export default function PostSchedulerPanel({
                 Cancel edit
               </button>
             )}
+          </div>
+
+          {/* Post Type Toggle: Feed Post vs Reel */}
+          <div className="jelly-segmented grid grid-cols-2 gap-1.5 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setPostType("POST");
+                if (mediaType === "VIDEO" && !mediaUrl) setMediaType("NONE");
+              }}
+              className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-full py-2 text-xs font-extrabold transition ${
+                postType === "POST"
+                  ? "jelly-pill-active"
+                  : "text-violet-800/75 hover:text-[#180C3D]"
+              }`}
+            >
+              <ImageIcon className="h-3.5 w-3.5" />
+              Feed Post
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPostType("REEL");
+                setMediaType("VIDEO");
+              }}
+              className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-full py-2 text-xs font-extrabold transition ${
+                postType === "REEL"
+                  ? "jelly-pill-active"
+                  : "text-violet-800/75 hover:text-[#180C3D]"
+              }`}
+            >
+              <Film className="h-3.5 w-3.5" />
+              Reel (9:16 Video)
+            </button>
           </div>
 
           {/* Channel toggles */}
@@ -521,19 +683,71 @@ export default function PostSchedulerPanel({
               />
             </label>
 
-            <label className="block sm:col-span-2">
-              <span className="font-display mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-[#4C1D95]">
-                <ImageIcon className="h-3.5 w-3.5 text-fuchsia-600" />
-                Media Image URL <span className="font-sans font-semibold text-violet-500">(HTTPS)</span>
-              </span>
+            <div className="space-y-2 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-display flex items-center gap-1.5 text-xs tracking-wide text-[#4C1D95]">
+                  {postType === "REEL" ? (
+                    <Film className="h-3.5 w-3.5 text-fuchsia-600" />
+                  ) : (
+                    <ImageIcon className="h-3.5 w-3.5 text-fuchsia-600" />
+                  )}
+                  {postType === "REEL"
+                    ? "Reel Video (MP4 / MOV, up to 100 MB)"
+                    : "Media Image or Video (HTTPS)"}
+                </span>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={
+                    postType === "REEL"
+                      ? "video/mp4,video/quicktime,video/webm"
+                      : "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime"
+                  }
+                  onChange={(e) => void handleMediaFileChange(e)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingMedia}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold text-[#4C1D95] disabled:opacity-50"
+                >
+                  {uploadingMedia ? (
+                    <RefreshCw className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Upload className="h-3 w-3" />
+                  )}
+                  {uploadingMedia
+                    ? "Uploading…"
+                    : postType === "REEL"
+                      ? "Upload Reel Video"
+                      : "Upload Photo / Video"}
+                </button>
+              </div>
               <input
                 type="url"
                 value={mediaUrl}
-                onChange={(e) => setMediaUrl(e.target.value)}
-                placeholder="https://your-cdn.com/post-creative.jpg"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setMediaUrl(val);
+                  if (postType === "REEL") {
+                    setMediaType("VIDEO");
+                  } else if (!val.trim()) {
+                    setMediaType("NONE");
+                  } else if (/\.(mp4|mov|m4v|webm)(\?.*)?$/i.test(val)) {
+                    setMediaType("VIDEO");
+                  } else {
+                    setMediaType("IMAGE");
+                  }
+                }}
+                placeholder={
+                  postType === "REEL"
+                    ? "https://...public-reel.mp4 (or click Upload Reel Video)"
+                    : "https://your-cdn.com/post-creative.jpg (or click Upload)"
+                }
                 className="jelly-input w-full rounded-full px-4 py-3 text-sm placeholder:text-slate-400"
               />
-            </label>
+            </div>
 
             <label className="block">
               <span className="font-display mb-1.5 block text-xs tracking-wide text-[#4C1D95]">
@@ -596,7 +810,9 @@ export default function PostSchedulerPanel({
                 {editingId
                   ? "Save Changes"
                   : saveMode === "SCHEDULED"
-                    ? "Schedule Post"
+                    ? postType === "REEL"
+                      ? "Schedule Reel"
+                      : "Schedule Post"
                     : "Save Draft"}
               </span>
             </button>
@@ -653,26 +869,52 @@ export default function PostSchedulerPanel({
                 </div>
               </div>
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                {previewPlatform === "INSTAGRAM" ? "Feed" : "Page"}
+                {postType === "REEL"
+                  ? "Reel · 9:16"
+                  : previewPlatform === "INSTAGRAM"
+                    ? "Feed"
+                    : "Page"}
               </span>
             </div>
 
             {validPreviewMedia ? (
-              <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={mediaUrl.trim()}
-                  alt="Post preview"
-                  className="h-full w-full object-cover"
-                />
-              </div>
+              previewIsVideo ? (
+                <div className="relative mx-auto aspect-[9/16] max-h-[340px] w-full overflow-hidden bg-slate-950">
+                  <video
+                    src={mediaUrl.trim()}
+                    controls
+                    playsInline
+                    muted
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              ) : (
+                <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={mediaUrl.trim()}
+                    alt="Post preview"
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              )
             ) : (
-              <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-violet-50 via-fuchsia-50 to-sky-50 px-6 text-center">
-                <ImageIcon className="h-8 w-8 text-violet-300" />
+              <div
+                className={`flex w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-violet-50 via-fuchsia-50 to-sky-50 px-6 text-center ${
+                  postType === "REEL" ? "aspect-[9/16] max-h-[300px]" : "aspect-[4/3]"
+                }`}
+              >
+                {postType === "REEL" ? (
+                  <Film className="h-8 w-8 text-violet-300" />
+                ) : (
+                  <ImageIcon className="h-8 w-8 text-violet-300" />
+                )}
                 <p className="text-xs font-semibold text-violet-600/80">
-                  {previewPlatform === "INSTAGRAM"
-                    ? "Add an HTTPS image URL for Instagram publishing"
-                    : "Optional image preview appears here"}
+                  {postType === "REEL"
+                    ? "Upload an MP4/MOV Reel video (9:16) or paste an HTTPS video URL"
+                    : previewPlatform === "INSTAGRAM"
+                      ? "Upload a photo/video or add an HTTPS URL for Instagram publishing"
+                      : "Optional image/video preview appears here"}
                 </p>
               </div>
             )}
@@ -694,7 +936,7 @@ export default function PostSchedulerPanel({
       <section className="jelly-surface p-5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            {(["ALL", "SCHEDULED", "PUBLISHED", "DRAFT"] as const).map((tab) => {
+            {(["ALL", "SCHEDULED", "PROCESSING", "PUBLISHED", "FAILED", "DRAFT"] as const).map((tab) => {
               const count =
                 tab === "ALL"
                   ? posts.length
@@ -843,15 +1085,25 @@ function PostQueueCard({
             <h4 className="truncate text-sm font-extrabold text-slate-900">
               {post.title}
             </h4>
+            {post.postType === "REEL" && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-100 px-2 py-0.5 text-[10px] font-bold text-fuchsia-700">
+                <Film className="h-2.5 w-2.5" />
+                REEL
+              </span>
+            )}
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                 post.status === "PUBLISHED"
                   ? "bg-emerald-100 text-emerald-700"
-                  : isDue
-                    ? "bg-amber-100 text-amber-800"
-                    : post.status === "SCHEDULED"
-                      ? "bg-violet-100 text-violet-700"
-                      : "bg-slate-100 text-slate-600"
+                  : post.status === "FAILED"
+                    ? "bg-rose-100 text-rose-700"
+                    : post.status === "PROCESSING" || post.status === "PUBLISHING"
+                      ? "bg-sky-100 text-sky-700"
+                      : isDue
+                        ? "bg-amber-100 text-amber-800"
+                        : post.status === "SCHEDULED"
+                          ? "bg-violet-100 text-violet-700"
+                          : "bg-slate-100 text-slate-600"
               }`}
             >
               {isDue ? "Due" : post.status}
@@ -860,10 +1112,17 @@ function PostQueueCard({
           <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-600">
             {post.content}
           </p>
-          <p className="mt-1.5 flex items-center gap-1 text-[11px] text-slate-500">
+          {post.lastError && post.status !== "PUBLISHED" && (
+            <p className="mt-1 rounded-lg bg-rose-50 px-2.5 py-1 text-[10.5px] font-medium text-rose-700">
+              {post.lastError}
+            </p>
+          )}
+          <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
             <Clock className="h-3 w-3" />
             {post.status === "PUBLISHED" && post.publishedAt
-              ? `Published ${formatDate(post.publishedAt, timezone, locale)}`
+              ? `Published ${formatDate(post.publishedAt, timezone, locale)}${
+                  post.externalPostId ? ` · ID: ${post.externalPostId}` : ""
+                }`
               : post.scheduledAt
                 ? `Scheduled ${new Date(post.scheduledAt).toLocaleString(locale, {
                     timeZone: timezone,
@@ -887,7 +1146,11 @@ function PostQueueCard({
               className="jelly-btn-violet inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold disabled:opacity-50"
             >
               <Send className="h-3 w-3" />
-              Publish via Meta
+              {post.status === "FAILED"
+                ? "Retry via Meta"
+                : post.status === "PROCESSING"
+                  ? "Check Reel Status"
+                  : "Publish via Meta"}
             </button>
             <button
               type="button"

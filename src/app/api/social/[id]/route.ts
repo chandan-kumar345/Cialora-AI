@@ -21,12 +21,17 @@ export async function PATCH(request: NextRequest, context: RouteParams) {
       where: { id: existing.id },
       data: {
         ...(data.platform !== undefined ? { platform: data.platform } : {}),
+        ...(data.postType !== undefined ? { postType: data.postType } : {}),
+        ...(data.mediaType !== undefined ? { mediaType: data.mediaType } : {}),
         ...(data.title !== undefined ? { title: data.title } : {}),
         ...(data.content !== undefined ? { content: data.content } : {}),
         ...(data.mediaUrl !== undefined ? { mediaUrl: data.mediaUrl ?? null } : {}),
         ...(data.status !== undefined
           ? {
               status: data.status,
+              ...(data.status === "SCHEDULED"
+                ? { lastError: null, containerId: null }
+                : {}),
               publishedAt:
                 data.status === "PUBLISHED" && !existing.publishedAt
                   ? new Date()
