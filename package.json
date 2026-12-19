@@ -13,6 +13,8 @@
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
+    "db:generate:mongo": "prisma generate --schema=prisma/schema.mongodb.prisma",
+    "db:push:mongo": "prisma db push --schema=prisma/schema.mongodb.prisma",
     "test": "node --test --import tsx tests/**/*.test.ts"
   },
   "dependencies": {

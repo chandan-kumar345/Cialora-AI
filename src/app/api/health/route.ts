@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 
 export async function GET() {
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    await prisma.user.count({ take: 1 });
     return NextResponse.json({
       status: "ok",
       service: "cielora-ai",

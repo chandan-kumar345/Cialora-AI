@@ -1,11 +1,3 @@
-databases:
-  - name: cielora-postgres
-    databaseName: cielora_ai
-    user: cielora
-    plan: free
-    region: oregon
-    postgresMajorVersion: "16"
-
 services:
   - type: web
     name: cielora-ai-reply

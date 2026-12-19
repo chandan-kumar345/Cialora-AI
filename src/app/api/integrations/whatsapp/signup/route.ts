@@ -117,6 +117,20 @@ export async function POST(request: NextRequest) {
       return apiError("Unable to reach Meta. Restart signup and try again.", 502);
     }
     const provider = "WHATSAPP_CLOUD";
+    const claimedByOther = await prisma.integrationConnection.findFirst({
+      where: {
+        provider,
+        providerAccountId: phoneNumberId,
+        NOT: { userId: user.id },
+      },
+      select: { id: true },
+    });
+    if (claimedByOther) {
+      return apiError(
+        "This WhatsApp phone number is already connected to another workspace.",
+        409
+      );
+    }
     const data = {
       providerAccountId: phoneNumberId,
       encryptedConfig: encryptSecret(JSON.stringify({ apiKey: token, accountId: phoneNumberId, wabaId, solutionId: config.solutionId })),
