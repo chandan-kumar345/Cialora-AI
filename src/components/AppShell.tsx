@@ -909,22 +909,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="flex-1 px-4 pb-6 pt-1.5 sm:px-6">{children}</main>
       </div>
 
-      {/* Cielora AI Assistant Drawer */}
+      {/* Cielora AI Assistant Drawer — Jelly Pearl-Pink Style */}
       {aiOpen && (
         <div className="fixed inset-0 z-50 flex justify-end">
           <div
-            className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#1a0d3d]/35 backdrop-blur-[3px]"
             onClick={closeAiAssistant}
           />
-          <div className="relative z-10 flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+          <div className="relative z-10 flex h-full w-full max-w-md flex-col overflow-hidden border-l-2 border-pink-200/80 bg-gradient-to-b from-[#FAF6FF] via-[#FFF7FB] to-[#F4EDFF] shadow-[-18px_0_48px_-16px_rgba(109,40,217,0.28)]">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full bg-pink-200/50 blur-3xl"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-20 -left-16 h-44 w-44 rounded-full bg-violet-200/50 blur-3xl"
+            />
+
+            {/* Header */}
+            <div className="relative flex items-center justify-between border-b border-pink-200/60 bg-white/70 px-5 py-4 backdrop-blur-md">
               <div className="flex items-center gap-3">
-                <BotEmblem size="sm" />
+                <span className="flex h-10 w-10 items-center justify-center rounded-2xl border-2 border-white bg-gradient-to-br from-pink-100 to-violet-100 shadow-sm">
+                  <BotEmblem size="sm" />
+                </span>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">
+                  <h2 className="jelly-text-display text-lg text-[#160A36]">
                     Cielora AI Assistant
                   </h2>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] font-medium text-[#4A337D]">
                     Grounded strictly in {user.workspaceName}&apos;s live API data
                   </p>
                 </div>
@@ -933,24 +945,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 aria-label="Close AI Assistant"
                 onClick={closeAiAssistant}
-                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="jelly-btn-icon cursor-pointer rounded-full p-2 text-[#4A337D]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4.5 w-4.5" />
               </button>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto p-5">
+            {/* Body */}
+            <div className="relative flex-1 space-y-3.5 overflow-y-auto p-5">
               {aiMessages.length === 0 && (
-                <div className="rounded-2xl border border-violet-100 bg-violet-50/60 p-4 text-xs leading-relaxed text-slate-700">
-                  <div className="flex items-center gap-1.5 font-bold text-violet-700">
-                    <Sparkles className="h-4 w-4" />
+                <div className="jelly-card-violet rounded-[26px] p-5 text-xs leading-relaxed text-[#3B2168]">
+                  <div className="font-display flex items-center gap-1.5 text-sm text-[#4C1D95]">
+                    <Sparkles className="h-4 w-4 text-fuchsia-600" />
                     <span>Ask anything about your workspace</span>
                   </div>
-                  <p className="mt-1.5">
+                  <p className="mt-1.5 font-medium text-[#4A337D]">
                     I analyze your isolated campaigns, delivery rates, CRM leads,
                     and automations without guessing or inventing metrics.
                   </p>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
+                  <div className="mt-3.5 flex flex-wrap gap-2">
                     {[
                       "Summarize my last 30 days performance",
                       "Draft a WhatsApp launch campaign",
@@ -960,7 +973,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         key={q}
                         type="button"
                         onClick={() => setAiPrompt(q)}
-                        className="rounded-full border border-violet-200 bg-white px-2.5 py-1 text-[11px] font-medium text-violet-700 hover:bg-violet-50"
+                        className="jelly-pill cursor-pointer rounded-full px-3.5 py-1.5 text-left text-[11px] text-[#160A36]"
                       >
                         {q}
                       </button>
@@ -972,37 +985,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {aiMessages.map((msg, idx) => (
                 <div
                   key={idx}
-                  className={`rounded-2xl px-4 py-3 text-xs leading-relaxed whitespace-pre-line ${
+                  className={`rounded-[24px] px-4 py-3 text-xs leading-relaxed whitespace-pre-line ${
                     msg.role === "user"
-                      ? "ml-8 bg-violet-600 text-white"
-                      : "mr-4 border border-slate-200 bg-slate-50 text-slate-800"
+                      ? "jelly-bubble-out ml-8 rounded-br-md"
+                      : "jelly-bubble-in mr-4 rounded-bl-md"
                   }`}
                 >
                   {msg.text}
                 </div>
               ))}
               {aiLoading && (
-                <div className="mr-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
-                  Analyzing live workspace metrics...
+                <div className="jelly-bubble-in mr-4 rounded-[24px] rounded-bl-md px-4 py-3 text-xs text-[#4A337D]">
+                  Analyzing live workspace metrics…
                 </div>
               )}
             </div>
 
+            {/* Composer */}
             <form
               onSubmit={handleAskAi}
-              className="border-t border-slate-100 p-4 flex gap-2"
+              className="relative flex items-center gap-2.5 border-t border-pink-200/60 bg-white/75 p-4 backdrop-blur-md"
             >
               <input
                 type="text"
                 value={aiPrompt}
                 onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder="Ask Cielora AI for insights or copy..."
-                className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs focus:border-violet-500 focus:bg-white focus:outline-none"
+                placeholder="Ask Cielora AI for insights or copy…"
+                className="jelly-input flex-1 rounded-full px-4 py-3 text-xs"
               />
               <button
                 type="submit"
                 disabled={aiLoading || !aiPrompt.trim()}
-                className="cielora-ai-btn inline-flex items-center justify-center rounded-xl px-4 text-xs font-semibold text-white disabled:opacity-50"
+                aria-label="Send message"
+                className="jelly-pill-active inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full disabled:opacity-50"
               >
                 <Send className="h-4 w-4" />
               </button>
