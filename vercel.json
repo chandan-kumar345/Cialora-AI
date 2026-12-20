@@ -7,6 +7,11 @@
       "schedule": "*/15 * * * *",
       "path": "/api/social/cron",
       "requestMethod": "POST"
+    },
+    "ads-spend-sync": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/ads/cron",
+      "requestMethod": "POST"
     }
   },
   "daemons": {

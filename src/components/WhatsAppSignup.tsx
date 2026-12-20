@@ -29,10 +29,12 @@ type SignupSessionMessage = {
     business_id?: string;
     waba_id?: string;
     messaging_account_ids?: string[];
+    primary_waac_ids?: string[];
     phone_number_id?: string;
     is_on_biz_app?: boolean;
     current_step?: string;
     error_code?: string | number;
+    error_message?: string;
     session_id?: string;
     timestamp?: string | number;
   };
@@ -155,18 +157,35 @@ export default function WhatsAppSignup({ onConnected }: { onConnected: () => voi
       recordSessionEvent(message);
       if (
         message.event === "FINISH" ||
-        message.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING"
+        message.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" ||
+        message.event === "FINISH_ONLY_WABA" ||
+        message.event === "FINISH_GRANT_ONLY_API_ACCESS"
       ) {
         attempt.wabaId =
-          message.data?.waba_id ?? message.data?.messaging_account_ids?.[0];
+          message.data?.waba_id ??
+          message.data?.messaging_account_ids?.[0] ??
+          message.data?.primary_waac_ids?.[0];
         attempt.phoneNumberId = message.data?.phone_number_id;
         if (!attempt.wabaId) {
           fail("Complete signup with a WhatsApp Business account.");
         } else {
           void finish(attempt);
         }
-      } else if (message.event === "CANCEL" || message.event === "ERROR") {
-        fail("Facebook signup did not complete. You can try again.");
+      } else if (message.event === "CANCEL") {
+        const step = message.data?.current_step
+          ? ` (stopped at: ${message.data.current_step})`
+          : "";
+        fail(`Facebook signup was cancelled before completing${step}. You can try again.`);
+      } else if (message.event === "ERROR") {
+        const detail = [
+          message.data?.error_code !== undefined ? `code ${message.data.error_code}` : "",
+          message.data?.error_message || "",
+        ]
+          .filter(Boolean)
+          .join(": ");
+        fail(
+          `Facebook signup returned an error${detail ? ` (${detail})` : ""}. Please verify your Meta App setup and try again.`
+        );
       }
     }
     window.addEventListener("message", receive);
@@ -232,14 +251,16 @@ export default function WhatsAppSignup({ onConnected }: { onConnected: () => voi
       sdk.current.login(
         (response) => {
           if (active.current !== attempt) return;
-          attempt.code = response.authResponse?.code;
+          attempt.code = response?.authResponse?.code;
           if (!attempt.code) {
-            return fail("Facebook login was closed before authorization.");
+            return fail(
+              "Facebook login closed without returning an authorization code. If using Brave or a popup blocker, turn off Shields / allow pop-ups for this site and check that Login with the JavaScript SDK is enabled in Meta."
+            );
           }
           clearTimeout(attempt.timer);
           attempt.timer = window.setTimeout(
-            () => fail("Facebook did not return the phone number. Retry signup."),
-            15000
+            () => fail("Facebook did not send the WhatsApp account ID back. Retry signup or use Enter credentials manually."),
+            20000
           );
           void finish(attempt);
         },
@@ -344,7 +365,7 @@ export default function WhatsAppSignup({ onConnected }: { onConnected: () => voi
       {originInfo.isHttps && config && (
         <p className="text-[11px] text-slate-500">
           Meta App ID <span className="font-mono font-semibold text-slate-700">{config.appId}</span>: ensure{" "}
-          <span className="font-mono">{originInfo.origin}/</span> is listed under Allowed Domains for the JavaScript SDK.
+          <span className="font-mono">{originInfo.origin}</span> is listed under Allowed Domains for the JavaScript SDK, and disable ad/tracker blockers (e.g., Brave Shields) if the popup does not complete.
         </p>
       )}
       {loadingConfig && (

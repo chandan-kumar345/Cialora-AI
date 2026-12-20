@@ -40,6 +40,8 @@ model User {
   whatsappChats        WhatsAppChat[]
   whatsappChatMessages WhatsAppChatMessage[]
   integrations         IntegrationConnection[]
+  walletAccount        WalletAccount?
+  walletTransactions   WalletTransaction[]
   notifications       Notification[]
   auditLogs           AuditLog[]
   metaOAuthSessions   MetaOAuthSession[]
@@ -178,12 +180,33 @@ model AdCampaign {
   platform         String
   objective        String
   status           String    @default("DRAFT")
+  billingMode      String    @default("TRACK_ONLY")
+  adAccountId      String?
+  metaCampaignId   String?
+  metaAdSetId      String?
+  metaCreativeId   String?
+  metaAdId         String?
+  pageId           String?
+  instagramActorId String?
+  placementsJson   String?
+  headline         String?
+  primaryText      String?
+  destinationUrl   String?
+  callToAction     String?
+  mediaUrl         String?
+  targetingJson    String?
   dailyBudgetCents Float     @default(0)
+  lifetimeCapCents Float     @default(0)
+  reservedCents    Float     @default(0)
+  billedSpendCents Float     @default(0)
   spendCents       Float     @default(0)
   impressionsCount Int       @default(0)
   clicksCount      Int       @default(0)
   conversionsCount Int       @default(0)
   revenueCents     Float     @default(0)
+  syncStatus       String    @default("LOCAL")
+  lastError        String?
+  lastSyncedAt     DateTime?
   startDate        DateTime?
   endDate          DateTime?
   createdAt        DateTime  @default(now())
@@ -192,6 +215,47 @@ model AdCampaign {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status])
+  @@index([syncStatus, status])
+}
+
+model WalletAccount {
+  id                 String   @id @default(cuid())
+  userId             String   @unique
+  currency           String   @default("USD")
+  balanceCents       Float    @default(0)
+  reservedCents      Float    @default(0)
+  totalToppedUpCents Float    @default(0)
+  totalSpentCents    Float    @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions WalletTransaction[]
+}
+
+model WalletTransaction {
+  id                String   @id @default(cuid())
+  userId            String
+  walletId          String
+  type              String
+  status            String   @default("COMPLETED")
+  amountCents       Float
+  currency          String
+  balanceAfterCents Float
+  provider          String?
+  externalRef       String?
+  idempotencyKey    String   @unique
+  adCampaignId      String?
+  description       String
+  metadataJson      String?
+  createdAt         DateTime @default(now())
+
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallet WalletAccount @relation(fields: [walletId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([walletId, createdAt])
+  @@index([externalRef])
 }
 
 model BulkMessage {

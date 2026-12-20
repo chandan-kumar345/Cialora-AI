@@ -65,6 +65,16 @@ interface MetaOAuthPageOption {
   } | null;
 }
 
+interface MetaOAuthAdAccountOption {
+  id: string;
+  accountId: string;
+  name: string;
+  currency: string;
+  accountStatus: number;
+  amountSpent: string | null;
+  spendCap: string | null;
+}
+
 const META_OAUTH_ERROR_MESSAGES: Record<string, string> = {
   meta_not_configured:
     "Meta OAuth is not configured on the server yet (META_APP_ID / META_APP_SECRET missing).",
@@ -122,8 +132,10 @@ export default function IntegrationsPage() {
   const [oauthLoading, setOauthLoading] = useState(false);
   const [oauthSessionId, setOauthSessionId] = useState<string | null>(null);
   const [oauthPages, setOauthPages] = useState<MetaOAuthPageOption[]>([]);
+  const [oauthAdAccounts, setOauthAdAccounts] = useState<MetaOAuthAdAccountOption[]>([]);
   const [selectedFbPageId, setSelectedFbPageId] = useState<string>("");
   const [selectedIgPageId, setSelectedIgPageId] = useState<string>("");
+  const [selectedAdAccountId, setSelectedAdAccountId] = useState<string>("");
   const [oauthError, setOauthError] = useState<string | null>(null);
   const [oauthSubmitting, setOauthSubmitting] = useState(false);
 
@@ -195,12 +207,16 @@ export default function IntegrationsPage() {
               "Your Meta login session expired. Click Continue with Facebook again."
             );
           }
-          const pages = data.pages as MetaOAuthPageOption[];
+          const pages = (data.pages ?? []) as MetaOAuthPageOption[];
+          const adAccounts = (data.adAccounts ?? []) as MetaOAuthAdAccountOption[];
           setOauthSessionId(data.sessionId);
           setOauthPages(pages);
+          setOauthAdAccounts(adAccounts);
           setSelectedFbPageId(pages[0]?.id || "");
           const firstWithIg = pages.find((p) => Boolean(p.instagram?.id));
           setSelectedIgPageId(firstWithIg?.id || "");
+          const activeAdAcc = adAccounts.find((a) => a.accountStatus === 1);
+          setSelectedAdAccountId(activeAdAcc?.id || adAccounts[0]?.id || "");
         })
         .catch((err) => {
           setOauthError(
@@ -216,8 +232,10 @@ export default function IntegrationsPage() {
   const handleCompleteMetaOAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!oauthSessionId) return;
-    if (!selectedFbPageId && !selectedIgPageId) {
-      setOauthError("Select at least one Facebook Page or Instagram account.");
+    if (!selectedFbPageId && !selectedIgPageId && !selectedAdAccountId) {
+      setOauthError(
+        "Select at least one Facebook Page, Instagram account, or Meta Ad Account."
+      );
       return;
     }
     setOauthError(null);
@@ -230,6 +248,7 @@ export default function IntegrationsPage() {
           sessionId: oauthSessionId,
           facebookPageId: selectedFbPageId || null,
           instagramPageId: selectedIgPageId || null,
+          metaAdAccountId: selectedAdAccountId || null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -240,11 +259,15 @@ export default function IntegrationsPage() {
       setOauthPickerOpen(false);
       setOauthSessionId(null);
       setOauthPages([]);
+      setOauthAdAccounts([]);
+      setSelectedAdAccountId("");
       setMetaDetailOpen(true);
       setActiveTab("connected");
       await loadIntegrations();
       showToast(
-        "Real Facebook & Instagram accounts connected with encrypted long-lived tokens."
+        selectedAdAccountId
+          ? "Meta Page, Instagram & Ad Account connected with encrypted tokens."
+          : "Real Facebook & Instagram accounts connected with encrypted long-lived tokens."
       );
     } finally {
       setOauthSubmitting(false);
@@ -470,7 +493,7 @@ export default function IntegrationsPage() {
           <span>Back to Integrations</span>
         </button>
 
-        <div className="overflow-hidden rounded-[26px] border border-violet-100 bg-white p-6 shadow-[0_14px_40px_-14px_rgba(91,33,182,0.16)] sm:p-8">
+        <div className="overflow-hidden rounded-[22px] border border-violet-100 bg-white p-4 shadow-[0_14px_40px_-14px_rgba(91,33,182,0.16)] sm:rounded-[26px] sm:p-8">
           <div className="text-center">
             <div className="mx-auto inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700">
               <CheckCircle2 className="h-4 w-4" />
@@ -497,11 +520,11 @@ export default function IntegrationsPage() {
                 </div>
               )}
 
-              {oauthPages.length === 0 ? (
+              {oauthPages.length === 0 && oauthAdAccounts.length === 0 ? (
                 <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center text-xs text-amber-900">
-                  <p>No active Pages available from this login session.</p>
+                  <p>No active Pages or Ad Accounts available from this login session.</p>
                   <a
-                    href="/api/integrations/meta/oauth/start"
+                    href="/api/integrations/meta/oauth/start?include_ads=1"
                     className="cielora-ai-btn inline-flex items-center justify-center gap-2 rounded-full px-5 py-2 text-xs font-bold text-white"
                   >
                     Continue with Facebook Again
@@ -509,7 +532,8 @@ export default function IntegrationsPage() {
                 </div>
               ) : (
                 <>
-                  <div className="rounded-2xl border border-slate-200/90 bg-[#FAF9FE] p-4">
+                  {oauthPages.length > 0 && (
+                    <div className="rounded-2xl border border-slate-200/90 bg-[#FAF9FE] p-4">
                     <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-slate-900">
                       <FacebookBrandBadge size="xs" />
                       <span>Facebook Page (for Feed Posts &amp; Reels)</span>
@@ -556,8 +580,10 @@ export default function IntegrationsPage() {
                       </label>
                     </div>
                   </div>
+                  )}
 
-                  <div className="rounded-2xl border border-slate-200/90 bg-[#FAF9FE] p-4">
+                  {oauthPages.length > 0 && (
+                    <div className="rounded-2xl border border-slate-200/90 bg-[#FAF9FE] p-4">
                     <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-slate-900">
                       <InstagramBrandBadge size="xs" />
                       <span>Instagram Business Account (linked to Page)</span>
@@ -611,6 +637,57 @@ export default function IntegrationsPage() {
                       </p>
                     )}
                   </div>
+                  )}
+
+                  {oauthAdAccounts.length > 0 && (
+                    <div className="rounded-2xl border border-slate-200/90 bg-[#FAF9FE] p-4">
+                      <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-slate-900">
+                        <BarChart2 className="h-4 w-4 text-sky-600" />
+                        <span>Meta Ad Account (for Running Paid Ads)</span>
+                      </div>
+                      <div className="space-y-2">
+                        {oauthAdAccounts.map((acc) => (
+                          <label
+                            key={acc.id}
+                            className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs ${
+                              selectedAdAccountId === acc.id
+                                ? "border-sky-400 bg-white ring-1 ring-sky-200"
+                                : "border-slate-200 bg-white/70"
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <input
+                                type="radio"
+                                name="adAccount"
+                                checked={selectedAdAccountId === acc.id}
+                                onChange={() => setSelectedAdAccountId(acc.id)}
+                                className="accent-sky-600"
+                              />
+                              <span>
+                                <span className="block font-bold text-slate-900">
+                                  {acc.name}
+                                </span>
+                                <span className="block text-[11px] text-slate-500">
+                                  {acc.id} · {acc.currency} ·{" "}
+                                  {acc.accountStatus === 1 ? "Active" : `Status ${acc.accountStatus}`}
+                                </span>
+                              </span>
+                            </span>
+                          </label>
+                        ))}
+                        <label className="flex cursor-pointer items-center gap-2 px-2 pt-1 text-[11px] font-medium text-slate-500">
+                          <input
+                            type="radio"
+                            name="adAccount"
+                            checked={selectedAdAccountId === ""}
+                            onChange={() => setSelectedAdAccountId("")}
+                            className="accent-sky-600"
+                          />
+                          <span>Skip Ad Account for now</span>
+                        </label>
+                      </div>
+                    </div>
+                  )}
 
                   <button
                     type="submit"
@@ -667,7 +744,7 @@ export default function IntegrationsPage() {
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-[26px] border border-violet-100 bg-white p-6 shadow-[0_14px_40px_-14px_rgba(91,33,182,0.16)] sm:p-8">
+        <div className="overflow-hidden rounded-[22px] border border-violet-100 bg-white p-4 shadow-[0_14px_40px_-14px_rgba(91,33,182,0.16)] sm:rounded-[26px] sm:p-8">
           {/* STEP 1: Connect with Meta */}
           {metaStep === 1 && (
             <div className="text-center">
@@ -1417,7 +1494,7 @@ export default function IntegrationsPage() {
         <div className="space-y-5">
           {/* Cosmic Hero Banner */}
           <section
-            className="relative overflow-hidden rounded-[24px] px-6 py-6 text-white shadow-[0_14px_38px_-14px_rgba(91,33,182,0.45)] sm:px-8"
+            className="relative overflow-hidden rounded-[22px] px-4 py-5 text-white shadow-[0_14px_38px_-14px_rgba(91,33,182,0.45)] sm:rounded-[24px] sm:px-8 sm:py-6"
             style={{
               background:
                 "radial-gradient(circle at 80% 35%, rgba(192, 38, 211, 0.38) 0%, transparent 55%), radial-gradient(circle at 20% 90%, rgba(109, 40, 217, 0.45) 0%, transparent 50%), linear-gradient(125deg, #160731 0%, #2B0D5C 52%, #47167B 100%)",
@@ -1633,7 +1710,15 @@ export default function IntegrationsPage() {
                           ? `Updated ${formatDate(item.lastSyncedAt, user.timezone, user.locale)}`
                           : "Not connected"}
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {item.provider === "META_MARKETING" && (
+                          <a
+                            href="/api/integrations/meta/oauth/start?include_ads=1"
+                            className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-[11px] font-bold text-sky-700 hover:bg-sky-100"
+                          >
+                            Connect via Facebook OAuth (Ads)
+                          </a>
+                        )}
                         {item.status === "CONNECTED" && (
                           <button
                             type="button"
@@ -1824,12 +1909,19 @@ export default function IntegrationsPage() {
                 </div>
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">
-                    Account / Phone Number ID (optional)
+                    {selected.provider === "META_MARKETING"
+                      ? "Meta Ad Account ID (e.g. act_1234567890)"
+                      : "Account / Phone Number ID (optional)"}
                   </label>
                   <input
                     type="text"
                     value={accountId}
                     onChange={(e) => setAccountId(e.target.value)}
+                    placeholder={
+                      selected.provider === "META_MARKETING"
+                        ? "act_1234567890"
+                        : undefined
+                    }
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
                   />
                 </div>

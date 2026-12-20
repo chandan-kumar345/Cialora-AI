@@ -41,6 +41,36 @@ export async function GET(request: NextRequest) {
   });
 }
 
+async function readMetaError(response: Response, secretToRedact?: string): Promise<string> {
+  try {
+    const json = (await response.json()) as {
+      error?: {
+        message?: unknown;
+        error_user_msg?: unknown;
+        code?: unknown;
+        error_subcode?: unknown;
+      };
+    };
+    const msg =
+      (typeof json?.error?.error_user_msg === "string" && json.error.error_user_msg.trim()) ||
+      (typeof json?.error?.message === "string" && json.error.message.trim()) ||
+      "";
+    const codes = [
+      json?.error?.code !== undefined ? `code ${json.error.code}` : "",
+      json?.error?.error_subcode !== undefined ? `subcode ${json.error.error_subcode}` : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
+    const text = [codes, msg].filter(Boolean).join(": ");
+    if (!text) return "";
+    return (secretToRedact ? text.replaceAll(secretToRedact, "[redacted]") : text)
+      .replace(/\s+/g, " ")
+      .slice(0, 220);
+  } catch {
+    return "";
+  }
+}
+
 export async function POST(request: NextRequest) {
   return withProtectedRoute(request, async ({ user }) => {
     if (!request.headers.get("content-type")?.startsWith("application/json")) {
@@ -57,13 +87,20 @@ export async function POST(request: NextRequest) {
     const graph = "https://graph.facebook.com/" + config.version;
     let token: string;
     let phoneNumberId = requestedPhoneNumberId;
+    let displayLabel = "WhatsApp Cloud API";
     try {
       const exchange = await fetch(graph + "/oauth/access_token", {
         method: "POST",
         body: new URLSearchParams({ client_id: config.appId, client_secret: process.env.META_APP_SECRET!, code }),
         cache: "no-store", signal: AbortSignal.timeout(15000),
       });
-      if (!exchange.ok) return apiError("Meta declined the signup code. Restart Facebook signup.", 400);
+      if (!exchange.ok) {
+        const detail = await readMetaError(exchange, process.env.META_APP_SECRET);
+        return apiError(
+          `Meta declined the signup code${detail ? ` (${detail})` : ""}. Restart Facebook signup.`,
+          400
+        );
+      }
       const result = await exchange.json();
       if (typeof result.access_token !== "string" || !result.access_token) {
         return apiError("Meta did not return an access token.", 502);
@@ -77,7 +114,13 @@ export async function POST(request: NextRequest) {
         const response = await fetch(numbers, {
           headers: { Authorization: "Bearer " + token }, cache: "no-store", signal: AbortSignal.timeout(15000),
         });
-        if (!response.ok) return apiError("Meta could not verify access to this WhatsApp account.", 400);
+        if (!response.ok) {
+          const detail = await readMetaError(response, token);
+          return apiError(
+            `Meta could not verify access to this WhatsApp account${detail ? ` (${detail})` : ""}.`,
+            400
+          );
+        }
         const page = await response.json();
         if (Array.isArray(page.data)) {
           const candidates = page.data as Array<{ id: string; display_phone_number?: string; verified_name?: string }>;
@@ -86,6 +129,10 @@ export async function POST(request: NextRequest) {
             : candidates.length === 1 ? candidates[0] : undefined;
           if (selected) {
             phoneNumberId = selected.id;
+            const phoneLabel = [selected.verified_name, selected.display_phone_number]
+              .filter(Boolean)
+              .join(" · ");
+            if (phoneLabel) displayLabel = phoneLabel.slice(0, 100);
             break;
           }
           if (!phoneNumberId && candidates.length > 1) {
@@ -108,8 +155,9 @@ export async function POST(request: NextRequest) {
         signal: AbortSignal.timeout(15000),
       });
       if (!subscribe.ok) {
+        const detail = await readMetaError(subscribe, token);
         return apiError(
-          "Meta could not subscribe this WhatsApp account to webhooks. Check the app’s webhook setup and permissions, then retry.",
+          `Meta could not subscribe this WhatsApp account to webhooks${detail ? ` (${detail})` : ""}. Check the app’s webhook setup and permissions, then retry.`,
           502
         );
       }
@@ -139,8 +187,8 @@ export async function POST(request: NextRequest) {
     try {
       await prisma.integrationConnection.upsert({
         where: { userId_provider: { userId: user.id, provider } },
-        update: data,
-        create: { userId: user.id, provider, displayName: "WhatsApp Cloud API", ...data },
+        update: { ...data, displayName: displayLabel },
+        create: { userId: user.id, provider, displayName: displayLabel, ...data },
       });
     } catch (error) {
       if (

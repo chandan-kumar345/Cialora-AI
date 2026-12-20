@@ -10,6 +10,37 @@ export const META_OAUTH_SCOPES = [
   "instagram_content_publish",
 ].join(",");
 
+export const META_ADS_OAUTH_SCOPES = [
+  "pages_show_list",
+  "pages_read_engagement",
+  "pages_manage_posts",
+  "instagram_basic",
+  "instagram_content_publish",
+  "ads_management",
+  "ads_read",
+].join(",");
+
+export interface MetaDiscoveredAdAccount {
+  id: string; // normalized act_123456
+  accountId: string; // numeric 123456
+  name: string;
+  currency: string;
+  accountStatus: number;
+  amountSpent: string | null;
+  spendCap: string | null;
+  accessToken: string;
+}
+
+export interface MetaSafeAdAccountView {
+  id: string;
+  accountId: string;
+  name: string;
+  currency: string;
+  accountStatus: number;
+  amountSpent: string | null;
+  spendCap: string | null;
+}
+
 export interface MetaDiscoveredInstagram {
   id: string;
   username: string | null;
@@ -112,5 +143,19 @@ export function toSafePageView(page: MetaDiscoveredPage): MetaSafePageView {
     name: page.name,
     category: page.category,
     instagram: page.instagram,
+  };
+}
+
+export function toSafeAdAccountView(
+  account: MetaDiscoveredAdAccount
+): MetaSafeAdAccountView {
+  return {
+    id: account.id,
+    accountId: account.accountId,
+    name: account.name,
+    currency: account.currency,
+    accountStatus: account.accountStatus,
+    amountSpent: account.amountSpent,
+    spendCap: account.spendCap,
   };
 }

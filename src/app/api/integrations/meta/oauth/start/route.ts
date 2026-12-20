@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthContext } from "@/lib/auth";
 import {
+  META_ADS_OAUTH_SCOPES,
   META_OAUTH_SCOPES,
   META_OAUTH_STATE_COOKIE,
   getMetaOAuthConfig,
@@ -22,6 +23,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  const includeAds = request.nextUrl.searchParams.get("include_ads") === "1";
   const { state, cookieValue } = signMetaOAuthState(auth.user.id);
   const authUrl = new URL(
     `https://www.facebook.com/${config.version}/dialog/oauth`
@@ -29,7 +31,10 @@ export async function GET(request: NextRequest) {
   authUrl.searchParams.set("client_id", config.appId);
   authUrl.searchParams.set("redirect_uri", config.redirectUri);
   authUrl.searchParams.set("state", state);
-  authUrl.searchParams.set("scope", META_OAUTH_SCOPES);
+  authUrl.searchParams.set(
+    "scope",
+    includeAds ? META_ADS_OAUTH_SCOPES : META_OAUTH_SCOPES
+  );
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("auth_type", "rerequest");
 

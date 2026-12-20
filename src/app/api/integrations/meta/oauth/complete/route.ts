@@ -7,7 +7,10 @@ import {
 } from "@/lib/auth";
 import { decryptSecret, encryptSecret, maskSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
-import type { MetaDiscoveredPage } from "@/lib/meta-oauth";
+import type {
+  MetaDiscoveredAdAccount,
+  MetaDiscoveredPage,
+} from "@/lib/meta-oauth";
 import { apiError, apiOk } from "@/lib/security";
 
 export const runtime = "nodejs";
@@ -16,14 +19,15 @@ const completeSchema = z.object({
   sessionId: z.string().trim().min(4).max(80),
   facebookPageId: z.string().trim().min(1).max(64).optional().nullable(),
   instagramPageId: z.string().trim().min(1).max(64).optional().nullable(),
+  metaAdAccountId: z.string().trim().min(1).max(64).optional().nullable(),
 });
 
 export async function POST(request: NextRequest) {
   return withProtectedRoute(request, async ({ user }) => {
     const body = completeSchema.parse(await request.json());
-    if (!body.facebookPageId && !body.instagramPageId) {
+    if (!body.facebookPageId && !body.instagramPageId && !body.metaAdAccountId) {
       return apiError(
-        "Select at least one Facebook Page or Instagram Business account.",
+        "Select at least one Facebook Page, Instagram Business account, or Meta Ad Account.",
         400
       );
     }
@@ -43,11 +47,14 @@ export async function POST(request: NextRequest) {
     }
 
     let pages: MetaDiscoveredPage[] = [];
+    let adAccounts: MetaDiscoveredAdAccount[] = [];
     try {
       const parsed = JSON.parse(decryptSecret(session.encryptedPayload)) as {
         pages?: MetaDiscoveredPage[];
+        adAccounts?: MetaDiscoveredAdAccount[];
       };
       pages = Array.isArray(parsed.pages) ? parsed.pages : [];
+      adAccounts = Array.isArray(parsed.adAccounts) ? parsed.adAccounts : [];
     } catch {
       await prisma.metaOAuthSession.deleteMany({ where: { id: session.id } });
       return apiError("Invalid Meta OAuth session. Please sign in again.", 400);
@@ -185,6 +192,100 @@ export async function POST(request: NextRequest) {
         },
       });
       connectedProviders.push("INSTAGRAM");
+    }
+
+    if (body.metaAdAccountId) {
+      const adAcc = adAccounts.find(
+        (a) =>
+          a.id === body.metaAdAccountId ||
+          a.accountId === body.metaAdAccountId
+      );
+      if (!adAcc) {
+        return apiError(
+          "Selected Meta Ad Account was not returned by Meta.",
+          400
+        );
+      }
+
+      const claimedByOther = await prisma.integrationConnection.findFirst({
+        where: {
+          provider: "META_MARKETING",
+          providerAccountId: adAcc.id,
+          NOT: { userId: user.id },
+        },
+        select: { id: true },
+      });
+      if (claimedByOther) {
+        return apiError(
+          "This Meta Ad Account is already connected to another workspace.",
+          409
+        );
+      }
+
+      const selectedIgOwner = body.instagramPageId
+        ? pages.find((p) => p.id === body.instagramPageId && p.instagram?.id)
+        : null;
+      const existingSocial = await prisma.integrationConnection.findMany({
+        where: {
+          userId: user.id,
+          provider: { in: ["FACEBOOK", "INSTAGRAM"] },
+          status: "CONNECTED",
+        },
+        select: { provider: true, providerAccountId: true },
+      });
+      const resolvedPageId =
+        body.facebookPageId ||
+        existingSocial.find((r) => r.provider === "FACEBOOK")
+          ?.providerAccountId ||
+        null;
+      const resolvedIgId =
+        selectedIgOwner?.instagram?.id ||
+        existingSocial.find((r) => r.provider === "INSTAGRAM")
+          ?.providerAccountId ||
+        null;
+
+      await prisma.integrationConnection.upsert({
+        where: {
+          userId_provider: { userId: user.id, provider: "META_MARKETING" },
+        },
+        update: {
+          providerAccountId: adAcc.id,
+          displayName: `${adAcc.name} (${adAcc.id})`,
+          status: "CONNECTED",
+          encryptedConfig: encryptSecret(
+            JSON.stringify({
+              apiKey: adAcc.accessToken,
+              accountId: adAcc.id,
+              pageId: resolvedPageId,
+              instagramActorId: resolvedIgId,
+              currency: adAcc.currency,
+              source: "META_OAUTH",
+            })
+          ),
+          configPreview: maskSecret(adAcc.accessToken),
+          lastSyncedAt: now,
+        },
+        create: {
+          userId: user.id,
+          provider: "META_MARKETING",
+          providerAccountId: adAcc.id,
+          displayName: `${adAcc.name} (${adAcc.id})`,
+          status: "CONNECTED",
+          encryptedConfig: encryptSecret(
+            JSON.stringify({
+              apiKey: adAcc.accessToken,
+              accountId: adAcc.id,
+              pageId: resolvedPageId,
+              instagramActorId: resolvedIgId,
+              currency: adAcc.currency,
+              source: "META_OAUTH",
+            })
+          ),
+          configPreview: maskSecret(adAcc.accessToken),
+          lastSyncedAt: now,
+        },
+      });
+      connectedProviders.push("META_MARKETING");
     }
 
     await prisma.metaOAuthSession.deleteMany({ where: { id: session.id } });

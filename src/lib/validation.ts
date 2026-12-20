@@ -260,6 +260,33 @@ export const socialPostUpdateSchema = socialPostCreateSchema.partial().extend({
   reachCount: z.number().int().min(0).max(100_000_000).optional(),
 });
 
+export const AD_BILLING_MODES = [
+  "TRACK_ONLY",
+  "OWN_ACCOUNT",
+  "PREPAID_WALLET",
+] as const;
+
+export const AD_CALL_TO_ACTIONS = [
+  "LEARN_MORE",
+  "SHOP_NOW",
+  "SIGN_UP",
+  "CONTACT_US",
+  "BOOK_NOW",
+  "APPLY_NOW",
+  "DOWNLOAD",
+  "WHATSAPP_MESSAGE",
+] as const;
+
+export const adTargetingSchema = z.object({
+  countries: z
+    .array(z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/))
+    .min(1)
+    .max(25)
+    .default(["US"]),
+  ageMin: z.number().int().min(18).max(65).default(18),
+  ageMax: z.number().int().min(18).max(65).default(65),
+});
+
 export const adCampaignCreateSchema = z.object({
   name: z.string().trim().min(2).max(140),
   platform: z.enum(["META_ADS", "GOOGLE_ADS", "LINKEDIN_ADS", "TIKTOK_ADS"]),
@@ -269,16 +296,35 @@ export const adCampaignCreateSchema = z.object({
     "LEAD_GENERATION",
     "BRAND_AWARENESS",
   ]),
+  billingMode: z.enum(AD_BILLING_MODES).optional().default("TRACK_ONLY"),
   status: z.enum(["DRAFT", "ACTIVE", "PAUSED", "COMPLETED"]).optional().default("DRAFT"),
   dailyBudgetCents: z.number().int().min(0).max(1_000_000_000_000).optional().default(0),
+  lifetimeCapCents: z.number().int().min(0).max(1_000_000_000_000).optional().default(0),
   spendCents: z.number().int().min(0).max(1_000_000_000_000).optional().default(0),
   impressionsCount: z.number().int().min(0).max(1_000_000_000).optional().default(0),
   clicksCount: z.number().int().min(0).max(100_000_000).optional().default(0),
   conversionsCount: z.number().int().min(0).max(10_000_000).optional().default(0),
   revenueCents: z.number().int().min(0).max(1_000_000_000_000).optional().default(0),
+  placements: z.array(z.enum(["INSTAGRAM", "FACEBOOK"])).min(1).max(2).optional(),
+  headline: z.string().trim().max(120).optional().nullable(),
+  primaryText: z.string().trim().max(2000).optional().nullable(),
+  destinationUrl: optionalSafeUrlSchema,
+  callToAction: z.enum(AD_CALL_TO_ACTIONS).optional(),
+  mediaUrl: optionalSafeUrlSchema,
+  targeting: adTargetingSchema.optional(),
 });
 
 export const adCampaignUpdateSchema = adCampaignCreateSchema.partial();
+
+export const walletTopUpSchema = z.object({
+  amountCents: z.number().int().min(100, "Minimum top-up is 100 minor units.").max(100_000_000),
+});
+
+export const razorpayVerifySchema = z.object({
+  razorpayOrderId: z.string().trim().min(6).max(120),
+  razorpayPaymentId: z.string().trim().min(6).max(120),
+  razorpaySignature: z.string().trim().min(16).max(256),
+});
 
 export const bulkMessageCreateSchema = z.object({
   title: z.string().trim().min(2).max(140),

@@ -25,8 +25,8 @@ function applySecurityHeaders(response: NextResponse): NextResponse {
     "Content-Security-Policy",
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://connect.facebook.net",
-      "frame-src 'self' https://www.facebook.com https://web.facebook.com https://business.facebook.com",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://connect.facebook.net https://checkout.razorpay.com",
+      "frame-src 'self' https://www.facebook.com https://web.facebook.com https://business.facebook.com https://api.razorpay.com https://checkout.razorpay.com",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: https:",
       "font-src 'self' data:",

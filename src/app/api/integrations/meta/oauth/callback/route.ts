@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthContext } from "@/lib/auth";
 import { encryptSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
+import { fetchMetaAdAccounts } from "@/lib/meta-ads";
 import {
   META_OAUTH_SESSION_TTL_MS,
   META_OAUTH_STATE_COOKIE,
@@ -158,7 +159,13 @@ export async function GET(request: NextRequest) {
           : null;
     }
 
-    if (pages.length === 0) {
+    // 4. Gracefully discover Meta Ad Accounts (never breaks organic IG/FB login if denied/empty)
+    const adAccounts = await fetchMetaAdAccounts(
+      userToken,
+      config.graphBase
+    ).catch(() => []);
+
+    if (pages.length === 0 && adAccounts.length === 0) {
       return redirectWithError(fallbackOrigin, "no_facebook_pages_found");
     }
 
@@ -170,7 +177,7 @@ export async function GET(request: NextRequest) {
     await prisma.metaOAuthSession.create({
       data: {
         userId: auth.user.id,
-        encryptedPayload: encryptSecret(JSON.stringify({ pages })),
+        encryptedPayload: encryptSecret(JSON.stringify({ pages, adAccounts })),
         expiresAt: new Date(Date.now() + META_OAUTH_SESSION_TTL_MS),
       },
     });
