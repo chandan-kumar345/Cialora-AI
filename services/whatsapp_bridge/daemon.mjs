@@ -26,7 +26,8 @@ const AI_REPLY_SERVICE_TOKEN = (process.env.AI_REPLY_SERVICE_TOKEN || "").trim()
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
 const AI_REPLY_MODEL = (process.env.AI_REPLY_MODEL || "gemini-3.5-flash-lite").trim();
 const META_GRAPH_VERSION = (process.env.META_GRAPH_VERSION || "v27.0").trim();
-const SOCIAL_DISPATCH_INTERVAL_MS = 15_000;
+const SOCIAL_DISPATCH_INTERVAL_MS = 10_000;
+const SOCIAL_DISPATCH_MAX_BATCH = 5;
 let lastSocialDispatchAt = 0;
 let socialDispatchInFlight = false;
 
@@ -2132,130 +2133,132 @@ async function maybeDispatchSocialPosts() {
 
   socialDispatchInFlight = true;
   try {
-    const nowDate = new Date(now);
-    const post = await db.collection("SocialPost").findOneAndUpdate(
-      {
-        $or: [
-          { status: "SCHEDULED", scheduledAt: { $lte: nowDate } },
-          { status: "PROCESSING" },
-        ],
-        platform: { $in: ["INSTAGRAM", "FACEBOOK"] },
-      },
-      { $set: { status: "PUBLISHING", updatedAt: nowDate } },
-      { sort: { scheduledAt: 1 }, returnDocument: "after" }
-    );
-
-    if (!post) return;
-
-    const conn = await db.collection("IntegrationConnection").findOne({
-      userId: post.userId,
-      provider: post.platform,
-      status: "CONNECTED",
-    });
-
-    let accessToken = null;
-    let accountId = conn?.providerAccountId || null;
-    if (conn?.encryptedConfig) {
-      try {
-        const raw = JSON.parse(decryptText(conn.encryptedConfig));
-        if (typeof raw?.apiKey === "string" && raw.apiKey.trim()) accessToken = raw.apiKey.trim();
-        else if (typeof raw?.accessToken === "string" && raw.accessToken.trim()) accessToken = raw.accessToken.trim();
-        if (!accountId && typeof raw?.accountId === "string" && raw.accountId.trim()) accountId = raw.accountId.trim();
-      } catch {
-        accessToken = null;
-      }
-    }
-
-    if (!conn || !accessToken || !accountId) {
-      const reason = `Connect ${post.platform === "INSTAGRAM" ? "Instagram Business" : "Facebook Page"} in Integrations first.`;
-      await db.collection("SocialPost").updateOne(
-        { _id: post._id },
-        { $set: { status: "FAILED", lastError: reason, updatedAt: new Date() } }
-      );
-      logger.warn({ postId: post._id, platform: post.platform }, "Scheduled post skipped: missing Meta connection");
-      return;
-    }
-
-    const postType = ["REEL", "CAROUSEL", "STORY"].includes(post.postType) ? post.postType : "POST";
-    const mediaType = inferSocialMediaType(post.mediaType, post.mediaUrl, postType);
-    const opts = parseMetaOpts(post.metaOptionsJson);
-    const message = buildSocialCaption(post.title, post.content, opts);
-
-    const result =
-      post.platform === "FACEBOOK"
-        ? await publishFacebookDirect({
-            pageId: accountId,
-            accessToken,
-            postType,
-            mediaType,
-            title: post.title,
-            message,
-            mediaUrl: post.mediaUrl,
-            options: opts,
-          })
-        : await publishInstagramDirect({
-            igUserId: accountId,
-            accessToken,
-            postType,
-            mediaType,
-            caption: message,
-            mediaUrl: post.mediaUrl,
-            existingContainerId: post.containerId,
-            options: opts,
-          });
-
-    const finishedAt = new Date();
-    if (result.state === "published") {
-      const firstCommentText = buildSocialFirstComment(opts);
-      if (result.externalId && firstCommentText && postType !== "STORY") {
-        await postFirstCommentDirect(result.externalId, accessToken, firstCommentText);
-      }
-      await db.collection("SocialPost").updateOne(
-        { _id: post._id },
+    for (let batchIdx = 0; batchIdx < SOCIAL_DISPATCH_MAX_BATCH && !stopping; batchIdx++) {
+      const nowDate = new Date();
+      const post = await db.collection("SocialPost").findOneAndUpdate(
         {
-          $set: {
-            status: "PUBLISHED",
-            publishedAt: finishedAt,
-            externalPostId: result.externalId || null,
-            containerId: null,
-            lastError: null,
-            updatedAt: finishedAt,
-          },
+          $or: [
+            { status: "SCHEDULED", scheduledAt: { $lte: nowDate } },
+            { status: "PROCESSING" },
+          ],
+          platform: { $in: ["INSTAGRAM", "FACEBOOK"] },
+        },
+        { $set: { status: "PUBLISHING", updatedAt: nowDate } },
+        { sort: { scheduledAt: 1 }, returnDocument: "after" }
+      );
+
+      if (!post) break;
+
+      const conn = await db.collection("IntegrationConnection").findOne({
+        userId: post.userId,
+        provider: post.platform,
+        status: "CONNECTED",
+      });
+
+      let accessToken = null;
+      let accountId = conn?.providerAccountId || null;
+      if (conn?.encryptedConfig) {
+        try {
+          const raw = JSON.parse(decryptText(conn.encryptedConfig));
+          if (typeof raw?.apiKey === "string" && raw.apiKey.trim()) accessToken = raw.apiKey.trim();
+          else if (typeof raw?.accessToken === "string" && raw.accessToken.trim()) accessToken = raw.accessToken.trim();
+          if (!accountId && typeof raw?.accountId === "string" && raw.accountId.trim()) accountId = raw.accountId.trim();
+        } catch {
+          accessToken = null;
         }
-      );
-      await db.collection("Notification").insertOne({
-        _id: newId(),
-        userId: post.userId,
-        title: `Published ${postType} to ${post.platform === "INSTAGRAM" ? "Instagram" : "Facebook"}`,
-        message: `"${post.title}" went live automatically.`,
-        category: "AUTOMATION",
-        isRead: false,
-        actionUrl: "/automation",
-        createdAt: finishedAt,
-      }).catch(() => undefined);
-      await db.collection("AuditLog").insertOne({
-        _id: newId(),
-        userId: post.userId,
-        actorEmail: "daemon:social-scheduler",
-        action: "SOCIAL_POST_PUBLISHED",
-        entityType: "SocialPost",
-        entityId: post._id,
-        metadataJson: JSON.stringify({ platform: post.platform, postType, externalPostId: result.externalId || null }),
-        createdAt: finishedAt,
-      }).catch(() => undefined);
-      logger.info({ postId: post._id, platform: post.platform, postType, externalPostId: result.externalId }, "Scheduled post published to Meta");
-    } else if (result.state === "processing") {
-      await db.collection("SocialPost").updateOne(
-        { _id: post._id },
-        { $set: { status: "PROCESSING", containerId: result.containerId, lastError: null, updatedAt: finishedAt } }
-      );
-      logger.info({ postId: post._id, platform: post.platform, containerId: result.containerId }, "Scheduled post processing on Meta");
-    } else {
-      await db.collection("SocialPost").updateOne(
-        { _id: post._id },
-        { $set: { status: "FAILED", lastError: result.error, containerId: post.containerId || null, updatedAt: finishedAt } }
-      );
-      logger.warn({ postId: post._id, platform: post.platform, error: result.error }, "Scheduled post failed");
+      }
+
+      if (!conn || !accessToken || !accountId) {
+        const reason = `Connect ${post.platform === "INSTAGRAM" ? "Instagram Business" : "Facebook Page"} in Integrations first.`;
+        await db.collection("SocialPost").updateOne(
+          { _id: post._id },
+          { $set: { status: "FAILED", lastError: reason, updatedAt: new Date() } }
+        );
+        logger.warn({ postId: post._id, platform: post.platform }, "Scheduled post skipped: missing Meta connection");
+        continue;
+      }
+
+      const postType = ["REEL", "CAROUSEL", "STORY"].includes(post.postType) ? post.postType : "POST";
+      const mediaType = inferSocialMediaType(post.mediaType, post.mediaUrl, postType);
+      const opts = parseMetaOpts(post.metaOptionsJson);
+      const message = buildSocialCaption(post.title, post.content, opts);
+
+      const result =
+        post.platform === "FACEBOOK"
+          ? await publishFacebookDirect({
+              pageId: accountId,
+              accessToken,
+              postType,
+              mediaType,
+              title: post.title,
+              message,
+              mediaUrl: post.mediaUrl,
+              options: opts,
+            })
+          : await publishInstagramDirect({
+              igUserId: accountId,
+              accessToken,
+              postType,
+              mediaType,
+              caption: message,
+              mediaUrl: post.mediaUrl,
+              existingContainerId: post.containerId,
+              options: opts,
+            });
+
+      const finishedAt = new Date();
+      if (result.state === "published") {
+        const firstCommentText = buildSocialFirstComment(opts);
+        if (result.externalId && firstCommentText && postType !== "STORY") {
+          await postFirstCommentDirect(result.externalId, accessToken, firstCommentText);
+        }
+        await db.collection("SocialPost").updateOne(
+          { _id: post._id },
+          {
+            $set: {
+              status: "PUBLISHED",
+              publishedAt: finishedAt,
+              externalPostId: result.externalId || null,
+              containerId: null,
+              lastError: null,
+              updatedAt: finishedAt,
+            },
+          }
+        );
+        await db.collection("Notification").insertOne({
+          _id: newId(),
+          userId: post.userId,
+          title: `Published ${postType} to ${post.platform === "INSTAGRAM" ? "Instagram" : "Facebook"}`,
+          message: `"${post.title}" went live automatically.`,
+          category: "AUTOMATION",
+          isRead: false,
+          actionUrl: "/automation",
+          createdAt: finishedAt,
+        }).catch(() => undefined);
+        await db.collection("AuditLog").insertOne({
+          _id: newId(),
+          userId: post.userId,
+          actorEmail: "daemon:social-scheduler",
+          action: "SOCIAL_POST_PUBLISHED",
+          entityType: "SocialPost",
+          entityId: post._id,
+          metadataJson: JSON.stringify({ platform: post.platform, postType, externalPostId: result.externalId || null }),
+          createdAt: finishedAt,
+        }).catch(() => undefined);
+        logger.info({ postId: post._id, platform: post.platform, postType, externalPostId: result.externalId }, "Scheduled post published to Meta");
+      } else if (result.state === "processing") {
+        await db.collection("SocialPost").updateOne(
+          { _id: post._id },
+          { $set: { status: "PROCESSING", containerId: result.containerId, lastError: null, updatedAt: finishedAt } }
+        );
+        logger.info({ postId: post._id, platform: post.platform, containerId: result.containerId }, "Scheduled post processing on Meta");
+      } else {
+        await db.collection("SocialPost").updateOne(
+          { _id: post._id },
+          { $set: { status: "FAILED", lastError: result.error, containerId: post.containerId || null, updatedAt: finishedAt } }
+        );
+        logger.warn({ postId: post._id, platform: post.platform, error: result.error }, "Scheduled post failed");
+      }
     }
   } catch (err) {
     logger.warn({ err: String(err) }, "Direct social dispatch loop error");

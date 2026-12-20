@@ -49,20 +49,144 @@ import type {
   SocialPostType,
 } from "./types";
 
-function toLocalDatetimeInput(iso: string | null): string {
+function isValidTz(tz: string | null | undefined): tz is string {
+  if (!tz) return false;
+  try {
+    Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getEffectiveTimezone(userTz?: string | null): string {
+  if (isValidTz(userTz) && userTz !== "UTC") return userTz;
+  try {
+    const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (isValidTz(browserTz)) return browserTz;
+  } catch {
+    // ignore
+  }
+  return isValidTz(userTz) ? userTz : "UTC";
+}
+
+function getTzOffsetMs(utcMs: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(new Date(utcMs));
+  const map: Record<string, number> = {};
+  for (const p of parts) {
+    if (p.type !== "literal") map[p.type] = Number(p.value);
+  }
+  const hour = map.hour === 24 ? 0 : map.hour;
+  const asUtc = Date.UTC(
+    map.year,
+    map.month - 1,
+    map.day,
+    hour,
+    map.minute,
+    map.second
+  );
+  return asUtc - Math.floor(utcMs / 1000) * 1000;
+}
+
+function toLocalDatetimeInput(iso: string | null, timeZone?: string): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
-    d.getHours()
-  )}:${pad(d.getMinutes())}`;
+  const tz = isValidTz(timeZone) ? timeZone : getEffectiveTimezone();
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(d);
+  const map: Record<string, string> = {};
+  for (const p of parts) {
+    if (p.type !== "literal") map[p.type] = p.value;
+  }
+  const hour = map.hour === "24" ? "00" : map.hour;
+  return `${map.year}-${map.month}-${map.day}T${hour}:${map.minute}`;
 }
 
-function defaultScheduleSlot(): string {
-  const d = new Date(Date.now() + 2 * 60 * 60 * 1000);
-  d.setMinutes(0, 0, 0);
-  return toLocalDatetimeInput(d.toISOString());
+function localDatetimeToIso(localVal: string, timeZone: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(localVal.trim());
+  if (!m) return null;
+  const [, yy, mm, dd, hh, mi] = m;
+  const tz = isValidTz(timeZone) ? timeZone : "UTC";
+  const guessUtc = Date.UTC(
+    Number(yy),
+    Number(mm) - 1,
+    Number(dd),
+    Number(hh),
+    Number(mi),
+    0,
+    0
+  );
+  const off1 = getTzOffsetMs(guessUtc, tz);
+  let target = guessUtc - off1;
+  const off2 = getTzOffsetMs(target, tz);
+  if (off2 !== off1) target = guessUtc - off2;
+  return new Date(target).toISOString();
+}
+
+function defaultScheduleSlot(timeZone?: string): string {
+  const stepMs = 5 * 60 * 1000;
+  const rounded = Math.ceil((Date.now() + 15 * 60 * 1000) / stepMs) * stepMs;
+  return toLocalDatetimeInput(new Date(rounded).toISOString(), timeZone);
+}
+
+function splitLocalDatetime(val: string): {
+  datePart: string;
+  hour12: number;
+  minute: number;
+  period: "AM" | "PM";
+} {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/.exec(val.trim());
+  if (!m) {
+    const fallback = defaultScheduleSlot();
+    return splitLocalDatetime(fallback);
+  }
+  const h24 = Number(m[2]);
+  const minute = Number(m[3]);
+  const period: "AM" | "PM" = h24 >= 12 ? "PM" : "AM";
+  const hour12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return { datePart: m[1], hour12, minute, period };
+}
+
+function joinLocalDatetime(
+  datePart: string,
+  hour12: number,
+  minute: number,
+  period: "AM" | "PM"
+): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const clampedH = Math.min(12, Math.max(1, hour12));
+  const clampedM = Math.min(59, Math.max(0, minute));
+  const h24 =
+    period === "AM"
+      ? clampedH === 12
+        ? 0
+        : clampedH
+      : clampedH === 12
+        ? 12
+        : clampedH + 12;
+  return `${datePart}T${pad(h24)}:${pad(clampedM)}`;
+}
+
+function formatShort12h(localVal: string): string {
+  const { hour12, minute, period } = splitLocalDatetime(localVal);
+  return `${hour12}:${String(minute).padStart(2, "0")} ${period.toLowerCase()}`;
 }
 
 function parseMetaOptions(raw: string | null | undefined): SocialMetaOptions {
@@ -122,6 +246,10 @@ export default function PostSchedulerPanel({
   onNotify: (tone: "ok" | "err", text: string) => void;
 }) {
   const { user } = useWorkspace();
+  const displayTimezone = useMemo(
+    () => getEffectiveTimezone(user?.timezone),
+    [user?.timezone]
+  );
 
   // Core composer state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -141,7 +269,9 @@ export default function PostSchedulerPanel({
   const carouselInputRef = useRef<HTMLInputElement | null>(null);
 
   // Schedule state
-  const [scheduledFor, setScheduledFor] = useState(defaultScheduleSlot);
+  const [scheduledFor, setScheduledFor] = useState(() =>
+    defaultScheduleSlot(getEffectiveTimezone(user?.timezone))
+  );
   const [saveMode, setSaveMode] = useState<"SCHEDULED" | "DRAFT">("SCHEDULED");
   const [previewPlatform, setPreviewPlatform] = useState<"INSTAGRAM" | "FACEBOOK">(
     "INSTAGRAM"
@@ -225,7 +355,7 @@ export default function PostSchedulerPanel({
     setMediaUrl("");
     setCarouselUrls([]);
     setCarouselDraftUrl("");
-    setScheduledFor(defaultScheduleSlot());
+    setScheduledFor(defaultScheduleSlot(displayTimezone));
     setSaveMode("SCHEDULED");
     setAiHeadlines([]);
     setAiBestTip(null);
@@ -484,7 +614,7 @@ export default function PostSchedulerPanel({
     for (const post of filteredPosts) {
       const refIso = post.scheduledAt || post.publishedAt || post.createdAt;
       const key = new Date(refIso).toLocaleDateString(user?.locale || "en-US", {
-        timeZone: user?.timezone || "UTC",
+        timeZone: displayTimezone,
         weekday: "short",
         month: "short",
         day: "numeric",
@@ -494,7 +624,7 @@ export default function PostSchedulerPanel({
       groups.set(key, existing);
     }
     return Array.from(groups.entries());
-  }, [filteredPosts, user?.locale, user?.timezone]);
+  }, [filteredPosts, user?.locale, displayTimezone]);
 
   const dueCount = useMemo(() => {
     const now = Date.now();
@@ -517,12 +647,12 @@ export default function PostSchedulerPanel({
     [posts]
   );
 
-  // Auto-refresh every 15s while any post is scheduled or publishing so statuses update live
+  // Auto-refresh every 10s while any post is scheduled or publishing so statuses update live
   useEffect(() => {
     if (!hasActiveQueue) return;
     const id = window.setInterval(() => {
       void onChanged();
-    }, 15_000);
+    }, 10_000);
     return () => window.clearInterval(id);
   }, [hasActiveQueue, onChanged]);
 
@@ -665,8 +795,13 @@ export default function PostSchedulerPanel({
     try {
       const isoDate =
         saveMode === "SCHEDULED" && scheduledFor
-          ? new Date(scheduledFor).toISOString()
+          ? localDatetimeToIso(scheduledFor, displayTimezone)
           : null;
+      if (saveMode === "SCHEDULED" && !isoDate) {
+        onNotify("err", "Pick a valid date and time to schedule this post.");
+        setSaving(false);
+        return;
+      }
 
       if (editingId) {
         const res = await fetch(`/api/social/${editingId}`, {
@@ -853,8 +988,9 @@ export default function PostSchedulerPanel({
     setCollaboratorsInput((opts.collaborators ?? []).join(", "));
     setScheduledFor(
       isCopy
-        ? defaultScheduleSlot()
-        : toLocalDatetimeInput(post.scheduledAt) || defaultScheduleSlot()
+        ? defaultScheduleSlot(displayTimezone)
+        : toLocalDatetimeInput(post.scheduledAt, displayTimezone) ||
+            defaultScheduleSlot(displayTimezone)
     );
     setSaveMode(isCopy ? "SCHEDULED" : post.status === "DRAFT" ? "DRAFT" : "SCHEDULED");
     if (!isCopy) {
@@ -909,9 +1045,9 @@ export default function PostSchedulerPanel({
             </span>
           </div>
           <span className="text-[11px] text-slate-500">
-            Auto-publishes every 15s when due ·{" "}
+            Auto-publishes every 10s when due ·{" "}
             <strong className="font-semibold text-slate-700">
-              {user?.timezone || "UTC"}
+              {displayTimezone}
             </strong>
           </span>
         </div>
@@ -2011,19 +2147,167 @@ export default function PostSchedulerPanel({
               </div>
             </label>
 
-            <label className="block">
+            <div className="block">
               <span className="font-display mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-[#4C1D95]">
                 <Clock className="h-3.5 w-3.5 text-fuchsia-600" />
-                Publish Date &amp; Time
+                Publish Date &amp; Time ({displayTimezone})
               </span>
-              <input
-                type="datetime-local"
-                value={scheduledFor}
-                disabled={saveMode === "DRAFT"}
-                onChange={(e) => setScheduledFor(e.target.value)}
-                className="jelly-input w-full rounded-full px-4 py-2.5 text-sm disabled:opacity-50"
-              />
-            </label>
+              {(() => {
+                const { datePart, hour12, minute, period } =
+                  splitLocalDatetime(scheduledFor);
+                const isoPreview = localDatetimeToIso(scheduledFor, displayTimezone);
+                const previewMs = isoPreview ? new Date(isoPreview).getTime() : NaN;
+                const isPastSlot =
+                  saveMode === "SCHEDULED" &&
+                  Number.isFinite(previewMs) &&
+                  previewMs <= Date.now() - 10_000;
+                const applyOffsetMin = (mins: number) => {
+                  const targetIso = new Date(
+                    Date.now() + mins * 60 * 1000
+                  ).toISOString();
+                  setScheduledFor(toLocalDatetimeInput(targetIso, displayTimezone));
+                };
+                return (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="date"
+                        aria-label="Publish date"
+                        value={datePart}
+                        disabled={saveMode === "DRAFT"}
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          setScheduledFor(
+                            joinLocalDatetime(e.target.value, hour12, minute, period)
+                          );
+                        }}
+                        className="jelly-input min-w-[138px] flex-1 rounded-full px-3.5 py-2 text-sm disabled:opacity-50"
+                      />
+                      <div className="inline-flex items-center gap-1">
+                        <select
+                          aria-label="Publish hour"
+                          value={hour12}
+                          disabled={saveMode === "DRAFT"}
+                          onChange={(e) =>
+                            setScheduledFor(
+                              joinLocalDatetime(
+                                datePart,
+                                Number(e.target.value),
+                                minute,
+                                period
+                              )
+                            )
+                          }
+                          className="jelly-input rounded-full px-2.5 py-2 text-sm font-bold disabled:opacity-50"
+                        >
+                          {Array.from({ length: 12 }, (_, i) => i + 1).map((h) => (
+                            <option key={h} value={h}>
+                              {String(h).padStart(2, "0")}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="text-sm font-black text-[#4C1D95]">:</span>
+                        <select
+                          aria-label="Publish minute"
+                          value={minute}
+                          disabled={saveMode === "DRAFT"}
+                          onChange={(e) =>
+                            setScheduledFor(
+                              joinLocalDatetime(
+                                datePart,
+                                hour12,
+                                Number(e.target.value),
+                                period
+                              )
+                            )
+                          }
+                          className="jelly-input rounded-full px-2.5 py-2 text-sm font-bold disabled:opacity-50"
+                        >
+                          {Array.from({ length: 60 }, (_, m) => m).map((m) => (
+                            <option key={m} value={m}>
+                              {String(m).padStart(2, "0")}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="jelly-segmented inline-flex gap-0.5 p-0.5">
+                          {(["AM", "PM"] as const).map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              disabled={saveMode === "DRAFT"}
+                              onClick={() =>
+                                setScheduledFor(
+                                  joinLocalDatetime(datePart, hour12, minute, p)
+                                )
+                              }
+                              className={`cursor-pointer rounded-full px-2.5 py-1.5 text-[11px] font-extrabold transition disabled:opacity-50 ${
+                                period === p
+                                  ? "jelly-pill-active"
+                                  : "text-violet-800/75 hover:text-[#180C3D]"
+                              }`}
+                            >
+                              {p}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {saveMode === "SCHEDULED" && (
+                      <>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[
+                            { label: "+2 min", mins: 2 },
+                            { label: "+5 min", mins: 5 },
+                            { label: "+15 min", mins: 15 },
+                            { label: "+1 hour", mins: 60 },
+                          ].map((preset) => (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => applyOffsetMin(preset.mins)}
+                              className="jelly-pill cursor-pointer rounded-full px-2.5 py-1 text-[10.5px] font-bold text-violet-800"
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                        {isoPreview && (
+                          <p
+                            className={`rounded-xl px-3 py-1.5 text-[11px] font-semibold ${
+                              isPastSlot
+                                ? "bg-amber-50 text-amber-900"
+                                : "bg-violet-50 text-violet-900"
+                            }`}
+                          >
+                            {isPastSlot
+                              ? `Selected time already passed (${new Date(
+                                  isoPreview
+                                ).toLocaleString(user?.locale || "en-US", {
+                                  timeZone: displayTimezone,
+                                  month: "short",
+                                  day: "numeric",
+                                  hour: "numeric",
+                                  minute: "2-digit",
+                                })}) — will auto-post within ~10s after saving.`
+                              : `Will auto-post: ${new Date(
+                                  isoPreview
+                                ).toLocaleString(user?.locale || "en-US", {
+                                  timeZone: displayTimezone,
+                                  day: "numeric",
+                                  month: "short",
+                                  year: "numeric",
+                                  hour: "numeric",
+                                  minute: "2-digit",
+                                })} (${displayTimezone})`}
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
@@ -2048,9 +2332,9 @@ export default function PostSchedulerPanel({
               )}
               <span>
                 {editingId
-                  ? "Save Changes"
+                  ? `Save Changes${saveMode === "SCHEDULED" && scheduledFor ? ` · ${formatShort12h(scheduledFor)}` : ""}`
                   : saveMode === "SCHEDULED"
-                    ? `Schedule ${postType === "REEL" ? "Reel" : postType === "CAROUSEL" ? "Carousel" : postType === "STORY" ? "Story" : "Post"}`
+                    ? `Schedule ${postType === "REEL" ? "Reel" : postType === "CAROUSEL" ? "Carousel" : postType === "STORY" ? "Story" : "Post"}${scheduledFor ? ` · ${formatShort12h(scheduledFor)}` : ""}`
                     : "Save Draft"}
               </span>
             </button>
@@ -2104,15 +2388,23 @@ export default function PostSchedulerPanel({
                         ? `${locationName.trim()} · `
                         : ""}
                       {saveMode === "SCHEDULED" && scheduledFor
-                        ? `Scheduled · ${new Date(scheduledFor).toLocaleString(
-                            user?.locale || "en-US",
-                            {
-                              month: "short",
-                              day: "numeric",
-                              hour: "numeric",
-                              minute: "2-digit",
-                            }
-                          )}`
+                        ? (() => {
+                            const iso = localDatetimeToIso(
+                              scheduledFor,
+                              displayTimezone
+                            );
+                            if (!iso) return "Scheduled";
+                            return `Scheduled · ${new Date(iso).toLocaleString(
+                              user?.locale || "en-US",
+                              {
+                                timeZone: displayTimezone,
+                                month: "short",
+                                day: "numeric",
+                                hour: "numeric",
+                                minute: "2-digit",
+                              }
+                            )}`;
+                          })()
                         : "Draft preview"}
                     </p>
                   </div>
@@ -2330,7 +2622,7 @@ export default function PostSchedulerPanel({
                       post={post}
                       busy={busyPostId === post.id || dispatching}
                       locale={user?.locale || "en-US"}
-                      timezone={user?.timezone || "UTC"}
+                      timezone={displayTimezone}
                       onEdit={(p) => hydrateFromPost(p, false)}
                       onDuplicate={(p) => hydrateFromPost(p, true)}
                       onPublishApi={(id) => void handleDispatchDue(id)}
@@ -2350,7 +2642,7 @@ export default function PostSchedulerPanel({
                 post={post}
                 busy={busyPostId === post.id || dispatching}
                 locale={user?.locale || "en-US"}
-                timezone={user?.timezone || "UTC"}
+                timezone={displayTimezone}
                 onEdit={(p) => hydrateFromPost(p, false)}
                 onDuplicate={(p) => hydrateFromPost(p, true)}
                 onPublishApi={(id) => void handleDispatchDue(id)}
