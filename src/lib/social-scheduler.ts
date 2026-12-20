@@ -868,7 +868,10 @@ export async function dispatchDueSocialPosts(
     const allowedFrom = options?.postId
       ? [post.status]
       : ["SCHEDULED", "PROCESSING"];
-    if (post.status === "PUBLISHING" || post.status === "PUBLISHED") {
+    if (
+      post.status === "PUBLISHING" ||
+      (post.status === "PUBLISHED" && Boolean(post.externalPostId))
+    ) {
       continue;
     }
 

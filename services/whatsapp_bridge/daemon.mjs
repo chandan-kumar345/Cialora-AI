@@ -25,9 +25,8 @@ const AI_REPLY_SERVICE_URL = (process.env.AI_REPLY_SERVICE_URL || "")
 const AI_REPLY_SERVICE_TOKEN = (process.env.AI_REPLY_SERVICE_TOKEN || "").trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
 const AI_REPLY_MODEL = (process.env.AI_REPLY_MODEL || "gemini-3.5-flash-lite").trim();
-const APP_ORIGIN = (process.env.APP_ORIGIN || "").trim().replace(/\/$/, "");
-const CRON_SECRET = (process.env.CRON_SECRET || "").trim();
-const SOCIAL_DISPATCH_INTERVAL_MS = 60_000;
+const META_GRAPH_VERSION = (process.env.META_GRAPH_VERSION || "v27.0").trim();
+const SOCIAL_DISPATCH_INTERVAL_MS = 15_000;
 let lastSocialDispatchAt = 0;
 let socialDispatchInFlight = false;
 
@@ -1727,54 +1726,539 @@ async function resumeRegisteredSessions() {
   }
 }
 
+function isHttpsUrl(url) {
+  return Boolean(url && /^https:\/\//i.test(String(url).trim()));
+}
+
+function parseMetaOpts(raw) {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function joinHashtags(tags) {
+  if (!Array.isArray(tags) || tags.length === 0) return "";
+  const seen = new Set();
+  const out = [];
+  for (const t of tags) {
+    if (typeof t !== "string") continue;
+    const clean = t.trim().replace(/^#+/, "").replace(/\s+/g, "");
+    if (!clean) continue;
+    const low = clean.toLowerCase();
+    if (!seen.has(low)) {
+      seen.add(low);
+      out.push(`#${clean}`);
+    }
+  }
+  return out.join(" ");
+}
+
+function buildSocialCaption(title, content, opts) {
+  const parts = [];
+  if (title && title.trim()) parts.push(title.trim());
+  if (content && content.trim()) parts.push(content.trim());
+  if (opts.hashtagPlacement !== "FIRST_COMMENT") {
+    const tags = joinHashtags(opts.hashtags);
+    if (tags) parts.push(tags);
+  }
+  return parts.join("\n\n").trim();
+}
+
+function buildSocialFirstComment(opts) {
+  const parts = [];
+  if (typeof opts.firstComment === "string" && opts.firstComment.trim()) {
+    parts.push(opts.firstComment.trim());
+  }
+  if (opts.hashtagPlacement === "FIRST_COMMENT") {
+    const tags = joinHashtags(opts.hashtags);
+    if (tags) parts.push(tags);
+  }
+  return parts.join("\n\n").trim();
+}
+
+function inferSocialMediaType(mediaType, mediaUrl, postType) {
+  if (postType === "REEL") return "VIDEO";
+  if (mediaType === "VIDEO" || mediaType === "IMAGE") return mediaType;
+  if (!mediaUrl) return "NONE";
+  if (/\.(mp4|mov|m4v|webm)(\?.*)?$/i.test(mediaUrl)) return "VIDEO";
+  if (/^https?:\/\//i.test(mediaUrl)) return "IMAGE";
+  return "NONE";
+}
+
+function cleanHandles(arr, max) {
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .map((h) => String(h || "").trim().replace(/^@+/, ""))
+    .filter((h) => /^[a-zA-Z0-9._]{1,30}$/.test(h))
+    .slice(0, max);
+}
+
+async function postFirstCommentDirect(externalPostId, accessToken, commentText) {
+  if (!commentText || !externalPostId) return;
+  try {
+    await fetch(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(externalPostId)}/comments`,
+      {
+        method: "POST",
+        body: new URLSearchParams({
+          message: commentText.slice(0, 2200),
+          access_token: accessToken,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      }
+    );
+  } catch {
+    // Best-effort first comment
+  }
+}
+
+async function publishFacebookDirect({ pageId, accessToken, postType, mediaType, message, title, mediaUrl, options }) {
+  const base = `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(pageId)}`;
+  const placeParam = options.locationId && /^\d+$/.test(String(options.locationId))
+    ? { place: String(options.locationId) }
+    : {};
+
+  try {
+    if (postType === "STORY") {
+      if (!isHttpsUrl(mediaUrl)) {
+        return { state: "failed", error: "Facebook Stories require a public HTTPS image or video URL." };
+      }
+      if (mediaType === "VIDEO") {
+        const startRes = await fetch(`${base}/video_stories`, {
+          method: "POST",
+          body: new URLSearchParams({ upload_phase: "start", access_token: accessToken }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        const startBody = await startRes.json().catch(() => ({}));
+        if (!startRes.ok || !startBody.video_id || !startBody.upload_url) {
+          return { state: "failed", error: startBody.error?.message || `FB Video Story start HTTP ${startRes.status}` };
+        }
+        const upRes = await fetch(startBody.upload_url, {
+          method: "POST",
+          headers: { Authorization: `OAuth ${accessToken}`, file_url: mediaUrl },
+          signal: AbortSignal.timeout(45_000),
+        });
+        if (!upRes.ok) return { state: "failed", error: `FB Video Story upload HTTP ${upRes.status}` };
+        const finRes = await fetch(`${base}/video_stories`, {
+          method: "POST",
+          body: new URLSearchParams({ upload_phase: "finish", video_id: startBody.video_id, access_token: accessToken }),
+          signal: AbortSignal.timeout(20_000),
+        });
+        const finBody = await finRes.json().catch(() => ({}));
+        if (!finRes.ok || finBody.error) {
+          return { state: "failed", error: finBody.error?.message || `FB Video Story finish HTTP ${finRes.status}` };
+        }
+        return { state: "published", externalId: finBody.post_id || startBody.video_id };
+      }
+
+      const photoRes = await fetch(`${base}/photos`, {
+        method: "POST",
+        body: new URLSearchParams({ url: mediaUrl, published: "false", access_token: accessToken }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const photoBody = await photoRes.json().catch(() => ({}));
+      if (!photoRes.ok || !photoBody.id) {
+        return { state: "failed", error: photoBody.error?.message || `FB Story photo HTTP ${photoRes.status}` };
+      }
+      const storyRes = await fetch(`${base}/photo_stories`, {
+        method: "POST",
+        body: new URLSearchParams({ photo_id: photoBody.id, access_token: accessToken }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const storyBody = await storyRes.json().catch(() => ({}));
+      if (!storyRes.ok || storyBody.error) {
+        return { state: "failed", error: storyBody.error?.message || `FB Photo Story HTTP ${storyRes.status}` };
+      }
+      return { state: "published", externalId: storyBody.post_id || photoBody.id };
+    }
+
+    if (postType === "CAROUSEL") {
+      const urls = [
+        ...(isHttpsUrl(mediaUrl) ? [mediaUrl] : []),
+        ...(Array.isArray(options.carouselUrls) ? options.carouselUrls.filter(isHttpsUrl) : []),
+      ].slice(0, 10);
+      if (urls.length < 2) {
+        return { state: "failed", error: "Facebook Carousels need at least 2 public HTTPS image URLs." };
+      }
+      const fbids = [];
+      for (const u of urls) {
+        const upRes = await fetch(`${base}/photos`, {
+          method: "POST",
+          body: new URLSearchParams({ url: u, published: "false", access_token: accessToken }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        const upBody = await upRes.json().catch(() => ({}));
+        if (!upRes.ok || !upBody.id) {
+          return { state: "failed", error: upBody.error?.message || `FB carousel photo HTTP ${upRes.status}` };
+        }
+        fbids.push(upBody.id);
+      }
+      const attached = { message, access_token: accessToken, ...placeParam };
+      fbids.forEach((id, idx) => {
+        attached[`attached_media[${idx}]`] = JSON.stringify({ media_fbid: id });
+      });
+      const feedRes = await fetch(`${base}/feed`, {
+        method: "POST",
+        body: new URLSearchParams(attached),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const feedBody = await feedRes.json().catch(() => ({}));
+      if (!feedRes.ok || !feedBody.id) {
+        return { state: "failed", error: feedBody.error?.message || `FB carousel feed HTTP ${feedRes.status}` };
+      }
+      return { state: "published", externalId: feedBody.id };
+    }
+
+    if (postType === "REEL") {
+      if (!isHttpsUrl(mediaUrl)) {
+        return { state: "failed", error: "Facebook Reels require a public HTTPS MP4/MOV video URL." };
+      }
+      const startRes = await fetch(`${base}/video_reels`, {
+        method: "POST",
+        body: new URLSearchParams({ upload_phase: "start", access_token: accessToken }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const startBody = await startRes.json().catch(() => ({}));
+      if (!startRes.ok || !startBody.video_id || !startBody.upload_url) {
+        return { state: "failed", error: startBody.error?.message || `FB Reel start HTTP ${startRes.status}` };
+      }
+      const upRes = await fetch(startBody.upload_url, {
+        method: "POST",
+        headers: { Authorization: `OAuth ${accessToken}`, file_url: mediaUrl },
+        signal: AbortSignal.timeout(45_000),
+      });
+      const upBody = await upRes.json().catch(() => ({}));
+      if (!upRes.ok || upBody.error) {
+        return { state: "failed", error: upBody.error?.message || `FB Reel upload HTTP ${upRes.status}` };
+      }
+      const finRes = await fetch(`${base}/video_reels`, {
+        method: "POST",
+        body: new URLSearchParams({
+          upload_phase: "finish",
+          video_id: startBody.video_id,
+          video_state: "PUBLISHED",
+          description: message,
+          access_token: accessToken,
+        }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      const finBody = await finRes.json().catch(() => ({}));
+      if (!finRes.ok || finBody.error) {
+        return { state: "failed", error: finBody.error?.message || `FB Reel finish HTTP ${finRes.status}` };
+      }
+      return { state: "published", externalId: finBody.post_id || startBody.video_id };
+    }
+
+    if (mediaType === "VIDEO") {
+      if (!isHttpsUrl(mediaUrl)) return { state: "failed", error: "Facebook video posts require a public HTTPS video URL." };
+      const res = await fetch(`${base}/videos`, {
+        method: "POST",
+        body: new URLSearchParams({ file_url: mediaUrl, title, description: message, access_token: accessToken }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) return { state: "failed", error: body.error?.message || `FB video HTTP ${res.status}` };
+      return { state: "published", externalId: body.post_id || body.id };
+    }
+
+    const isPhoto = mediaType === "IMAGE" && isHttpsUrl(mediaUrl);
+    const params = { access_token: accessToken, ...placeParam };
+    if (isPhoto) {
+      params.url = mediaUrl;
+      params.caption = message;
+    } else {
+      params.message = message;
+      if (isHttpsUrl(options.linkUrl)) params.link = options.linkUrl;
+    }
+    const res = await fetch(`${base}/${isPhoto ? "photos" : "feed"}`, {
+      method: "POST",
+      body: new URLSearchParams(params),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return { state: "failed", error: body.error?.message || `FB API HTTP ${res.status}` };
+    return { state: "published", externalId: body.post_id || body.id };
+  } catch (err) {
+    return { state: "failed", error: `Facebook Graph API unreachable: ${String(err).slice(0, 100)}` };
+  }
+}
+
+async function publishInstagramDirect({ igUserId, accessToken, postType, mediaType, caption, mediaUrl, existingContainerId, options }) {
+  const base = `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(igUserId)}`;
+  const collaborators = cleanHandles(options.collaborators, 3);
+  const locationParam = options.locationId && /^\d+$/.test(String(options.locationId))
+    ? { location_id: String(options.locationId) }
+    : {};
+  const isReelOrVideo = postType === "REEL" || (postType !== "CAROUSEL" && mediaType === "VIDEO");
+  const isStory = postType === "STORY";
+  const isCarousel = postType === "CAROUSEL";
+
+  try {
+    let containerId = existingContainerId || null;
+
+    if (!containerId) {
+      if (isCarousel) {
+        const urls = [
+          ...(isHttpsUrl(mediaUrl) ? [mediaUrl] : []),
+          ...(Array.isArray(options.carouselUrls) ? options.carouselUrls.filter(isHttpsUrl) : []),
+        ].slice(0, 10);
+        if (urls.length < 2) {
+          return { state: "failed", error: "Instagram Carousels require at least 2 public HTTPS image/video URLs." };
+        }
+        const childIds = [];
+        for (const u of urls) {
+          const isVid = /\.(mp4|mov|m4v|webm)(\?.*)?$/i.test(u);
+          const cp = { is_carousel_item: "true", access_token: accessToken };
+          if (isVid) {
+            cp.media_type = "VIDEO";
+            cp.video_url = u;
+          } else {
+            cp.image_url = u;
+            if (options.altText) cp.alt_text = String(options.altText).slice(0, 500);
+          }
+          const cRes = await fetch(`${base}/media`, {
+            method: "POST",
+            body: new URLSearchParams(cp),
+            signal: AbortSignal.timeout(20_000),
+          });
+          const cBody = await cRes.json().catch(() => ({}));
+          if (!cRes.ok || !cBody.id) {
+            return { state: "failed", error: cBody.error?.message || `IG carousel item HTTP ${cRes.status}` };
+          }
+          childIds.push(cBody.id);
+        }
+        const pp = {
+          media_type: "CAROUSEL",
+          children: childIds.join(","),
+          caption,
+          ...locationParam,
+          access_token: accessToken,
+        };
+        if (collaborators.length > 0) pp.collaborators = JSON.stringify(collaborators);
+        const pRes = await fetch(`${base}/media`, {
+          method: "POST",
+          body: new URLSearchParams(pp),
+          signal: AbortSignal.timeout(20_000),
+        });
+        const pBody = await pRes.json().catch(() => ({}));
+        if (!pRes.ok || !pBody.id) {
+          return { state: "failed", error: pBody.error?.message || `IG carousel parent HTTP ${pRes.status}` };
+        }
+        containerId = pBody.id;
+      } else {
+        if (!isHttpsUrl(mediaUrl)) {
+          return { state: "failed", error: "Instagram requires a public HTTPS image or video URL." };
+        }
+        const params = { access_token: accessToken };
+        if (isStory) {
+          params.media_type = "STORIES";
+          if (mediaType === "VIDEO") params.video_url = mediaUrl;
+          else params.image_url = mediaUrl;
+        } else if (isReelOrVideo) {
+          params.media_type = "REELS";
+          params.video_url = mediaUrl;
+          params.caption = caption;
+          params.share_to_feed = options.shareToFeed === false ? "false" : "true";
+          Object.assign(params, locationParam);
+          if (isHttpsUrl(options.coverUrl)) params.cover_url = options.coverUrl;
+          if (options.audioName) params.audio_name = String(options.audioName).trim().slice(0, 100);
+          if (collaborators.length > 0) params.collaborators = JSON.stringify(collaborators);
+        } else {
+          params.image_url = mediaUrl;
+          params.caption = caption;
+          Object.assign(params, locationParam);
+          if (options.altText) params.alt_text = String(options.altText).trim().slice(0, 500);
+          if (collaborators.length > 0) params.collaborators = JSON.stringify(collaborators);
+        }
+        const cRes = await fetch(`${base}/media`, {
+          method: "POST",
+          body: new URLSearchParams(params),
+          signal: AbortSignal.timeout(20_000),
+        });
+        const cBody = await cRes.json().catch(() => ({}));
+        if (!cRes.ok || !cBody.id) {
+          return { state: "failed", error: cBody.error?.message || `IG container HTTP ${cRes.status}` };
+        }
+        containerId = cBody.id;
+      }
+    }
+
+    const needsPolling = isReelOrVideo || isCarousel || (isStory && mediaType === "VIDEO");
+    if (needsPolling) {
+      let ready = false;
+      for (let i = 0; i < 6; i += 1) {
+        const sUrl = new URL(`https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(containerId)}`);
+        sUrl.searchParams.set("fields", "status_code,status");
+        sUrl.searchParams.set("access_token", accessToken);
+        const sRes = await fetch(sUrl, { signal: AbortSignal.timeout(10_000) });
+        const sBody = await sRes.json().catch(() => ({}));
+        const code = sBody.status_code || "IN_PROGRESS";
+        if (code === "FINISHED" || code === "PUBLISHED") {
+          ready = true;
+          break;
+        }
+        if (code === "ERROR" || code === "EXPIRED") {
+          return { state: "failed", error: sBody.status || `IG media processing ${code.toLowerCase()}.` };
+        }
+        if (i < 5) await new Promise((r) => setTimeout(r, 3000));
+      }
+      if (!ready) return { state: "processing", containerId };
+    }
+
+    const pubRes = await fetch(`${base}/media_publish`, {
+      method: "POST",
+      body: new URLSearchParams({ creation_id: containerId, access_token: accessToken }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const pubBody = await pubRes.json().catch(() => ({}));
+    if (!pubRes.ok || !pubBody.id) {
+      return { state: "failed", error: pubBody.error?.message || `IG publish HTTP ${pubRes.status}` };
+    }
+    return { state: "published", externalId: pubBody.id };
+  } catch (err) {
+    return { state: "failed", error: `Instagram Graph API unreachable: ${String(err).slice(0, 100)}` };
+  }
+}
+
 async function maybeDispatchSocialPosts() {
-  if (!APP_ORIGIN || !CRON_SECRET || CRON_SECRET.length < 16) return;
   if (socialDispatchInFlight) return;
   const now = Date.now();
   if (now - lastSocialDispatchAt < SOCIAL_DISPATCH_INTERVAL_MS) return;
-
-  // Quick MongoDB pre-check so idle minutes make zero HTTP calls
-  const due = await db
-    .collection("SocialPost")
-    .findOne(
-      {
-        $or: [
-          { status: "SCHEDULED", scheduledAt: { $lte: new Date(now) } },
-          { status: "PROCESSING" },
-        ],
-      },
-      { projection: { _id: 1 } }
-    )
-    .catch(() => null);
-
   lastSocialDispatchAt = now;
-  if (!due) return;
 
   socialDispatchInFlight = true;
   try {
-    const res = await fetch(`${APP_ORIGIN}/api/social/cron`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${CRON_SECRET}` },
-      signal: AbortSignal.timeout(55_000),
+    const nowDate = new Date(now);
+    const post = await db.collection("SocialPost").findOneAndUpdate(
+      {
+        $or: [
+          { status: "SCHEDULED", scheduledAt: { $lte: nowDate } },
+          { status: "PROCESSING" },
+        ],
+        platform: { $in: ["INSTAGRAM", "FACEBOOK"] },
+      },
+      { $set: { status: "PUBLISHING", updatedAt: nowDate } },
+      { sort: { scheduledAt: 1 }, returnDocument: "after" }
+    );
+
+    if (!post) return;
+
+    const conn = await db.collection("IntegrationConnection").findOne({
+      userId: post.userId,
+      provider: post.platform,
+      status: "CONNECTED",
     });
-    if (res.ok) {
-      const body = await res.json().catch(() => ({}));
-      if (body.attempted > 0) {
-        logger.info(
-          {
-            attempted: body.attempted,
-            published: body.published,
-            processing: body.processing,
-            failed: body.failed,
-          },
-          "Dispatched due social posts"
-        );
+
+    let accessToken = null;
+    let accountId = conn?.providerAccountId || null;
+    if (conn?.encryptedConfig) {
+      try {
+        const raw = JSON.parse(decryptText(conn.encryptedConfig));
+        if (typeof raw?.apiKey === "string" && raw.apiKey.trim()) accessToken = raw.apiKey.trim();
+        else if (typeof raw?.accessToken === "string" && raw.accessToken.trim()) accessToken = raw.accessToken.trim();
+        if (!accountId && typeof raw?.accountId === "string" && raw.accountId.trim()) accountId = raw.accountId.trim();
+      } catch {
+        accessToken = null;
       }
+    }
+
+    if (!conn || !accessToken || !accountId) {
+      const reason = `Connect ${post.platform === "INSTAGRAM" ? "Instagram Business" : "Facebook Page"} in Integrations first.`;
+      await db.collection("SocialPost").updateOne(
+        { _id: post._id },
+        { $set: { status: "FAILED", lastError: reason, updatedAt: new Date() } }
+      );
+      logger.warn({ postId: post._id, platform: post.platform }, "Scheduled post skipped: missing Meta connection");
+      return;
+    }
+
+    const postType = ["REEL", "CAROUSEL", "STORY"].includes(post.postType) ? post.postType : "POST";
+    const mediaType = inferSocialMediaType(post.mediaType, post.mediaUrl, postType);
+    const opts = parseMetaOpts(post.metaOptionsJson);
+    const message = buildSocialCaption(post.title, post.content, opts);
+
+    const result =
+      post.platform === "FACEBOOK"
+        ? await publishFacebookDirect({
+            pageId: accountId,
+            accessToken,
+            postType,
+            mediaType,
+            title: post.title,
+            message,
+            mediaUrl: post.mediaUrl,
+            options: opts,
+          })
+        : await publishInstagramDirect({
+            igUserId: accountId,
+            accessToken,
+            postType,
+            mediaType,
+            caption: message,
+            mediaUrl: post.mediaUrl,
+            existingContainerId: post.containerId,
+            options: opts,
+          });
+
+    const finishedAt = new Date();
+    if (result.state === "published") {
+      const firstCommentText = buildSocialFirstComment(opts);
+      if (result.externalId && firstCommentText && postType !== "STORY") {
+        await postFirstCommentDirect(result.externalId, accessToken, firstCommentText);
+      }
+      await db.collection("SocialPost").updateOne(
+        { _id: post._id },
+        {
+          $set: {
+            status: "PUBLISHED",
+            publishedAt: finishedAt,
+            externalPostId: result.externalId || null,
+            containerId: null,
+            lastError: null,
+            updatedAt: finishedAt,
+          },
+        }
+      );
+      await db.collection("Notification").insertOne({
+        _id: newId(),
+        userId: post.userId,
+        title: `Published ${postType} to ${post.platform === "INSTAGRAM" ? "Instagram" : "Facebook"}`,
+        message: `"${post.title}" went live automatically.`,
+        category: "AUTOMATION",
+        isRead: false,
+        actionUrl: "/automation",
+        createdAt: finishedAt,
+      }).catch(() => undefined);
+      await db.collection("AuditLog").insertOne({
+        _id: newId(),
+        userId: post.userId,
+        actorEmail: "daemon:social-scheduler",
+        action: "SOCIAL_POST_PUBLISHED",
+        entityType: "SocialPost",
+        entityId: post._id,
+        metadataJson: JSON.stringify({ platform: post.platform, postType, externalPostId: result.externalId || null }),
+        createdAt: finishedAt,
+      }).catch(() => undefined);
+      logger.info({ postId: post._id, platform: post.platform, postType, externalPostId: result.externalId }, "Scheduled post published to Meta");
+    } else if (result.state === "processing") {
+      await db.collection("SocialPost").updateOne(
+        { _id: post._id },
+        { $set: { status: "PROCESSING", containerId: result.containerId, lastError: null, updatedAt: finishedAt } }
+      );
+      logger.info({ postId: post._id, platform: post.platform, containerId: result.containerId }, "Scheduled post processing on Meta");
     } else {
-      logger.warn({ status: res.status }, "Social cron endpoint returned non-OK");
+      await db.collection("SocialPost").updateOne(
+        { _id: post._id },
+        { $set: { status: "FAILED", lastError: result.error, containerId: post.containerId || null, updatedAt: finishedAt } }
+      );
+      logger.warn({ postId: post._id, platform: post.platform, error: result.error }, "Scheduled post failed");
     }
   } catch (err) {
-    logger.warn({ err: String(err) }, "Social dispatch tick failed");
+    logger.warn({ err: String(err) }, "Direct social dispatch loop error");
   } finally {
     socialDispatchInFlight = false;
   }
@@ -1790,7 +2274,10 @@ async function main() {
   await client.connect();
   db = client.db(parseDbNameFromUrl(DATABASE_URL));
   await ensureChatIndexes();
-  logger.info("WhatsApp bridge daemon connected to MongoDB");
+  logger.info(
+    { metaGraphVersion: META_GRAPH_VERSION, directSocialScheduler: true, pollMs: SOCIAL_DISPATCH_INTERVAL_MS },
+    "WhatsApp bridge daemon connected to MongoDB"
+  );
 
   await resumeRegisteredSessions();
 

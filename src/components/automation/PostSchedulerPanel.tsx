@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { upload } from "@vercel/blob/client";
 import {
@@ -166,6 +166,9 @@ export default function PostSchedulerPanel({
     Array<{ label: string; visual: string; textOrVoice: string }>
   >([]);
   const [aiPlanExpanded, setAiPlanExpanded] = useState(true);
+  const [autoGenerateImage, setAutoGenerateImage] = useState(true);
+  const [generatingImage, setGeneratingImage] = useState(false);
+  const [imageAspectRatio, setImageAspectRatio] = useState<"4:5" | "1:1" | "9:16" | "16:9">("4:5");
 
   // Rich Instagram & Facebook publishing options
   const [hashtags, setHashtags] = useState<string[]>([]);
@@ -338,14 +341,40 @@ export default function PostSchedulerPanel({
       }
       if (data.bestTimeTip) setAiBestTip(data.bestTimeTip);
 
-      onNotify(
-        "ok",
-        mode === "ALL"
-          ? `Generated full ${postType.toLowerCase()} pack (hooks, caption, tags, script & visual prompt)!`
-          : mode === "SCRIPT"
-            ? `Updated ${postType === "REEL" ? "Reel script" : postType === "CAROUSEL" ? "carousel slides" : "creative plan"} & visual prompt.`
-            : `Updated ${mode.toLowerCase()} with AI.`
-      );
+      if (
+        mode === "ALL" &&
+        autoGenerateImage &&
+        typeof data.visualPrompt === "string" &&
+        data.visualPrompt.trim().length >= 4
+      ) {
+        const hasMediaAlready =
+          postType === "REEL"
+            ? Boolean(coverUrl.trim())
+            : postType === "CAROUSEL"
+              ? carouselUrls.length >= 10
+              : Boolean(mediaUrl.trim());
+        if (!hasMediaAlready) {
+          onNotify("ok", "Copy & tags ready — generating matching AI image…");
+          await handleGenerateAiImage({
+            promptOverride: data.visualPrompt.trim(),
+            target: "auto",
+          });
+        } else {
+          onNotify(
+            "ok",
+            `Generated full ${postType.toLowerCase()} pack (hooks, caption, tags, script & visual prompt)!`
+          );
+        }
+      } else {
+        onNotify(
+          "ok",
+          mode === "ALL"
+            ? `Generated full ${postType.toLowerCase()} pack (hooks, caption, tags, script & visual prompt)!`
+            : mode === "SCRIPT"
+              ? `Updated ${postType === "REEL" ? "Reel script" : postType === "CAROUSEL" ? "carousel slides" : "creative plan"} & visual prompt.`
+              : `Updated ${mode.toLowerCase()} with AI.`
+        );
+      }
     } catch (err) {
       onNotify("err", err instanceof Error ? err.message : "Could not generate copy.");
     } finally {
@@ -476,6 +505,91 @@ export default function PostSchedulerPanel({
         new Date(p.scheduledAt).getTime() <= now
     ).length;
   }, [posts]);
+
+  const hasActiveQueue = useMemo(
+    () =>
+      posts.some(
+        (p) =>
+          p.status === "SCHEDULED" ||
+          p.status === "PROCESSING" ||
+          p.status === "PUBLISHING"
+      ),
+    [posts]
+  );
+
+  // Auto-refresh every 15s while any post is scheduled or publishing so statuses update live
+  useEffect(() => {
+    if (!hasActiveQueue) return;
+    const id = window.setInterval(() => {
+      void onChanged();
+    }, 15_000);
+    return () => window.clearInterval(id);
+  }, [hasActiveQueue, onChanged]);
+
+  const handleGenerateAiImage = async (options?: {
+    promptOverride?: string;
+    target?: "auto" | "main" | "cover" | "carousel";
+  }): Promise<string | null> => {
+    const promptToUse = (
+      options?.promptOverride ||
+      aiVisualPrompt.trim() ||
+      title.trim() ||
+      aiTopic.trim()
+    ).trim();
+    if (promptToUse.length < 4) {
+      onNotify("err", "Enter a topic or AI visual prompt first to generate an image.");
+      return null;
+    }
+
+    const chosenTarget =
+      options?.target && options.target !== "auto"
+        ? options.target
+        : postType === "REEL"
+          ? "cover"
+          : postType === "CAROUSEL"
+            ? "carousel"
+            : "main";
+    const ratio: "1:1" | "4:5" | "9:16" | "16:9" =
+      chosenTarget === "cover" || postType === "STORY" ? "9:16" : imageAspectRatio;
+
+    setGeneratingImage(true);
+    try {
+      const res = await fetch("/api/social/generate-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: promptToUse,
+          postType,
+          aspectRatio: ratio,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) {
+        throw new Error(data.error ?? "AI image generation failed.");
+      }
+
+      if (chosenTarget === "cover") {
+        setCoverUrl(data.url);
+        onNotify("ok", "AI Reel cover thumbnail generated and attached!");
+      } else if (chosenTarget === "carousel") {
+        setCarouselUrls((prev) => [...prev, data.url].slice(0, 10));
+        onNotify("ok", "AI slide image generated and added to Carousel!");
+      } else {
+        setMediaUrl(data.url);
+        setMediaType("IMAGE");
+        onNotify("ok", "AI post image generated and attached!");
+      }
+      return data.url as string;
+    } catch (err) {
+      onNotify(
+        "err",
+        err instanceof Error ? err.message : "Could not generate AI image."
+      );
+      return null;
+    } finally {
+      setGeneratingImage(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -661,6 +775,10 @@ export default function PostSchedulerPanel({
   };
 
   const handleMarkPublished = async (postId: string) => {
+    const confirmed = window.confirm(
+      "This does NOT upload the post to Instagram or Facebook — it only marks it done manually in your dashboard.\n\nUse 'Publish via Meta' to actually upload it. Continue marking manually?"
+    );
+    if (!confirmed) return;
     setBusyPostId(postId);
     try {
       const res = await fetch(`/api/social/${postId}`, {
@@ -669,7 +787,7 @@ export default function PostSchedulerPanel({
         body: JSON.stringify({ status: "PUBLISHED" }),
       });
       if (!res.ok) throw new Error("Unable to update status.");
-      onNotify("ok", "Post marked as published.");
+      onNotify("ok", "Marked done manually (not uploaded to Meta).");
       await onChanged();
     } catch (err) {
       onNotify("err", err instanceof Error ? err.message : "Update failed.");
@@ -791,7 +909,7 @@ export default function PostSchedulerPanel({
             </span>
           </div>
           <span className="text-[11px] text-slate-500">
-            Auto-publishes on schedule (~1 min) ·{" "}
+            Auto-publishes every 15s when due ·{" "}
             <strong className="font-semibold text-slate-700">
               {user?.timezone || "UTC"}
             </strong>
@@ -1098,6 +1216,31 @@ export default function PostSchedulerPanel({
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <label className="flex cursor-pointer items-center gap-2 text-[11px] font-bold text-[#4C1D95]">
+                <input
+                  type="checkbox"
+                  checked={autoGenerateImage}
+                  onChange={(e) => setAutoGenerateImage(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[#7C3AED]"
+                />
+                Also auto-generate AI {postType === "REEL" ? "cover thumbnail" : "image"} when clicking Generate All
+              </label>
+              <select
+                aria-label="AI image aspect ratio"
+                value={imageAspectRatio}
+                onChange={(e) =>
+                  setImageAspectRatio(e.target.value as "4:5" | "1:1" | "9:16" | "16:9")
+                }
+                className="jelly-input cursor-pointer rounded-full px-2.5 py-1 text-[10.5px]"
+              >
+                <option value="4:5">4:5 IG Feed</option>
+                <option value="1:1">1:1 Square</option>
+                <option value="9:16">9:16 Vertical</option>
+                <option value="16:9">16:9 Wide</option>
+              </select>
+            </div>
+
             {aiBestTip && (
               <p className="rounded-xl bg-white/75 px-3 py-1.5 text-[11px] font-medium text-[#4C1D95]">
                 <strong className="font-bold">AI tip:</strong> {aiBestTip}
@@ -1237,20 +1380,51 @@ export default function PostSchedulerPanel({
 
                     {aiVisualPrompt && (
                       <div className="rounded-xl border border-pink-200/80 bg-[#FFF7FC] p-2.5 text-[11px]">
-                        <div className="mb-1 flex items-center justify-between gap-2">
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                           <span className="font-bold text-[#9D174D]">
                             {postType === "REEL"
-                              ? "AI Video Prompt (Veo / Sora / Runway)"
+                              ? "AI Visual Prompt (Cover / Video)"
                               : "AI Image / Design Prompt"}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => void copyText(aiVisualPrompt, "visual prompt")}
-                            className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-bold text-[#9D174D] hover:underline"
-                          >
-                            <Copy className="h-2.5 w-2.5" />
-                            Copy Prompt
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={generatingImage}
+                              onClick={() =>
+                                void handleGenerateAiImage({
+                                  promptOverride: aiVisualPrompt,
+                                  target:
+                                    postType === "REEL"
+                                      ? "cover"
+                                      : postType === "CAROUSEL"
+                                        ? "carousel"
+                                        : "main",
+                                })
+                              }
+                              className="jelly-btn-violet inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold disabled:opacity-60"
+                            >
+                              {generatingImage ? (
+                                <RefreshCw className="h-2.5 w-2.5 animate-spin" />
+                              ) : (
+                                <Sparkles className="h-2.5 w-2.5" />
+                              )}
+                              {generatingImage
+                                ? "Generating…"
+                                : postType === "REEL"
+                                  ? "Generate Cover Image"
+                                  : postType === "CAROUSEL"
+                                    ? "Generate Slide Image"
+                                    : "Generate AI Image"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void copyText(aiVisualPrompt, "visual prompt")}
+                              className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-bold text-[#9D174D] hover:underline"
+                            >
+                              <Copy className="h-2.5 w-2.5" />
+                              Copy Prompt
+                            </button>
+                          </div>
                         </div>
                         <p className="leading-relaxed text-slate-700">{aiVisualPrompt}</p>
                       </div>
@@ -1465,19 +1639,34 @@ export default function PostSchedulerPanel({
                     onChange={(e) => void handleCarouselFiles(e)}
                     className="hidden"
                   />
-                  <button
-                    type="button"
-                    disabled={uploadingMedia || carouselUrls.length >= 10}
-                    onClick={() => carouselInputRef.current?.click()}
-                    className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold text-[#4C1D95] disabled:opacity-50"
-                  >
-                    {uploadingMedia ? (
-                      <RefreshCw className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <Upload className="h-3 w-3" />
-                    )}
-                    {uploadingMedia ? "Uploading…" : "Upload Slides"}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={generatingImage || carouselUrls.length >= 10}
+                      onClick={() => void handleGenerateAiImage({ target: "carousel" })}
+                      className="jelly-btn-violet inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-extrabold disabled:opacity-50"
+                    >
+                      {generatingImage ? (
+                        <RefreshCw className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3 w-3" />
+                      )}
+                      AI Slide
+                    </button>
+                    <button
+                      type="button"
+                      disabled={uploadingMedia || carouselUrls.length >= 10}
+                      onClick={() => carouselInputRef.current?.click()}
+                      className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold text-[#4C1D95] disabled:opacity-50"
+                    >
+                      {uploadingMedia ? (
+                        <RefreshCw className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Upload className="h-3 w-3" />
+                      )}
+                      {uploadingMedia ? "Uploading…" : "Upload Slides"}
+                    </button>
+                  </div>
                 </div>
                 <div className="flex gap-2">
                   <input
@@ -1558,23 +1747,40 @@ export default function PostSchedulerPanel({
                     onChange={(e) => void handleMediaFileChange(e)}
                     className="hidden"
                   />
-                  <button
-                    type="button"
-                    disabled={uploadingMedia}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold text-[#4C1D95] disabled:opacity-50"
-                  >
-                    {uploadingMedia ? (
-                      <RefreshCw className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <Upload className="h-3 w-3" />
+                  <div className="flex items-center gap-1.5">
+                    {postType !== "REEL" && (
+                      <button
+                        type="button"
+                        disabled={generatingImage}
+                        onClick={() => void handleGenerateAiImage({ target: "main" })}
+                        className="jelly-btn-violet inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-extrabold disabled:opacity-50"
+                      >
+                        {generatingImage ? (
+                          <RefreshCw className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3 w-3" />
+                        )}
+                        {generatingImage ? "Generating…" : "AI Image"}
+                      </button>
                     )}
-                    {uploadingMedia
-                      ? "Uploading…"
-                      : postType === "REEL"
-                        ? "Upload Reel Video"
-                        : "Upload Photo / Video"}
-                  </button>
+                    <button
+                      type="button"
+                      disabled={uploadingMedia}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold text-[#4C1D95] disabled:opacity-50"
+                    >
+                      {uploadingMedia ? (
+                        <RefreshCw className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Upload className="h-3 w-3" />
+                      )}
+                      {uploadingMedia
+                        ? "Uploading…"
+                        : postType === "REEL"
+                          ? "Upload Reel Video"
+                          : "Upload Photo / Video"}
+                    </button>
+                  </div>
                 </div>
                 <input
                   type="url"
@@ -1613,14 +1819,24 @@ export default function PostSchedulerPanel({
                       onChange={(e) => void handleCoverUpload(e)}
                       className="hidden"
                     />
-                    <button
-                      type="button"
-                      disabled={uploadingCover}
-                      onClick={() => coverInputRef.current?.click()}
-                      className="jelly-pill cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold text-[#4C1D95]"
-                    >
-                      {uploadingCover ? "Uploading…" : "Upload Cover"}
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={generatingImage}
+                        onClick={() => void handleGenerateAiImage({ target: "cover" })}
+                        className="jelly-btn-violet cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-extrabold disabled:opacity-50"
+                      >
+                        {generatingImage ? "…" : "AI Cover"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={uploadingCover}
+                        onClick={() => coverInputRef.current?.click()}
+                        className="jelly-pill cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold text-[#4C1D95]"
+                      >
+                        {uploadingCover ? "Uploading…" : "Upload"}
+                      </button>
+                    </div>
                   </div>
                   <input
                     type="url"
@@ -2172,6 +2388,10 @@ function PostQueueCard({
     post.status === "SCHEDULED" &&
     post.scheduledAt &&
     new Date(post.scheduledAt).getTime() <= Date.now();
+  const isVerifiedOnMeta =
+    post.status === "PUBLISHED" && Boolean(post.externalPostId);
+  const isManualUnpublished =
+    post.status === "PUBLISHED" && !post.externalPostId;
   const opts = parseMetaOptions(post.metaOptionsJson);
   const tagCount = opts.hashtags?.length ?? 0;
 
@@ -2198,20 +2418,26 @@ function PostQueueCard({
             )}
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                post.status === "PUBLISHED"
+                isVerifiedOnMeta
                   ? "bg-emerald-100 text-emerald-700"
-                  : post.status === "FAILED"
-                    ? "bg-rose-100 text-rose-700"
-                    : post.status === "PROCESSING" || post.status === "PUBLISHING"
-                      ? "bg-sky-100 text-sky-700"
-                      : isDue
-                        ? "bg-amber-100 text-amber-800"
-                        : post.status === "SCHEDULED"
-                          ? "bg-violet-100 text-violet-700"
-                          : "bg-slate-100 text-slate-600"
+                  : isManualUnpublished
+                    ? "bg-amber-100 text-amber-800"
+                    : post.status === "FAILED"
+                      ? "bg-rose-100 text-rose-700"
+                      : post.status === "PROCESSING" || post.status === "PUBLISHING"
+                        ? "bg-sky-100 text-sky-700"
+                        : isDue
+                          ? "bg-amber-100 text-amber-800"
+                          : post.status === "SCHEDULED"
+                            ? "bg-violet-100 text-violet-700"
+                            : "bg-slate-100 text-slate-600"
               }`}
             >
-              {isDue ? "Due" : post.status}
+              {isManualUnpublished
+                ? "Not on Meta (Manual)"
+                : isDue
+                  ? "Publishing soon…"
+                  : post.status}
             </span>
           </div>
           <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-600">
@@ -2234,32 +2460,38 @@ function PostQueueCard({
               )}
             </div>
           )}
-          {post.lastError && post.status !== "PUBLISHED" && (
+          {isManualUnpublished && (
+            <p className="mt-1 rounded-lg bg-amber-50 px-2.5 py-1 text-[10.5px] font-medium text-amber-900">
+              No Meta Post ID — marked manually and not uploaded to{" "}
+              {post.platform === "INSTAGRAM" ? "Instagram" : "Facebook"}. Click Publish via Meta to upload now.
+            </p>
+          )}
+          {post.lastError && !isVerifiedOnMeta && (
             <p className="mt-1 rounded-lg bg-rose-50 px-2.5 py-1 text-[10.5px] font-medium text-rose-700">
               {post.lastError}
             </p>
           )}
           <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
             <Clock className="h-3 w-3" />
-            {post.status === "PUBLISHED" && post.publishedAt
-              ? `Published ${formatDate(post.publishedAt, timezone, locale)}${
-                  post.externalPostId ? ` · ID: ${post.externalPostId}` : ""
-                }`
-              : post.scheduledAt
-                ? `Scheduled ${new Date(post.scheduledAt).toLocaleString(locale, {
-                    timeZone: timezone,
-                    month: "short",
-                    day: "numeric",
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })}`
-                : `Draft · ${formatDate(post.createdAt, timezone, locale)}`}
+            {isVerifiedOnMeta && post.publishedAt
+              ? `Published on Meta ${formatDate(post.publishedAt, timezone, locale)} · ID: ${post.externalPostId}`
+              : isManualUnpublished && post.publishedAt
+                ? `Marked manual ${formatDate(post.publishedAt, timezone, locale)} · Not uploaded`
+                : post.scheduledAt
+                  ? `Scheduled ${new Date(post.scheduledAt).toLocaleString(locale, {
+                      timeZone: timezone,
+                      month: "short",
+                      day: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}`
+                  : `Draft · ${formatDate(post.createdAt, timezone, locale)}`}
           </p>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/70 pt-3">
-        {post.status !== "PUBLISHED" && (
+        {!isVerifiedOnMeta && (
           <>
             <button
               type="button"
@@ -2272,17 +2504,22 @@ function PostQueueCard({
                 ? "Retry via Meta"
                 : post.status === "PROCESSING"
                   ? "Check Status"
-                  : "Publish via Meta"}
+                  : isManualUnpublished
+                    ? "Upload to Meta"
+                    : "Publish via Meta"}
             </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onMarkPublished(post.id)}
-              className="jelly-pill-mint inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold disabled:opacity-50"
-            >
-              <CheckCircle2 className="h-3 w-3" />
-              Mark Done
-            </button>
+            {!isManualUnpublished && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onMarkPublished(post.id)}
+                title="Marks done locally WITHOUT uploading to Instagram/Facebook"
+                className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold text-slate-600 disabled:opacity-50"
+              >
+                <CheckCircle2 className="h-3 w-3" />
+                Mark Manual
+              </button>
+            )}
           </>
         )}
         <button

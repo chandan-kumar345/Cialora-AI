@@ -155,9 +155,10 @@ export async function getAuthContextByToken(
   }
 
   if (now.getTime() - session.lastActiveAt.getTime() > 5 * 60 * 1000) {
+    const staleCutoff = new Date(now.getTime() - 5 * 60 * 1000);
     prisma.session
-      .update({
-        where: { id: session.id },
+      .updateMany({
+        where: { id: session.id, lastActiveAt: { lt: staleCutoff } },
         data: { lastActiveAt: now },
       })
       .catch(() => {});
