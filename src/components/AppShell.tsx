@@ -627,20 +627,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="relative z-10 flex min-w-0 flex-1 flex-col">
         {/* Wet-Glass 3D Jelly Capsule Top Header */}
-        <div className="sticky top-0 z-30 bg-transparent px-4 pt-2.5 pb-2 sm:px-6 lg:pl-[12px] lg:pr-[18px]">
-          <header className="cielora-header-card relative rounded-[26px] px-4 py-2 backdrop-blur-xl sm:px-5 lg:rounded-full">
-            <div className="flex flex-wrap items-center justify-between gap-2.5 lg:flex-nowrap">
-              <div className="flex min-w-0 items-center gap-3">
+        <div className="sticky top-0 z-30 bg-transparent px-3 pt-2 pb-1.5 sm:px-6 sm:pt-2.5 sm:pb-2 lg:pl-[12px] lg:pr-[18px]">
+          <header className="cielora-header-card relative rounded-[22px] px-3 py-2 backdrop-blur-xl sm:rounded-[26px] sm:px-5 lg:rounded-full">
+            <div className="flex items-center justify-between gap-2 sm:flex-wrap sm:gap-2.5 lg:flex-nowrap">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:flex-none sm:gap-3">
                 <button
                   type="button"
                   aria-label="Open navigation menu"
                   onClick={() => setMobileNavOpen(true)}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white bg-gradient-to-b from-white to-violet-50 text-violet-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_6px_14px_-6px_rgba(91,33,182,0.22)] transition hover:scale-105 lg:hidden"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-white bg-gradient-to-b from-white to-violet-50 text-violet-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_6px_14px_-6px_rgba(91,33,182,0.22)] transition hover:scale-105 lg:hidden"
                 >
                   <Menu className="h-5 w-5" strokeWidth={2.1} />
                 </button>
                 <div className="min-w-0">
-                  <h1 className="font-display truncate text-[17px] font-black tracking-tight text-slate-900 sm:text-[19px]">
+                  <h1 className="font-display truncate text-[15.5px] font-black tracking-tight text-slate-900 sm:text-[19px]">
                     {greeting},{" "}
                     <span className="bg-gradient-to-r from-[#6D28D9] via-[#9333EA] to-[#EC4899] bg-clip-text text-transparent">
                       {firstName}
@@ -649,7 +649,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       👋
                     </span>
                   </h1>
-                  <p className="truncate text-[11px] font-medium text-slate-500">
+                  <p className="hidden truncate text-[11px] font-medium text-slate-500 sm:block">
                     Here&apos;s what&apos;s happening with your marketing today.
                   </p>
                 </div>
@@ -761,6 +761,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   )}
                 </div>
 
+                {/* Compact Mobile AI Assistant Orb (desktop keeps full pill below) */}
+                <button
+                  type="button"
+                  aria-label="Ask Cielora AI"
+                  onClick={() => {
+                    setNotifOpen(false);
+                    setProfileMenuOpen(false);
+                    openAiAssistant();
+                  }}
+                  className="cielora-header-gloss-btn inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-white sm:hidden"
+                >
+                  <Sparkles className="h-4 w-4 text-fuchsia-200" strokeWidth={2.2} />
+                </button>
+
                 {/* Glossy AI Copilot Quick Pill */}
                 <button
                   type="button"
@@ -792,7 +806,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     )}
                   </button>
                   {notifOpen && (
-                    <div className="absolute right-0 z-40 mt-2.5 w-80 rounded-2xl border border-white bg-white/95 p-4 shadow-[0_20px_40px_-14px_rgba(91,33,182,0.28)] backdrop-blur-xl">
+                    <div className="fixed inset-x-3 top-18 z-40 w-auto rounded-2xl border border-white bg-white/95 p-4 shadow-[0_20px_40px_-14px_rgba(91,33,182,0.28)] backdrop-blur-xl sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2.5 sm:w-80">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-slate-900">
                           Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
@@ -867,7 +881,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </button>
 
                   {profileMenuOpen && (
-                    <div className="absolute right-0 mt-2.5 w-64 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl z-40">
+                    <div className="fixed right-3 top-18 z-40 w-64 max-w-[calc(100vw-24px)] rounded-2xl border border-slate-200 bg-white p-2 shadow-xl sm:absolute sm:right-0 sm:top-auto sm:mt-2.5">
                       <div className="border-b border-slate-100 px-3 py-2">
                         <p className="text-xs font-bold text-slate-900">
                           {user.fullName}
@@ -906,7 +920,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </header>
         </div>
 
-        <main className="flex-1 px-4 pb-6 pt-1.5 sm:px-6">{children}</main>
+        <main className="flex-1 px-3 pb-24 pt-1.5 sm:px-6 lg:pb-6">{children}</main>
+
+        {/* Mobile-only Floating Bottom Quick-Nav Dock (hidden on lg+ Windows web) */}
+        <nav
+          aria-label="Mobile quick navigation"
+          className="fixed inset-x-3 bottom-2.5 z-30 flex items-center justify-around rounded-full border-2 border-white bg-white/90 px-2 py-1.5 shadow-[0_14px_34px_-10px_rgba(109,40,217,0.34)] backdrop-blur-xl lg:hidden"
+          style={{ paddingBottom: "calc(0.375rem + env(safe-area-inset-bottom, 0px))" }}
+        >
+          {[
+            { href: "/dashboard", label: "Home", icon: Home },
+            { href: "/campaigns", label: "Campaigns", icon: Megaphone },
+            { href: "/automation", label: "Automate", icon: Zap },
+            { href: "/leads", label: "Leads", icon: Users },
+            { href: "/integrations", label: "Connect", icon: LayoutGrid },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active =
+              pathname === item.href || pathname.startsWith(`${item.href}/`);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-full px-1 py-1 text-[9.5px] font-bold transition ${
+                  active
+                    ? "bg-gradient-to-r from-[#7C3AED] to-[#A855F7] text-white shadow-sm"
+                    : "text-slate-600"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" strokeWidth={2.2} />
+                <span className="truncate">{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
       </div>
 
       {/* Cielora AI Assistant Drawer — Jelly Pearl-Pink Style */}
@@ -916,7 +963,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="fixed inset-0 bg-[#1a0d3d]/35 backdrop-blur-[3px]"
             onClick={closeAiAssistant}
           />
-          <div className="relative z-10 flex h-full w-full max-w-md flex-col overflow-hidden border-l-2 border-pink-200/80 bg-gradient-to-b from-[#FAF6FF] via-[#FFF7FB] to-[#F4EDFF] shadow-[-18px_0_48px_-16px_rgba(109,40,217,0.28)]">
+          <div className="relative z-10 flex h-[100dvh] w-full max-w-md flex-col overflow-hidden border-l-2 border-pink-200/80 bg-gradient-to-b from-[#FAF6FF] via-[#FFF7FB] to-[#F4EDFF] shadow-[-18px_0_48px_-16px_rgba(109,40,217,0.28)] sm:h-full">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full bg-pink-200/50 blur-3xl"

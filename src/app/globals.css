@@ -961,3 +961,29 @@ body {
     transition: none;
   }
 }
+
+/* Mobile-only browser polish (strictly < 768px; desktop Windows web untouched) */
+@media (max-width: 767px) {
+  html,
+  body {
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* Prevent iOS Safari / mobile browsers auto-zooming on input focus */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select,
+  .jelly-input,
+  .jelly-input-dark {
+    font-size: 16px !important;
+  }
+
+  .jelly-surface {
+    border-radius: 22px;
+  }
+
+  .jelly-dark-berry {
+    border-radius: 22px;
+  }
+}

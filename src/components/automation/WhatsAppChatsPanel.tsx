@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeft,
   Bot,
   CheckCheck,
   MapPin,
@@ -96,6 +97,7 @@ export default function WhatsAppChatsPanel({
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [activeJid, setActiveJid] = useState<string | null>(null);
+  const [mobileShowThread, setMobileShowThread] = useState(false);
   const [connected, setConnected] = useState(false);
   const [deviceName, setDeviceName] = useState<string | null>(null);
   const [syncedFromEvents, setSyncedFromEvents] = useState(false);
@@ -173,6 +175,7 @@ export default function WhatsAppChatsPanel({
 
   const handleSelectChat = (jid: string) => {
     setActiveJid(jid);
+    setMobileShowThread(true);
     void fetchChats({ jid, silent: false });
   };
 
@@ -285,9 +288,13 @@ export default function WhatsAppChatsPanel({
           )}
         </div>
       ) : (
-        <div className="grid min-h-[500px] grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* Left Pane: Contact Threads */}
-          <aside className="flex flex-col gap-3 rounded-[26px] border border-white/90 bg-white/60 p-3 shadow-inner lg:col-span-4">
+        <div className="grid min-h-[460px] grid-cols-1 gap-4 lg:min-h-[500px] lg:grid-cols-12">
+          {/* Left Pane: Contact Threads (hidden on mobile when viewing a thread) */}
+          <aside
+            className={`flex-col gap-3 rounded-[26px] border border-white/90 bg-white/60 p-3 shadow-inner lg:col-span-4 lg:flex ${
+              mobileShowThread && activeChat ? "hidden" : "flex"
+            }`}
+          >
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-violet-400" />
               <input
@@ -367,13 +374,25 @@ export default function WhatsAppChatsPanel({
             </div>
           </aside>
 
-          {/* Right Pane: Active Chat Thread */}
-          <section className="flex flex-col overflow-hidden rounded-[26px] border border-white/95 bg-gradient-to-b from-[#FBF8FF]/90 via-white/75 to-[#F3ECFF]/85 shadow-inner lg:col-span-8">
+          {/* Right Pane: Active Chat Thread (full-width on mobile when selected) */}
+          <section
+            className={`flex-col overflow-hidden rounded-[26px] border border-white/95 bg-gradient-to-b from-[#FBF8FF]/90 via-white/75 to-[#F3ECFF]/85 shadow-inner lg:col-span-8 lg:flex ${
+              mobileShowThread && activeChat ? "flex min-h-[460px]" : "hidden"
+            }`}
+          >
             {activeChat ? (
               <>
                 {/* Header */}
-                <div className="flex items-center justify-between gap-3 border-b border-violet-100/80 bg-white/75 px-4 py-3 backdrop-blur-md">
-                  <div className="flex min-w-0 items-center gap-3">
+                <div className="flex items-center justify-between gap-2.5 border-b border-violet-100/80 bg-white/75 px-3 py-3 backdrop-blur-md sm:gap-3 sm:px-4">
+                  <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                    <button
+                      type="button"
+                      aria-label="Back to chat list"
+                      onClick={() => setMobileShowThread(false)}
+                      className="jelly-btn-icon flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-violet-700 lg:hidden"
+                    >
+                      <ArrowLeft className="h-4 w-4" />
+                    </button>
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[15px] bg-gradient-to-br from-violet-500 to-pink-500 text-xs font-black text-white shadow-md">
                       {getInitials(displayTitle(activeChat))}
                     </span>

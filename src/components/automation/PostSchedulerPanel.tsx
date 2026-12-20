@@ -963,7 +963,7 @@ export default function PostSchedulerPanel({
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <form
           onSubmit={handleSubmit}
-          className="jelly-surface space-y-4 p-5 sm:p-6 xl:col-span-7"
+          className="jelly-surface space-y-4 p-3.5 sm:p-6 xl:col-span-7"
         >
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -1015,7 +1015,7 @@ export default function PostSchedulerPanel({
           </div>
 
           {/* Channel toggles */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-2.5 min-[440px]:grid-cols-2 sm:gap-3">
             <button
               type="button"
               disabled={Boolean(editingId)}
@@ -2056,7 +2056,7 @@ export default function PostSchedulerPanel({
         </form>
 
         {/* Live Platform Preview */}
-        <aside className="jelly-card-violet rounded-[30px] p-5 sm:p-6 xl:col-span-5">
+        <aside className="jelly-card-violet rounded-[24px] p-3.5 sm:rounded-[30px] sm:p-6 xl:col-span-5">
           <div className="sticky top-24 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h4 className="jelly-text-display text-lg text-[#240B52]">Live Preview</h4>
@@ -2248,9 +2248,9 @@ export default function PostSchedulerPanel({
       </div>
 
       {/* Queue & Calendar Section */}
-      <section className="jelly-surface p-5 sm:p-6">
+      <section className="jelly-surface p-3.5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
             {(
               ["ALL", "SCHEDULED", "PROCESSING", "PUBLISHED", "FAILED", "DRAFT"] as const
             ).map((tab) => {
@@ -2263,7 +2263,7 @@ export default function PostSchedulerPanel({
                   key={tab}
                   type="button"
                   onClick={() => setStatusFilter(tab)}
-                  className={`cursor-pointer rounded-full px-4 py-1.5 text-xs font-extrabold ${
+                  className={`shrink-0 cursor-pointer rounded-full px-4 py-1.5 text-xs font-extrabold ${
                     statusFilter === tab
                       ? "jelly-pill-active"
                       : "jelly-pill text-[#26164D]"

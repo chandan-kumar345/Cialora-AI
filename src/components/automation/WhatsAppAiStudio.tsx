@@ -659,7 +659,7 @@ export default function WhatsAppAiStudio({
           })}
         </div>
 
-        <div className="jelly-card-violet flex items-center gap-2.5 rounded-full px-3.5 py-1.5">
+        <div className="jelly-card-violet flex w-full items-center justify-between gap-2.5 rounded-full px-3.5 py-1.5 sm:w-auto sm:justify-start">
           <span className="flex items-center gap-1.5 text-xs font-extrabold text-[#1D0F47]">
             <Sparkles className="h-3.5 w-3.5 text-fuchsia-600" />
             AI Reply

@@ -1,5 +1,12 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#FAF8FF",
+};
 
 export const metadata: Metadata = {
   title: "Cielora AI — One Adaptive Growth Agent for Omnichannel Marketing",

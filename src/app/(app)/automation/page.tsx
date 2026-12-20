@@ -223,31 +223,31 @@ export default function AutomationPage() {
         jellyColor="#FF8FC2"
         bulge={2.2}
         className="backdrop-blur-xl transition-colors duration-700"
-        contentClassName="space-y-5 px-5 py-5 sm:px-7 sm:py-6"
+        contentClassName="space-y-4 px-3.5 py-4 sm:space-y-5 sm:px-7 sm:py-6"
       >
         {/* 4 Airy Wet-Glass Readiness Cards inside Hero top */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
           <button
             type="button"
             onClick={() => setActiveTab("scheduler")}
-            className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[22px] border border-white/95 bg-white/88 px-4 py-3 text-left shadow-[0_10px_24px_-14px_rgba(219,39,119,0.22)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white"
+            className="group relative flex cursor-pointer items-center justify-between gap-2 overflow-hidden rounded-[18px] border border-white/95 bg-white/88 px-3 py-2.5 text-left shadow-[0_10px_24px_-14px_rgba(219,39,119,0.22)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white sm:gap-3 sm:rounded-[22px] sm:px-4 sm:py-3"
           >
             <div
               aria-hidden="true"
               className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-pink-200/55 blur-xl"
             />
-            <div className="relative">
-              <p className="font-display text-[11px] tracking-wide text-[#9D174D]">
+            <div className="relative min-w-0">
+              <p className="font-display truncate text-[10px] tracking-wide text-[#9D174D] sm:text-[11px]">
                 IG &amp; FB Queue
               </p>
-              <p className="font-display mt-0.5 text-2xl leading-tight text-[#160A36] tabular-nums">
+              <p className="font-display mt-0.5 text-lg leading-tight text-[#160A36] tabular-nums sm:text-2xl">
                 {stats.scheduledPosts.length}
-                <span className="ml-1.5 font-sans text-xs font-semibold text-slate-500">
+                <span className="ml-1 font-sans text-[10px] font-semibold text-slate-500 sm:ml-1.5 sm:text-xs">
                   scheduled
                 </span>
               </p>
             </div>
-            <div className="relative flex -space-x-1.5">
+            <div className="relative hidden -space-x-1.5 sm:flex">
               <InstagramBrandBadge size="sm" />
               <FacebookBrandBadge size="sm" />
             </div>
@@ -256,22 +256,22 @@ export default function AutomationPage() {
           <button
             type="button"
             onClick={() => jumpToWaStep(stats.waConnected ? "chats" : "connect")}
-            className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[22px] border border-white/95 bg-white/88 px-4 py-3 text-left shadow-[0_10px_24px_-14px_rgba(16,185,129,0.22)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white"
+            className="group relative flex cursor-pointer items-center justify-between gap-2 overflow-hidden rounded-[18px] border border-white/95 bg-white/88 px-3 py-2.5 text-left shadow-[0_10px_24px_-14px_rgba(16,185,129,0.22)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white sm:gap-3 sm:rounded-[22px] sm:px-4 sm:py-3"
           >
             <div
               aria-hidden="true"
               className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-emerald-200/55 blur-xl"
             />
             <div className="relative min-w-0">
-              <p className="font-display text-[11px] tracking-wide text-[#047857]">
+              <p className="font-display truncate text-[10px] tracking-wide text-[#047857] sm:text-[11px]">
                 WhatsApp Link
               </p>
-              <p className="font-display mt-0.5 truncate text-lg leading-tight text-[#160A36]">
+              <p className="font-display mt-0.5 truncate text-[15px] leading-tight text-[#160A36] sm:text-lg">
                 {stats.waConnected ? "Connected" : "Not Linked"}
               </p>
             </div>
             <span
-              className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-white ${
+              className={`relative hidden h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-white sm:flex ${
                 stats.waConnected
                   ? "bg-gradient-to-br from-emerald-100 to-teal-100 text-emerald-700"
                   : "bg-slate-100 text-slate-500"
@@ -288,23 +288,23 @@ export default function AutomationPage() {
           <button
             type="button"
             onClick={() => jumpToWaStep("configure")}
-            className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[22px] border border-white/95 bg-white/88 px-4 py-3 text-left shadow-[0_10px_24px_-14px_rgba(124,58,237,0.22)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white"
+            className="group relative flex cursor-pointer items-center justify-between gap-2 overflow-hidden rounded-[18px] border border-white/95 bg-white/88 px-3 py-2.5 text-left shadow-[0_10px_24px_-14px_rgba(124,58,237,0.22)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white sm:gap-3 sm:rounded-[22px] sm:px-4 sm:py-3"
           >
             <div
               aria-hidden="true"
               className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-violet-200/55 blur-xl"
             />
-            <div className="relative">
-              <p className="font-display text-[11px] tracking-wide text-[#6D28D9]">
+            <div className="relative min-w-0">
+              <p className="font-display truncate text-[10px] tracking-wide text-[#6D28D9] sm:text-[11px]">
                 AI Reply Engine
               </p>
-              <p className="font-display mt-0.5 text-lg leading-tight text-[#160A36]">
+              <p className="font-display mt-0.5 truncate text-[15px] leading-tight text-[#160A36] sm:text-lg">
                 {aiState.settings.enabled
                   ? `On · ${aiState.settings.mode}`
                   : "Paused (Off)"}
               </p>
             </div>
-            <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-white bg-gradient-to-br from-violet-100 to-fuchsia-100 text-violet-700">
+            <span className="relative hidden h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-white bg-gradient-to-br from-violet-100 to-fuchsia-100 text-violet-700 sm:flex">
               <Bot className="h-4.5 w-4.5" />
             </span>
           </button>
@@ -312,24 +312,24 @@ export default function AutomationPage() {
           <button
             type="button"
             onClick={() => jumpToWaStep("train")}
-            className="group relative flex cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-[22px] border border-white/95 bg-white/88 px-4 py-3 text-left shadow-[0_10px_24px_-14px_rgba(245,158,11,0.22)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white"
+            className="group relative flex cursor-pointer items-center justify-between gap-2 overflow-hidden rounded-[18px] border border-white/95 bg-white/88 px-3 py-2.5 text-left shadow-[0_10px_24px_-14px_rgba(245,158,11,0.22)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-white sm:gap-3 sm:rounded-[22px] sm:px-4 sm:py-3"
           >
             <div
               aria-hidden="true"
               className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-amber-200/55 blur-xl"
             />
-            <div className="relative">
-              <p className="font-display text-[11px] tracking-wide text-[#B45309]">
+            <div className="relative min-w-0">
+              <p className="font-display truncate text-[10px] tracking-wide text-[#B45309] sm:text-[11px]">
                 AI Training
               </p>
-              <p className="font-display mt-0.5 text-2xl leading-tight text-[#160A36] tabular-nums">
+              <p className="font-display mt-0.5 text-lg leading-tight text-[#160A36] tabular-nums sm:text-2xl">
                 {aiState.rules.length + aiState.examples.length}
-                <span className="ml-1.5 font-sans text-xs font-semibold text-slate-500">
+                <span className="ml-1 font-sans text-[10px] font-semibold text-slate-500 sm:ml-1.5 sm:text-xs">
                   items
                 </span>
               </p>
             </div>
-            <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-white bg-gradient-to-br from-amber-100 to-orange-100 text-amber-600">
+            <span className="relative hidden h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-white bg-gradient-to-br from-amber-100 to-orange-100 text-amber-600 sm:flex">
               <WandSparkles className="h-4.5 w-4.5" />
             </span>
           </button>
@@ -389,7 +389,7 @@ export default function AutomationPage() {
             </div>
           </div>
 
-          <div className="relative h-[200px] w-full sm:h-[230px] lg:col-span-5">
+          <div className="relative h-[165px] w-full sm:h-[230px] lg:col-span-5">
             <JellyCanvas
               mode="companion"
               colorA={activeScene.colorA}
@@ -423,7 +423,7 @@ export default function AutomationPage() {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full px-5 py-2.5 text-xs ${
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs sm:gap-2 sm:px-5 sm:py-2.5 ${
                 active ? "jelly-pill-active" : "jelly-pill text-[#160A36]"
               }`}
             >
