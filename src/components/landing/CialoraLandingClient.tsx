@@ -290,17 +290,17 @@ export function CialoraLandingClient({
         ref={(el) => {
           sectionsRef.current.be = el;
         }}
-        className="relative z-10 flex min-h-[100svh] flex-col justify-between px-4 pb-6 pt-20 sm:px-8 sm:pb-8 sm:pt-[86px]"
+        className="relative z-10 flex min-h-[100svh] flex-col justify-between px-4 pb-5 pt-[92px] sm:px-8 sm:pb-8 sm:pt-[86px]"
       >
         <div className="mx-auto max-w-[960px] text-center">
           <SplitHeadline
             as="h1"
             text="What do you want your growth agent to be?"
-            className="font-display text-[clamp(2.25rem,4.7vw,3.85rem)] font-black leading-[1.03] tracking-[-0.03em]"
+            className="font-display text-[clamp(1.9rem,7.8vw,2.25rem)] font-black leading-[1.03] tracking-[-0.03em] sm:text-[clamp(2.25rem,4.7vw,3.85rem)]"
           />
 
           <p
-            className="mx-auto mt-3 max-w-[580px] text-[15px] font-medium leading-relaxed sm:text-[17px]"
+            className="mx-auto mt-2.5 max-w-[580px] text-[14px] font-medium leading-relaxed sm:mt-3 sm:text-[17px]"
             style={{ color: heroRole.palette.muted }}
           >
             Cielora is one AI marketing agent that turns into campaigns, viral
@@ -330,12 +330,12 @@ export function CialoraLandingClient({
           onPointerUp={() => {
             stageRef.current?.handlePointerUp();
           }}
-          className="relative mx-auto my-2 flex min-h-[250px] w-full max-w-[960px] flex-1 cursor-grab touch-pan-y select-none active:cursor-grabbing sm:min-h-[290px]"
+          className="relative mx-auto my-2 flex min-h-[220px] w-full max-w-[960px] flex-1 cursor-grab touch-pan-y select-none active:cursor-grabbing sm:min-h-[290px]"
         />
 
         {/* Bottom Jellico-Style Pull Hint + Interactive Morph Capsule + Motion/Sound Controls */}
-        <div className="relative mx-auto flex w-full max-w-[1140px] flex-col items-center gap-2.5">
-          <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold sm:text-[13px]">
+        <div className="relative mx-auto flex w-full min-w-0 max-w-[1140px] flex-col items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-center gap-2 text-center text-xs font-semibold sm:text-[13px]">
             <span style={{ color: heroRole.palette.muted }}>
               {droplets.length > 0
                 ? "Drag pieces back into the jelly to melt together"
@@ -353,12 +353,12 @@ export function CialoraLandingClient({
             )}
           </div>
 
-          <div className="flex w-full items-center justify-center gap-3">
+          <div className="flex w-full min-w-0 flex-col items-center justify-center gap-2.5 sm:flex-row sm:gap-3">
             <div className="hidden w-20 sm:block" />
 
             <form
               onSubmit={handleHeroSwap}
-              className="w-full max-w-[500px]"
+              className="w-full min-w-0 max-w-[500px]"
             >
               <GooSurface
                 variant="dark"
@@ -366,25 +366,27 @@ export function CialoraLandingClient({
                 jellyColor={heroRole.palette.spot}
                 tintColor={heroRole.palette.darkPillEdge}
                 accentColor={heroRole.palette.darkPill}
-                contentClassName="flex items-center gap-2 py-1.5 pl-5 pr-1.5"
+                className="w-full min-w-0"
+                contentClassName="flex min-w-0 items-center gap-1.5 py-1.5 pl-4 pr-1.5 sm:gap-2 sm:pl-5 sm:pr-1.5"
               >
                 <label
                   htmlFor="hero-role-input"
-                  className="shrink-0 text-sm font-bold text-white/85 sm:text-[15px]"
+                  className="shrink-0 whitespace-nowrap text-[13px] font-bold text-white/85 sm:text-[15px]"
                 >
                   Make it {getIndefiniteArticle(heroRoleInput || heroRole.name)}
                 </label>
                 <input
                   id="hero-role-input"
                   type="text"
+                  size={1}
                   value={heroRoleInput}
                   onChange={(e) => setHeroRoleInput(e.target.value)}
                   placeholder={heroRole.name.toLowerCase()}
-                  className="font-display min-w-0 flex-1 bg-transparent text-base font-normal text-white placeholder:text-white/65 focus:outline-none sm:text-lg"
+                  className="font-display w-full min-w-0 flex-1 bg-transparent text-base font-normal text-white placeholder:text-white/65 focus:outline-none sm:text-lg"
                 />
                 <button
                   type="submit"
-                  className="jelly-cta-pill font-display shrink-0 cursor-pointer rounded-full bg-white px-5 py-2 text-[15px] font-normal shadow-xs"
+                  className="jelly-cta-pill font-display shrink-0 cursor-pointer rounded-full bg-white px-4 py-1.5 text-[14px] font-normal shadow-xs sm:px-5 sm:py-2 sm:text-[15px]"
                   style={{ color: heroRole.palette.darkPill }}
                 >
                   Swap
@@ -392,7 +394,7 @@ export function CialoraLandingClient({
               </GooSurface>
             </form>
 
-            <div className="flex w-20 shrink-0 items-center justify-end gap-1.5">
+            <div className="flex shrink-0 items-center justify-center gap-2 sm:w-20 sm:justify-end sm:gap-1.5">
               <button
                 type="button"
                 onClick={handleTogglePause}
@@ -636,11 +638,12 @@ export function CialoraLandingClient({
                       shape="pill"
                       tintColor={chapter.palette.darkPillEdge}
                       accentColor={chapter.palette.darkPill}
-                      contentClassName="inline-flex items-center gap-2.5 px-5 py-3"
+                      className="max-w-full"
+                      contentClassName="inline-flex max-w-full items-center gap-2.5 px-4 py-2.5 sm:px-5 sm:py-3"
                     >
                       <BestIcon
                         icon={chapter.icon}
-                        className="h-4 w-4"
+                        className="h-4 w-4 shrink-0"
                         accentA="#FFFFFF"
                         accentB={chapter.palette.jellyRim}
                       />
@@ -994,13 +997,14 @@ export function CialoraLandingClient({
             </button>
           </div>
 
-          <form onSubmit={handleClosingLaunch} className="mx-auto max-w-[600px]">
+          <form onSubmit={handleClosingLaunch} className="mx-auto w-full min-w-0 max-w-[600px]">
             <GooSurface
               variant="dark"
               shape="pill"
               tintColor={PALETTES.rose.darkPillEdge}
               accentColor={PALETTES.rose.darkPill}
-              contentClassName="flex flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center sm:gap-3 sm:py-2 sm:pl-5 sm:pr-2"
+              className="w-full min-w-0"
+              contentClassName="flex min-w-0 flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center sm:gap-3 sm:py-2 sm:pl-5 sm:pr-2"
             >
               <label
                 htmlFor="cta-role-input"
@@ -1011,10 +1015,11 @@ export function CialoraLandingClient({
               <input
                 id="cta-role-input"
                 type="text"
+                size={1}
                 value={ctaRoleInput}
                 onChange={(e) => setCtaRoleInput(e.target.value)}
                 placeholder="viral reels, ads run, leads..."
-                className="min-w-0 flex-1 bg-transparent text-center text-[15px] font-bold text-white placeholder:text-white/75 focus:outline-none sm:text-left"
+                className="w-full min-w-0 flex-1 bg-transparent text-center text-[15px] font-bold text-white placeholder:text-white/75 focus:outline-none sm:text-left"
               />
               <button
                 type="submit"

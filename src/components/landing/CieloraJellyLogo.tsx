@@ -42,7 +42,7 @@ export function CieloraJellyLogo({
 
   const wordSize =
     size === "sm"
-      ? "text-[26px] sm:text-[29px] leading-[46px]"
+      ? "text-[22px] leading-[40px] whitespace-nowrap sm:text-[29px] sm:leading-[46px]"
       : size === "lg"
         ? "text-[36px]"
         : "text-[28px]";

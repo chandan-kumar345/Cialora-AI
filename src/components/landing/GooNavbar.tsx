@@ -185,7 +185,7 @@ export function GooNavbar({
           jellyColor={palette.spot}
           bulge={1.4}
           className="backdrop-blur-md"
-          contentClassName="relative flex h-[58px] items-center justify-between gap-3 pl-[22px] pr-[7px] sm:h-[64px] sm:pl-[28px] sm:pr-[9px]"
+          contentClassName="relative flex h-[54px] items-center justify-between gap-2 pl-4 pr-1.5 sm:h-[64px] sm:gap-3 sm:pl-[28px] sm:pr-[9px]"
         >
           {/* Cursor-following wet-glass specular sheen clipped inside the capsule */}
           <span
@@ -266,9 +266,9 @@ export function GooNavbar({
                 jellyColor={palette.spot}
                 tintColor={palette.darkPillEdge}
                 accentColor={palette.darkPill}
-                contentClassName="flex h-[44px] items-center justify-center px-[22px] sm:h-[46px] sm:px-[24px]"
+                contentClassName="flex h-[40px] items-center justify-center px-4 sm:h-[46px] sm:px-[24px]"
               >
-                <span className="font-display text-[17.5px] leading-[46px] font-normal tracking-tight text-white sm:text-[19px]">
+                <span className="font-display text-[15px] leading-[40px] font-normal tracking-tight whitespace-nowrap text-white sm:text-[19px] sm:leading-[46px]">
                   {isAuthenticated ? "Dashboard" : "Get Cielora"}
                 </span>
               </GooSurface>
@@ -279,7 +279,7 @@ export function GooNavbar({
               onClick={() => setMobileOpen((prev) => !prev)}
               aria-label={mobileOpen ? "Close menu" : "Open menu"}
               aria-expanded={mobileOpen}
-              className="jelly-nav-item inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/75 bg-white/65 transition-transform active:scale-95 md:hidden"
+              className="jelly-nav-item inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/75 bg-white/65 transition-transform active:scale-95 md:hidden"
               style={{ color: palette.ink }}
             >
               {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}

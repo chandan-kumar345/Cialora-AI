@@ -1680,16 +1680,28 @@ export const PersistentJellyStage = React.forwardRef<
           const whoWord = CIALORA_ROLES[centerRoleIdx].shortWord;
           const whoWordLen = Math.max(whoWord.length, 3);
           const whoMaxByW = (width * 0.78) / (whoWordLen * 0.62);
-          const whoFontSize = clamp(Math.min(whoMaxByW, height * 0.24), 54, 180);
+          let whoFontSize =
+            width < 768
+              ? clamp(Math.min(whoMaxByW, height * 0.24), 24, 180)
+              : clamp(Math.min(whoMaxByW, height * 0.24), 54, 180);
           const whoWordY = arcCenterY - centerR * 0.4;
 
           ctx.save();
           ctx.globalAlpha = wordAlpha;
           ctx.font = `900 ${whoFontSize}px "Bagel Fat One", ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif`;
+          if (width < 768) {
+            const whoStrokePad = Math.max(4, whoFontSize * 0.065);
+            const whoMeasuredW = ctx.measureText(whoWord).width + whoStrokePad;
+            const whoAllowedW = width * 0.86;
+            if (whoMeasuredW > whoAllowedW) {
+              whoFontSize = Math.max(22, whoFontSize * (whoAllowedW / whoMeasuredW));
+              ctx.font = `900 ${whoFontSize}px "Bagel Fat One", ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif`;
+            }
+          }
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
-          ctx.lineWidth = Math.max(5, whoFontSize * 0.065);
+          ctx.lineWidth = Math.max(width < 768 ? 3.5 : 5, whoFontSize * 0.065);
           ctx.lineJoin = "round";
           ctx.strokeText(whoWord, arcCenterX, whoWordY);
           ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
@@ -1882,15 +1894,27 @@ export const PersistentJellyStage = React.forwardRef<
       // Draw giant display text BEHIND single jelly
       const wordLen = Math.max(drawWord.length, 2);
       const maxFitByWidth = (width * 0.9) / (wordLen * 0.62);
-      const fontSize = clamp(Math.min(maxFitByWidth, height * 0.34), 68, 232);
+      let fontSize =
+        width < 768
+          ? clamp(Math.min(maxFitByWidth, height * 0.34), 28, 232)
+          : clamp(Math.min(maxFitByWidth, height * 0.34), 68, 232);
       if (drawWord && s.currOpacity > 0.08 && drawWordAlpha > 0.01 && !renderMitosis) {
         ctx.save();
         ctx.globalAlpha = s.currOpacity * drawWordAlpha;
         ctx.font = `900 ${fontSize}px "Bagel Fat One", ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif`;
+        if (width < 768) {
+          const strokePad = Math.max(4, fontSize * 0.075);
+          const measuredW = ctx.measureText(drawWord).width + strokePad;
+          const maxAllowedW = width * 0.88;
+          if (measuredW > maxAllowedW) {
+            fontSize = Math.max(24, fontSize * (maxAllowedW / measuredW));
+            ctx.font = `900 ${fontSize}px "Bagel Fat One", ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif`;
+          }
+        }
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
-        ctx.lineWidth = Math.max(6, fontSize * 0.075);
+        ctx.lineWidth = Math.max(width < 768 ? 4 : 6, fontSize * 0.075);
         ctx.lineJoin = "round";
         ctx.strokeText(drawWord, cx, cy);
         ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
