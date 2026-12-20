@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Calendar, Layers, Plus, Send, Trash2 } from "lucide-react";
+import { AlertCircle, Calendar, Layers, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
 import { ChannelBadge, StatusBadge } from "@/components/ChannelBadge";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { formatDate, formatNumber } from "@/lib/format";
@@ -13,6 +13,7 @@ interface SocialPostItem {
   content: string;
   mediaUrl: string | null;
   status: string;
+  externalPostId?: string | null;
   scheduledAt: string | null;
   publishedAt: string | null;
   likesCount: number;
@@ -34,24 +35,77 @@ export default function SocialMarketingPage() {
   const [status, setStatus] = useState<"DRAFT" | "SCHEDULED" | "PUBLISHED">("DRAFT");
   const [scheduledAt, setScheduledAt] = useState("");
   const [saving, setSaving] = useState(false);
+  const [syncingMetrics, setSyncingMetrics] = useState(false);
+  const [metricsNote, setMetricsNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const autoSyncedRef = React.useRef(false);
 
-  const loadPosts = useCallback(async () => {
+  const loadPosts = useCallback(async (): Promise<SocialPostItem[]> => {
     setLoading(true);
     try {
       const res = await fetch("/api/social", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
-        setPosts(data.posts ?? []);
+        const nextPosts: SocialPostItem[] = data.posts ?? [];
+        setPosts(nextPosts);
+        return nextPosts;
       }
+      return [];
     } finally {
       setLoading(false);
     }
   }, []);
 
+  const handleSyncMetrics = useCallback(async (silent = false) => {
+    setSyncingMetrics(true);
+    if (!silent) setMetricsNote(null);
+    try {
+      const res = await fetch("/api/social/sync-metrics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (!silent) setMetricsNote(data.error ?? "Could not sync live metrics from Meta.");
+        return;
+      }
+      if (Array.isArray(data.posts)) {
+        setPosts(data.posts);
+      }
+      const warnings = Array.isArray(data.warnings) ? (data.warnings as string[]) : [];
+      if (warnings.length > 0) {
+        setMetricsNote(
+          `Synced ${data.synced ?? 0}/${data.totalChecked ?? 0} live Meta posts. ${warnings.join(" ")}`
+        );
+      } else if (!silent) {
+        setMetricsNote(
+          (data.totalChecked ?? 0) === 0
+            ? "No Meta-published posts found yet (posts need a live Meta Post ID)."
+            : `Synced live likes, comments, shares & reach for ${data.synced ?? 0} of ${data.totalChecked ?? 0} Meta posts${
+                (data.failed ?? 0) > 0 ? ` (${data.failed} failed)` : ""
+              }.`
+        );
+      }
+    } catch {
+      if (!silent) setMetricsNote("Network error while syncing metrics from Meta.");
+    } finally {
+      setSyncingMetrics(false);
+    }
+  }, []);
+
   useEffect(() => {
-    loadPosts();
-  }, [loadPosts]);
+    void (async () => {
+      const loaded = await loadPosts();
+      if (
+        !autoSyncedRef.current &&
+        loaded.some((p) => p.status === "PUBLISHED" && Boolean(p.externalPostId))
+      ) {
+        autoSyncedRef.current = true;
+        void handleSyncMetrics(true);
+      }
+    })();
+  }, [loadPosts, handleSyncMetrics]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,6 +156,19 @@ export default function SocialMarketingPage() {
       ? posts.filter((p) => p.status === "SCHEDULED" || p.scheduledAt)
       : posts;
 
+  const livePublished = posts.filter(
+    (p) => p.status === "PUBLISHED" && Boolean(p.externalPostId)
+  );
+  const totals = livePublished.reduce(
+    (acc, p) => ({
+      reach: acc.reach + (p.reachCount || 0),
+      likes: acc.likes + (p.likesCount || 0),
+      comments: acc.comments + (p.commentsCount || 0),
+      shares: acc.shares + (p.sharesCount || 0),
+    }),
+    { reach: 0, likes: 0, comments: 0, shares: 0 }
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -117,7 +184,18 @@ export default function SocialMarketingPage() {
           </div>
         </div>
 
-        <div className="inline-flex rounded-full border border-slate-200 bg-white p-1 text-xs font-semibold">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={syncingMetrics}
+            onClick={() => void handleSyncMetrics(false)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-violet-200 bg-white px-4 py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${syncingMetrics ? "animate-spin" : ""}`} />
+            <span>{syncingMetrics ? "Syncing..." : "Sync Live Metrics"}</span>
+          </button>
+
+          <div className="inline-flex rounded-full border border-slate-200 bg-white p-1 text-xs font-semibold">
           <button
             type="button"
             onClick={() => setView("studio")}
@@ -137,8 +215,40 @@ export default function SocialMarketingPage() {
             <Calendar className="h-3.5 w-3.5" />
             <span>Scheduled ({posts.filter((p) => p.status === "SCHEDULED").length})</span>
           </button>
+          </div>
         </div>
       </div>
+
+      {metricsNote && (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-950"
+        >
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+          <span>{metricsNote}</span>
+        </div>
+      )}
+
+      {livePublished.length > 0 && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            { label: "Total Reach", value: totals.reach },
+            { label: "Total Likes", value: totals.likes },
+            { label: "Total Comments", value: totals.comments },
+            { label: "Total Shares", value: totals.shares },
+          ].map((stat) => (
+            <div
+              key={stat.label}
+              className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3"
+            >
+              <p className="text-[11px] font-medium text-slate-500">{stat.label}</p>
+              <p className="mt-0.5 text-lg font-bold text-slate-900">
+                {formatNumber(stat.value, user.locale)}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Composer */}
@@ -253,9 +363,19 @@ export default function SocialMarketingPage() {
                 className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <ChannelBadge channel={post.platform} />
                     <StatusBadge status={post.status} />
+                    {post.status === "PUBLISHED" && !post.externalPostId && (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                        Not on Meta
+                      </span>
+                    )}
+                    {post.status === "PUBLISHED" && post.externalPostId && (
+                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                        Meta Live
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-2 text-xs">
                     {post.status !== "PUBLISHED" && (
@@ -289,9 +409,10 @@ export default function SocialMarketingPage() {
                     {post.scheduledAt &&
                       ` · Scheduled ${formatDate(post.scheduledAt, user.timezone, user.locale)}`}
                   </span>
-                  <div className="flex items-center gap-4 font-semibold text-slate-700">
+                  <div className="flex flex-wrap items-center gap-4 font-semibold text-slate-700">
                     <span>Reach: {formatNumber(post.reachCount, user.locale)}</span>
                     <span>Likes: {formatNumber(post.likesCount, user.locale)}</span>
+                    <span>Comments: {formatNumber(post.commentsCount, user.locale)}</span>
                     <span>Shares: {formatNumber(post.sharesCount, user.locale)}</span>
                   </div>
                 </div>

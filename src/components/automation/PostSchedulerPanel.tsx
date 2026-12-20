@@ -324,6 +324,7 @@ export default function PostSchedulerPanel({
   const [viewMode, setViewMode] = useState<"list" | "calendar">("list");
   const [saving, setSaving] = useState(false);
   const [dispatching, setDispatching] = useState(false);
+  const [syncingMetrics, setSyncingMetrics] = useState(false);
   const [busyPostId, setBusyPostId] = useState<string | null>(null);
   const [dispatchNote, setDispatchNote] = useState<string | null>(null);
 
@@ -909,6 +910,34 @@ export default function PostSchedulerPanel({
     }
   };
 
+  const handleSyncMetrics = async () => {
+    setSyncingMetrics(true);
+    try {
+      const res = await fetch("/api/social/sync-metrics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Metrics sync failed.");
+      const warnings = Array.isArray(data.warnings) ? (data.warnings as string[]) : [];
+      if (warnings.length > 0) {
+        setDispatchNote(`Synced ${data.synced ?? 0}/${data.totalChecked ?? 0} live posts. ${warnings.join(" ")}`);
+      }
+      onNotify(
+        (data.failed ?? 0) > 0 ? "err" : "ok",
+        (data.totalChecked ?? 0) === 0
+          ? "No published Meta posts to sync yet."
+          : `Synced real metrics for ${data.synced ?? 0} of ${data.totalChecked ?? 0} Meta posts.`
+      );
+      await onChanged();
+    } catch (err) {
+      onNotify("err", err instanceof Error ? err.message : "Metrics sync failed.");
+    } finally {
+      setSyncingMetrics(false);
+    }
+  };
+
   const handleMarkPublished = async (postId: string) => {
     const confirmed = window.confirm(
       "This does NOT upload the post to Instagram or Facebook — it only marks it done manually in your dashboard.\n\nUse 'Publish via Meta' to actually upload it. Continue marking manually?"
@@ -1059,6 +1088,15 @@ export default function PostSchedulerPanel({
           >
             Manage Accounts
           </Link>
+          <button
+            type="button"
+            disabled={syncingMetrics}
+            onClick={() => void handleSyncMetrics()}
+            className="jelly-pill inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold text-violet-800 disabled:opacity-50 sm:flex-none"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${syncingMetrics ? "animate-spin" : ""}`} />
+            <span>{syncingMetrics ? "Syncing…" : "Sync Metrics"}</span>
+          </button>
           <button
             type="button"
             disabled={dispatching}
@@ -2781,6 +2819,22 @@ function PostQueueCard({
                     })}`
                   : `Draft · ${formatDate(post.createdAt, timezone, locale)}`}
           </p>
+          {isVerifiedOnMeta && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10.5px] font-bold text-violet-900">
+              <span className="rounded-full bg-white/85 px-2.5 py-0.5">
+                Reach: {post.reachCount.toLocaleString(locale)}
+              </span>
+              <span className="rounded-full bg-white/85 px-2.5 py-0.5">
+                Likes: {post.likesCount.toLocaleString(locale)}
+              </span>
+              <span className="rounded-full bg-white/85 px-2.5 py-0.5">
+                Comments: {post.commentsCount.toLocaleString(locale)}
+              </span>
+              <span className="rounded-full bg-white/85 px-2.5 py-0.5">
+                Shares: {post.sharesCount.toLocaleString(locale)}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 

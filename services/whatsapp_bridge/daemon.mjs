@@ -28,8 +28,11 @@ const AI_REPLY_MODEL = (process.env.AI_REPLY_MODEL || "gemini-3.5-flash-lite").t
 const META_GRAPH_VERSION = (process.env.META_GRAPH_VERSION || "v27.0").trim();
 const SOCIAL_DISPATCH_INTERVAL_MS = 10_000;
 const SOCIAL_DISPATCH_MAX_BATCH = 5;
+const SOCIAL_METRICS_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 let lastSocialDispatchAt = 0;
 let socialDispatchInFlight = false;
+let lastSocialMetricsSyncAt = 0;
+let socialMetricsSyncInFlight = false;
 
 const WA_QR_LIFETIME_MS = 60_000;
 const IDLE_POLL_MS = 1200;
@@ -2267,6 +2270,152 @@ async function maybeDispatchSocialPosts() {
   }
 }
 
+async function maybeSyncSocialMetrics() {
+  if (socialMetricsSyncInFlight) return;
+  const now = Date.now();
+  if (now - lastSocialMetricsSyncAt < SOCIAL_METRICS_SYNC_INTERVAL_MS) return;
+  lastSocialMetricsSyncAt = now;
+
+  socialMetricsSyncInFlight = true;
+  try {
+    const posts = await db
+      .collection("SocialPost")
+      .find({
+        status: "PUBLISHED",
+        externalPostId: { $ne: null },
+        platform: { $in: ["INSTAGRAM", "FACEBOOK"] },
+      })
+      .sort({ publishedAt: -1, updatedAt: -1 })
+      .limit(10)
+      .toArray();
+
+    if (posts.length === 0) return;
+
+    const toSafeInt = (v) => {
+      if (typeof v === "number" && Number.isFinite(v) && v >= 0) return Math.round(v);
+      if (typeof v === "string" && v.trim() !== "") {
+        const n = Number(v);
+        if (Number.isFinite(n) && n >= 0) return Math.round(n);
+      }
+      return undefined;
+    };
+    const getInsightVal = (body, name) => {
+      if (!Array.isArray(body?.data)) return undefined;
+      const entry = body.data.find((d) => d && d.name === name);
+      return toSafeInt(entry?.values?.[0]?.value ?? entry?.total_value?.value);
+    };
+    const fetchJsonDirect = async (url) => {
+      const r = await fetch(url, { signal: AbortSignal.timeout(12_000) });
+      const b = await r.json().catch(() => ({}));
+      return { ok: r.ok, body: b };
+    };
+
+    const tokenCache = new Map();
+    for (const post of posts) {
+      if (stopping) break;
+      const extId = typeof post.externalPostId === "string" ? post.externalPostId.trim() : "";
+      if (!extId) continue;
+
+      const cacheKey = `${post.userId}:${post.platform}`;
+      let accessToken = tokenCache.get(cacheKey);
+      if (accessToken === undefined) {
+        accessToken = null;
+        const conn = await db.collection("IntegrationConnection").findOne({
+          userId: post.userId,
+          provider: post.platform,
+          status: "CONNECTED",
+        });
+        if (conn?.encryptedConfig) {
+          try {
+            const raw = JSON.parse(decryptText(conn.encryptedConfig));
+            if (typeof raw?.apiKey === "string" && raw.apiKey.trim()) accessToken = raw.apiKey.trim();
+            else if (typeof raw?.accessToken === "string" && raw.accessToken.trim()) accessToken = raw.accessToken.trim();
+          } catch {
+            accessToken = null;
+          }
+        }
+        tokenCache.set(cacheKey, accessToken);
+      }
+      if (!accessToken) continue;
+
+      const encId = encodeURIComponent(extId);
+      const encTok = encodeURIComponent(accessToken);
+      const setData = {};
+
+      if (post.platform === "FACEBOOK") {
+        let res = await fetchJsonDirect(
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/${encId}?fields=shares,reactions.summary(true).limit(0),likes.summary(true).limit(0),comments.summary(true).limit(0)&access_token=${encTok}`
+        );
+        if (!res.ok) {
+          res = await fetchJsonDirect(
+            `https://graph.facebook.com/${META_GRAPH_VERSION}/${encId}?fields=likes.summary(true).limit(0),comments.summary(true).limit(0)&access_token=${encTok}`
+          );
+        }
+        if (res.ok) {
+          const likes = toSafeInt(res.body?.reactions?.summary?.total_count) ?? toSafeInt(res.body?.likes?.summary?.total_count);
+          const comments = toSafeInt(res.body?.comments?.summary?.total_count);
+          const shares = toSafeInt(res.body?.shares?.count);
+          if (likes !== undefined) setData.likesCount = likes;
+          if (comments !== undefined) setData.commentsCount = comments;
+          if (shares !== undefined) setData.sharesCount = shares;
+        }
+        for (const metric of ["post_impressions_unique", "post_impressions_organic_unique", "post_media_view"]) {
+          const ins = await fetchJsonDirect(
+            `https://graph.facebook.com/${META_GRAPH_VERSION}/${encId}/insights?metric=${metric}&access_token=${encTok}`
+          );
+          if (ins.ok) {
+            const val = getInsightVal(ins.body, metric);
+            if (val !== undefined) {
+              setData.reachCount = val;
+              break;
+            }
+            if (Array.isArray(ins.body?.data)) {
+              setData.reachCount = 0;
+              break;
+            }
+          } else if (/permission|read_insights|\(#10\)|\(#200\)/i.test(String(ins.body?.error?.message || ""))) {
+            break;
+          }
+        }
+      } else {
+        const res = await fetchJsonDirect(
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/${encId}?fields=like_count,comments_count&access_token=${encTok}`
+        );
+        if (res.ok) {
+          const likes = toSafeInt(res.body?.like_count);
+          const comments = toSafeInt(res.body?.comments_count);
+          if (likes !== undefined) setData.likesCount = likes;
+          if (comments !== undefined) setData.commentsCount = comments;
+        }
+        const mList = post.postType === "STORY" ? "reach" : "reach,shares";
+        let ins = await fetchJsonDirect(
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/${encId}/insights?metric=${mList}&access_token=${encTok}`
+        );
+        if (!ins.ok && mList !== "reach" && !/permission|instagram_manage_insights|\(#10\)|\(#200\)/i.test(String(ins.body?.error?.message || ""))) {
+          ins = await fetchJsonDirect(
+            `https://graph.facebook.com/${META_GRAPH_VERSION}/${encId}/insights?metric=reach&access_token=${encTok}`
+          );
+        }
+        if (ins.ok) {
+          const reach = getInsightVal(ins.body, "reach");
+          const shares = getInsightVal(ins.body, "shares");
+          if (reach !== undefined) setData.reachCount = reach;
+          if (shares !== undefined) setData.sharesCount = shares;
+        }
+      }
+
+      if (Object.keys(setData).length > 0) {
+        setData.updatedAt = new Date();
+        await db.collection("SocialPost").updateOne({ _id: post._id }, { $set: setData });
+      }
+    }
+  } catch (err) {
+    logger.warn({ err: String(err) }, "Social metrics sync loop error");
+  } finally {
+    socialMetricsSyncInFlight = false;
+  }
+}
+
 async function main() {
   if (!DATABASE_URL || !DATABASE_URL.startsWith("mongodb")) {
     throw new Error("MongoDB DATABASE_URL is required for WhatsApp bridge daemon.");
@@ -2308,6 +2457,7 @@ async function main() {
         await new Promise((r) => setTimeout(r, BUSY_POLL_MS));
       } else {
         await maybeDispatchSocialPosts();
+        await maybeSyncSocialMetrics();
         await new Promise((r) => setTimeout(r, IDLE_POLL_MS));
       }
     } catch (err) {
