@@ -38,6 +38,7 @@ export async function POST(request: NextRequest) {
             title: data.title,
             content: data.content,
             mediaUrl: data.mediaUrl ?? null,
+            metaOptionsJson: data.metaOptions ? JSON.stringify(data.metaOptions) : null,
             status: data.status,
             scheduledAt: data.scheduledAt ? new Date(data.scheduledAt) : null,
             publishedAt: data.status === "PUBLISHED" ? now : null,

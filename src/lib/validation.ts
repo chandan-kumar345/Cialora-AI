@@ -206,8 +206,32 @@ export const campaignEventSchema = z.object({
   impressionsCount: z.number().int().min(0).max(100_000_000).optional().default(0),
 });
 
-export const SOCIAL_POST_TYPES = ["POST", "REEL"] as const;
+export const SOCIAL_POST_TYPES = ["POST", "REEL", "CAROUSEL", "STORY"] as const;
 export const SOCIAL_MEDIA_TYPES = ["NONE", "IMAGE", "VIDEO"] as const;
+
+export const socialMetaOptionsSchema = z.object({
+  hashtags: z.array(z.string().trim().min(1).max(60)).max(30).optional().default([]),
+  hashtagPlacement: z.enum(["CAPTION", "FIRST_COMMENT"]).optional().default("CAPTION"),
+  firstComment: z.string().trim().max(2200).optional(),
+  shareToFeed: z.boolean().optional().default(true),
+  coverUrl: optionalSafeUrlSchema,
+  altText: z.string().trim().max(500).optional(),
+  locationName: z.string().trim().max(120).optional(),
+  locationId: z.string().trim().regex(/^\d{1,32}$/, "Meta Place ID must be numeric.").optional().or(z.literal("")).transform((v) => (v === "" ? undefined : v)),
+  linkUrl: optionalSafeUrlSchema,
+  collaborators: z.array(z.string().trim().min(1).max(40)).max(3).optional().default([]),
+  audioName: z.string().trim().max(100).optional(),
+  carouselUrls: z
+    .array(
+      z.string().trim().max(1000).refine((val) => isSafeHttpUrl(val), {
+        message: "Each carousel item must be an http(s) URL.",
+      })
+    )
+    .max(10)
+    .optional()
+    .default([]),
+  userTags: z.array(z.string().trim().min(1).max(40)).max(10).optional().default([]),
+});
 
 export const socialPostCreateSchema = z.object({
   platform: z.enum(["INSTAGRAM", "FACEBOOK", "LINKEDIN", "X", "YOUTUBE"]),
@@ -221,6 +245,7 @@ export const socialPostCreateSchema = z.object({
   title: z.string().trim().min(2).max(140),
   content: z.string().trim().min(2).max(5000),
   mediaUrl: optionalSafeUrlSchema,
+  metaOptions: socialMetaOptionsSchema.optional().nullable(),
   status: z.enum(["DRAFT", "SCHEDULED", "PUBLISHED"]).optional().default("DRAFT"),
   scheduledAt: z.string().datetime().optional().nullable(),
 });

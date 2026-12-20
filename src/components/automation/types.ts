@@ -16,14 +16,33 @@ export interface WorkflowItem {
   createdAt: string;
 }
 
+export type SocialPostType = "POST" | "REEL" | "CAROUSEL" | "STORY";
+
+export interface SocialMetaOptions {
+  hashtags?: string[];
+  hashtagPlacement?: "CAPTION" | "FIRST_COMMENT";
+  firstComment?: string;
+  shareToFeed?: boolean;
+  coverUrl?: string;
+  altText?: string;
+  locationName?: string;
+  locationId?: string;
+  linkUrl?: string;
+  collaborators?: string[];
+  audioName?: string;
+  carouselUrls?: string[];
+  userTags?: string[];
+}
+
 export interface SocialPostItem {
   id: string;
   platform: string;
-  postType?: "POST" | "REEL" | string;
+  postType?: SocialPostType | string;
   mediaType?: "NONE" | "IMAGE" | "VIDEO" | string;
   title: string;
   content: string;
   mediaUrl: string | null;
+  metaOptionsJson?: string | null;
   status: string;
   externalPostId?: string | null;
   containerId?: string | null;

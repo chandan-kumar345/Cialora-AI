@@ -4,6 +4,22 @@ import { prisma } from "@/lib/db";
 
 const GRAPH_VERSION = () => process.env.META_GRAPH_VERSION?.trim() || "v27.0";
 
+export interface SocialMetaOptions {
+  hashtags?: string[];
+  hashtagPlacement?: "CAPTION" | "FIRST_COMMENT";
+  firstComment?: string;
+  shareToFeed?: boolean;
+  coverUrl?: string;
+  altText?: string;
+  locationName?: string;
+  locationId?: string;
+  linkUrl?: string;
+  collaborators?: string[];
+  audioName?: string;
+  carouselUrls?: string[];
+  userTags?: string[];
+}
+
 export interface SocialDispatchDetail {
   postId: string;
   platform: string;
@@ -25,6 +41,56 @@ export interface SocialDispatchSummary {
 
 function isPublicHttpsUrl(url: string | null | undefined): url is string {
   return Boolean(url && /^https:\/\//i.test(url.trim()));
+}
+
+function parseMetaOptions(raw: string | null | undefined): SocialMetaOptions {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as SocialMetaOptions) : {};
+  } catch {
+    return {};
+  }
+}
+
+function formatHashtags(tags: string[] | undefined): string {
+  if (!Array.isArray(tags) || tags.length === 0) return "";
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const t of tags) {
+    if (typeof t !== "string") continue;
+    const clean = t.trim().replace(/^#+/, "").replace(/\s+/g, "");
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      out.push(`#${clean}`);
+    }
+  }
+  return out.join(" ");
+}
+
+function buildCaption(title: string, content: string, opts: SocialMetaOptions): string {
+  const parts: string[] = [];
+  const head = title.trim();
+  const body = content.trim();
+  if (head) parts.push(head);
+  if (body) parts.push(body);
+  if (opts.hashtagPlacement !== "FIRST_COMMENT") {
+    const tagLine = formatHashtags(opts.hashtags);
+    if (tagLine) parts.push(tagLine);
+  }
+  return parts.join("\n\n").trim();
+}
+
+function buildFirstComment(opts: SocialMetaOptions): string {
+  const parts: string[] = [];
+  if (opts.firstComment?.trim()) parts.push(opts.firstComment.trim());
+  if (opts.hashtagPlacement === "FIRST_COMMENT") {
+    const tagLine = formatHashtags(opts.hashtags);
+    if (tagLine) parts.push(tagLine);
+  }
+  return parts.join("\n\n").trim();
 }
 
 function inferMediaType(
@@ -72,6 +138,31 @@ type PublishResult =
   | { state: "processing"; containerId: string }
   | { state: "failed"; error: string };
 
+async function postFirstComment(
+  version: string,
+  externalPostId: string,
+  accessToken: string,
+  commentText: string
+): Promise<void> {
+  if (!commentText) return;
+  try {
+    await fetch(
+      `https://graph.facebook.com/${version}/${encodeURIComponent(externalPostId)}/comments`,
+      {
+        method: "POST",
+        body: new URLSearchParams({
+          message: commentText.slice(0, 2200),
+          access_token: accessToken,
+        }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      }
+    );
+  } catch {
+    // Best-effort first comment — do not roll back a successfully published post
+  }
+}
+
 async function publishToFacebook(input: {
   pageId: string;
   accessToken: string;
@@ -80,12 +171,201 @@ async function publishToFacebook(input: {
   message: string;
   title: string;
   mediaUrl: string | null;
+  options: SocialMetaOptions;
 }): Promise<PublishResult> {
   const version = GRAPH_VERSION();
   const base = `https://graph.facebook.com/${version}/${encodeURIComponent(input.pageId)}`;
+  const placeParam: Record<string, string> =
+    input.options.locationId && /^\d+$/.test(input.options.locationId)
+      ? { place: input.options.locationId }
+      : {};
 
   try {
-    // 1. Facebook Page Reel (3-step Reels Publishing API via public HTTPS file_url)
+    // 1. Facebook Page Story (Photo or Video)
+    if (input.postType === "STORY") {
+      if (!isPublicHttpsUrl(input.mediaUrl)) {
+        return {
+          state: "failed",
+          error: "Facebook Stories require a public HTTPS image or video URL.",
+        };
+      }
+      if (input.mediaType === "VIDEO") {
+        const startRes = await fetch(`${base}/video_stories`, {
+          method: "POST",
+          body: new URLSearchParams({
+            upload_phase: "start",
+            access_token: input.accessToken,
+          }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(15_000),
+        });
+        const startBody = (await startRes.json().catch(() => ({}))) as {
+          video_id?: string;
+          upload_url?: string;
+          error?: { message?: string };
+        };
+        if (!startRes.ok || !startBody.video_id || !startBody.upload_url) {
+          return {
+            state: "failed",
+            error:
+              startBody.error?.message ||
+              `Facebook Video Story start failed (HTTP ${startRes.status}).`,
+          };
+        }
+        const upRes = await fetch(startBody.upload_url, {
+          method: "POST",
+          headers: {
+            Authorization: `OAuth ${input.accessToken}`,
+            file_url: input.mediaUrl,
+          },
+          cache: "no-store",
+          signal: AbortSignal.timeout(45_000),
+        });
+        if (!upRes.ok) {
+          return {
+            state: "failed",
+            error: `Facebook Video Story upload failed (HTTP ${upRes.status}).`,
+          };
+        }
+        const finRes = await fetch(`${base}/video_stories`, {
+          method: "POST",
+          body: new URLSearchParams({
+            upload_phase: "finish",
+            video_id: startBody.video_id,
+            access_token: input.accessToken,
+          }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(20_000),
+        });
+        const finBody = (await finRes.json().catch(() => ({}))) as {
+          post_id?: string;
+          error?: { message?: string };
+        };
+        if (!finRes.ok || finBody.error) {
+          return {
+            state: "failed",
+            error:
+              finBody.error?.message ||
+              `Facebook Video Story finish failed (HTTP ${finRes.status}).`,
+          };
+        }
+        return { state: "published", externalId: finBody.post_id || startBody.video_id };
+      }
+
+      const photoRes = await fetch(`${base}/photos`, {
+        method: "POST",
+        body: new URLSearchParams({
+          url: input.mediaUrl,
+          published: "false",
+          access_token: input.accessToken,
+        }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+      });
+      const photoBody = (await photoRes.json().catch(() => ({}))) as {
+        id?: string;
+        error?: { message?: string };
+      };
+      if (!photoRes.ok || !photoBody.id) {
+        return {
+          state: "failed",
+          error:
+            photoBody.error?.message ||
+            `Facebook Story photo upload failed (HTTP ${photoRes.status}).`,
+        };
+      }
+      const storyRes = await fetch(`${base}/photo_stories`, {
+        method: "POST",
+        body: new URLSearchParams({
+          photo_id: photoBody.id,
+          access_token: input.accessToken,
+        }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+      });
+      const storyBody = (await storyRes.json().catch(() => ({}))) as {
+        post_id?: string;
+        error?: { message?: string };
+      };
+      if (!storyRes.ok || storyBody.error) {
+        return {
+          state: "failed",
+          error:
+            storyBody.error?.message ||
+            `Facebook Photo Story failed (HTTP ${storyRes.status}).`,
+        };
+      }
+      return { state: "published", externalId: storyBody.post_id || photoBody.id };
+    }
+
+    // 2. Facebook Multi-Photo Carousel
+    if (input.postType === "CAROUSEL") {
+      const urls = [
+        ...(isPublicHttpsUrl(input.mediaUrl) ? [input.mediaUrl] : []),
+        ...(input.options.carouselUrls ?? []).filter((u) => isPublicHttpsUrl(u)),
+      ].slice(0, 10);
+      if (urls.length < 2) {
+        return {
+          state: "failed",
+          error: "Facebook Carousels need at least 2 public HTTPS image URLs.",
+        };
+      }
+      const fbids: string[] = [];
+      for (const url of urls) {
+        const upRes = await fetch(`${base}/photos`, {
+          method: "POST",
+          body: new URLSearchParams({
+            url,
+            published: "false",
+            access_token: input.accessToken,
+          }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(15_000),
+        });
+        const upBody = (await upRes.json().catch(() => ({}))) as {
+          id?: string;
+          error?: { message?: string };
+        };
+        if (!upRes.ok || !upBody.id) {
+          return {
+            state: "failed",
+            error:
+              upBody.error?.message ||
+              `Facebook multi-photo upload failed (HTTP ${upRes.status}).`,
+          };
+        }
+        fbids.push(upBody.id);
+      }
+      const attached: Record<string, string> = {
+        message: input.message,
+        access_token: input.accessToken,
+        ...placeParam,
+      };
+      fbids.forEach((id, idx) => {
+        attached[`attached_media[${idx}]`] = JSON.stringify({ media_fbid: id });
+      });
+      const feedRes = await fetch(`${base}/feed`, {
+        method: "POST",
+        body: new URLSearchParams(attached),
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+      });
+      const feedBody = (await feedRes.json().catch(() => ({}))) as {
+        id?: string;
+        error?: { message?: string };
+      };
+      if (!feedRes.ok || !feedBody.id) {
+        return {
+          state: "failed",
+          error:
+            feedBody.error?.message ||
+            `Facebook carousel publish failed (HTTP ${feedRes.status}).`,
+        };
+      }
+      return { state: "published", externalId: feedBody.id };
+    }
+
+    // 3. Facebook Page Reel (3-step Reels Publishing API via public HTTPS file_url)
     if (input.postType === "REEL") {
       if (!isPublicHttpsUrl(input.mediaUrl)) {
         return {
@@ -171,7 +451,7 @@ async function publishToFacebook(input: {
       };
     }
 
-    // 2. Facebook Feed Video
+    // 4. Facebook Feed Video
     if (input.mediaType === "VIDEO") {
       if (!isPublicHttpsUrl(input.mediaUrl)) {
         return {
@@ -205,14 +485,22 @@ async function publishToFacebook(input: {
       return { state: "published", externalId: body.post_id || body.id };
     }
 
-    // 3. Facebook Feed Photo or Text
+    // 5. Facebook Feed Photo or Text (+ optional Link preview / Place tag)
     const isPhoto = input.mediaType === "IMAGE" && isPublicHttpsUrl(input.mediaUrl);
-    const params = new URLSearchParams({
+    const paramsObj: Record<string, string> = {
       access_token: input.accessToken,
-      ...(isPhoto
-        ? { url: input.mediaUrl!, caption: input.message }
-        : { message: input.message }),
-    });
+      ...placeParam,
+    };
+    if (isPhoto) {
+      paramsObj.url = input.mediaUrl!;
+      paramsObj.caption = input.message;
+    } else {
+      paramsObj.message = input.message;
+      if (input.options.linkUrl && isPublicHttpsUrl(input.options.linkUrl)) {
+        paramsObj.link = input.options.linkUrl;
+      }
+    }
+    const params = new URLSearchParams(paramsObj);
     const res = await fetch(`${base}/${isPhoto ? "photos" : "feed"}`, {
       method: "POST",
       body: params,
@@ -298,6 +586,14 @@ async function checkInstagramContainerStatus(
   return { code: body.status_code || "IN_PROGRESS", detail: body.status };
 }
 
+function cleanUserHandles(arr: string[] | undefined, max: number): string[] {
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .map((h) => h.trim().replace(/^@+/, ""))
+    .filter((h) => /^[a-zA-Z0-9._]{1,30}$/.test(h))
+    .slice(0, max);
+}
+
 async function publishToInstagram(input: {
   igUserId: string;
   accessToken: string;
@@ -306,66 +602,173 @@ async function publishToInstagram(input: {
   caption: string;
   mediaUrl: string | null;
   existingContainerId: string | null;
+  options: SocialMetaOptions;
 }): Promise<PublishResult> {
   const version = GRAPH_VERSION();
   const base = `https://graph.facebook.com/${version}/${encodeURIComponent(input.igUserId)}`;
+  const collaborators = cleanUserHandles(input.options.collaborators, 3);
+  const locationParam: Record<string, string> =
+    input.options.locationId && /^\d+$/.test(input.options.locationId)
+      ? { location_id: input.options.locationId }
+      : {};
 
   try {
-    // Resume polling if an async Reels/Video container was already created
     let containerId = input.existingContainerId;
-    const isReelOrVideo = input.postType === "REEL" || input.mediaType === "VIDEO";
+    const isReelOrVideo =
+      input.postType === "REEL" ||
+      (input.postType !== "CAROUSEL" && input.mediaType === "VIDEO");
+    const isStory = input.postType === "STORY";
+    const isCarousel = input.postType === "CAROUSEL";
 
     if (!containerId) {
-      if (!isPublicHttpsUrl(input.mediaUrl)) {
-        return {
-          state: "failed",
-          error: isReelOrVideo
-            ? "Instagram Reels require a publicly reachable HTTPS MP4/MOV video URL. Upload a video first."
-            : "Instagram Graph API requires a publicly reachable HTTPS image URL to publish.",
-        };
-      }
-
-      const params = isReelOrVideo
-        ? new URLSearchParams({
-            media_type: "REELS",
-            video_url: input.mediaUrl,
-            caption: input.caption,
-            share_to_feed: "true",
-            access_token: input.accessToken,
-          })
-        : new URLSearchParams({
-            image_url: input.mediaUrl,
-            caption: input.caption,
-            access_token: input.accessToken,
+      if (isCarousel) {
+        const urls = [
+          ...(isPublicHttpsUrl(input.mediaUrl) ? [input.mediaUrl] : []),
+          ...(input.options.carouselUrls ?? []).filter((u) => isPublicHttpsUrl(u)),
+        ].slice(0, 10);
+        if (urls.length < 2) {
+          return {
+            state: "failed",
+            error: "Instagram Carousels require at least 2 public HTTPS image/video URLs.",
+          };
+        }
+        const childIds: string[] = [];
+        for (const url of urls) {
+          const isVid = /\.(mp4|mov|m4v|webm)(\?.*)?$/i.test(url);
+          const cRes = await fetch(`${base}/media`, {
+            method: "POST",
+            body: new URLSearchParams({
+              is_carousel_item: "true",
+              ...(isVid
+                ? { media_type: "VIDEO", video_url: url }
+                : {
+                    image_url: url,
+                    ...(input.options.altText ? { alt_text: input.options.altText.slice(0, 500) } : {}),
+                  }),
+              access_token: input.accessToken,
+            }),
+            cache: "no-store",
+            signal: AbortSignal.timeout(20_000),
           });
+          const cBody = (await cRes.json().catch(() => ({}))) as {
+            id?: string;
+            error?: { message?: string };
+          };
+          if (!cRes.ok || !cBody.id) {
+            return {
+              state: "failed",
+              error:
+                cBody.error?.message ||
+                `Instagram carousel item failed (HTTP ${cRes.status}).`,
+            };
+          }
+          childIds.push(cBody.id);
+        }
 
-      const createRes = await fetch(`${base}/media`, {
-        method: "POST",
-        body: params,
-        cache: "no-store",
-        signal: AbortSignal.timeout(20_000),
-      });
-      const createBody = (await createRes.json().catch(() => ({}))) as {
-        id?: string;
-        error?: { message?: string };
-      };
-      if (!createRes.ok || !createBody.id) {
-        return {
-          state: "failed",
-          error:
-            createBody.error?.message ||
-            `Instagram media container failed (HTTP ${createRes.status}).`,
+        const parentParams: Record<string, string> = {
+          media_type: "CAROUSEL",
+          children: childIds.join(","),
+          caption: input.caption,
+          ...locationParam,
+          access_token: input.accessToken,
         };
+        if (collaborators.length > 0) {
+          parentParams.collaborators = JSON.stringify(collaborators);
+        }
+        const parentRes = await fetch(`${base}/media`, {
+          method: "POST",
+          body: new URLSearchParams(parentParams),
+          cache: "no-store",
+          signal: AbortSignal.timeout(20_000),
+        });
+        const parentBody = (await parentRes.json().catch(() => ({}))) as {
+          id?: string;
+          error?: { message?: string };
+        };
+        if (!parentRes.ok || !parentBody.id) {
+          return {
+            state: "failed",
+            error:
+              parentBody.error?.message ||
+              `Instagram carousel container failed (HTTP ${parentRes.status}).`,
+          };
+        }
+        containerId = parentBody.id;
+      } else {
+        if (!isPublicHttpsUrl(input.mediaUrl)) {
+          return {
+            state: "failed",
+            error: isReelOrVideo
+              ? "Instagram Reels require a publicly reachable HTTPS MP4/MOV video URL."
+              : "Instagram Graph API requires a publicly reachable HTTPS image/video URL.",
+          };
+        }
+
+        const paramsObj: Record<string, string> = {
+          access_token: input.accessToken,
+        };
+        if (isStory) {
+          paramsObj.media_type = "STORIES";
+          if (input.mediaType === "VIDEO") {
+            paramsObj.video_url = input.mediaUrl;
+          } else {
+            paramsObj.image_url = input.mediaUrl;
+          }
+        } else if (isReelOrVideo) {
+          paramsObj.media_type = "REELS";
+          paramsObj.video_url = input.mediaUrl;
+          paramsObj.caption = input.caption;
+          paramsObj.share_to_feed =
+            input.options.shareToFeed === false ? "false" : "true";
+          Object.assign(paramsObj, locationParam);
+          if (input.options.coverUrl && isPublicHttpsUrl(input.options.coverUrl)) {
+            paramsObj.cover_url = input.options.coverUrl;
+          }
+          if (input.options.audioName?.trim()) {
+            paramsObj.audio_name = input.options.audioName.trim().slice(0, 100);
+          }
+          if (collaborators.length > 0) {
+            paramsObj.collaborators = JSON.stringify(collaborators);
+          }
+        } else {
+          paramsObj.image_url = input.mediaUrl;
+          paramsObj.caption = input.caption;
+          Object.assign(paramsObj, locationParam);
+          if (input.options.altText?.trim()) {
+            paramsObj.alt_text = input.options.altText.trim().slice(0, 500);
+          }
+          if (collaborators.length > 0) {
+            paramsObj.collaborators = JSON.stringify(collaborators);
+          }
+        }
+
+        const createRes = await fetch(`${base}/media`, {
+          method: "POST",
+          body: new URLSearchParams(paramsObj),
+          cache: "no-store",
+          signal: AbortSignal.timeout(20_000),
+        });
+        const createBody = (await createRes.json().catch(() => ({}))) as {
+          id?: string;
+          error?: { message?: string };
+        };
+        if (!createRes.ok || !createBody.id) {
+          return {
+            state: "failed",
+            error:
+              createBody.error?.message ||
+              `Instagram media container failed (HTTP ${createRes.status}).`,
+          };
+        }
+        containerId = createBody.id;
       }
-      containerId = createBody.id;
     }
 
-    if (!isReelOrVideo) {
+    const needsPolling = isReelOrVideo || isCarousel || (isStory && input.mediaType === "VIDEO");
+    if (!needsPolling) {
       return publishInstagramContainer(base, containerId, input.accessToken);
     }
 
-    // For Reels/Videos, poll Meta's transcoder briefly inline (up to ~18s).
-    // If still IN_PROGRESS, persist containerId as PROCESSING so the next tick publishes it.
     const maxAttempts = 6;
     for (let i = 0; i < maxAttempts; i += 1) {
       const check = await checkInstagramContainerStatus(
@@ -379,7 +782,8 @@ async function publishToInstagram(input: {
       if (check.code === "ERROR" || check.code === "EXPIRED") {
         return {
           state: "failed",
-          error: check.detail || `Instagram Reel processing ${check.code.toLowerCase()}.`,
+          error:
+            check.detail || `Instagram media processing ${check.code.toLowerCase()}.`,
         };
       }
       if (i < maxAttempts - 1) {
@@ -451,14 +855,16 @@ export async function dispatchDueSocialPosts(
   };
 
   for (const post of candidates) {
-    const resolvedPostType = post.postType === "REEL" ? "REEL" : "POST";
+    const resolvedPostType = ["REEL", "CAROUSEL", "STORY"].includes(post.postType)
+      ? post.postType
+      : "POST";
     const resolvedMediaType = inferMediaType(
       post.mediaType,
       post.mediaUrl,
       resolvedPostType
     );
+    const metaOptions = parseMetaOptions(post.metaOptionsJson);
 
-    // If manual postId trigger on a DRAFT/FAILED post, allow claiming it too.
     const allowedFrom = options?.postId
       ? [post.status]
       : ["SCHEDULED", "PROCESSING"];
@@ -507,7 +913,6 @@ export async function dispatchDueSocialPosts(
       continue;
     }
 
-    // Atomic claim to prevent duplicate publishing under concurrent ticks
     const claim = await prisma.socialPost.updateMany({
       where: {
         id: post.id,
@@ -520,7 +925,7 @@ export async function dispatchDueSocialPosts(
     }
 
     summary.attempted += 1;
-    const messageText = `${post.title}\n\n${post.content}`.trim();
+    const messageText = buildCaption(post.title, post.content, metaOptions);
     const result: PublishResult =
       post.platform === "FACEBOOK"
         ? await publishToFacebook({
@@ -531,6 +936,7 @@ export async function dispatchDueSocialPosts(
             title: post.title,
             message: messageText,
             mediaUrl: post.mediaUrl,
+            options: metaOptions,
           })
         : await publishToInstagram({
             igUserId: resolvedAccountId,
@@ -540,9 +946,21 @@ export async function dispatchDueSocialPosts(
             caption: messageText,
             mediaUrl: post.mediaUrl,
             existingContainerId: post.containerId,
+            options: metaOptions,
           });
 
     if (result.state === "published") {
+      // Auto-post First Comment (and hashtags when placed in First Comment)
+      const firstCommentText = buildFirstComment(metaOptions);
+      if (result.externalId && firstCommentText && resolvedPostType !== "STORY") {
+        await postFirstComment(
+          GRAPH_VERSION(),
+          result.externalId,
+          accessToken,
+          firstCommentText
+        );
+      }
+
       await prisma.socialPost.update({
         where: { id: post.id },
         data: {
@@ -556,7 +974,7 @@ export async function dispatchDueSocialPosts(
       await prisma.notification.create({
         data: {
           userId: post.userId,
-          title: `Published ${resolvedPostType === "REEL" ? "Reel" : "Post"} to ${
+          title: `Published ${resolvedPostType} to ${
             post.platform === "INSTAGRAM" ? "Instagram" : "Facebook"
           }`,
           message: `"${post.title}" went live automatically.`,
@@ -601,7 +1019,8 @@ export async function dispatchDueSocialPosts(
         postType: resolvedPostType,
         title: post.title,
         outcome: "processing",
-        reason: "Instagram is finishing video processing — will publish automatically on the next check.",
+        reason:
+          "Instagram is finishing media processing — will publish automatically on the next check.",
       });
     } else {
       await prisma.socialPost.update({

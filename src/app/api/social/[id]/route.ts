@@ -26,6 +26,13 @@ export async function PATCH(request: NextRequest, context: RouteParams) {
         ...(data.title !== undefined ? { title: data.title } : {}),
         ...(data.content !== undefined ? { content: data.content } : {}),
         ...(data.mediaUrl !== undefined ? { mediaUrl: data.mediaUrl ?? null } : {}),
+        ...(data.metaOptions !== undefined
+          ? {
+              metaOptionsJson: data.metaOptions
+                ? JSON.stringify(data.metaOptions)
+                : null,
+            }
+          : {}),
         ...(data.status !== undefined
           ? {
               status: data.status,

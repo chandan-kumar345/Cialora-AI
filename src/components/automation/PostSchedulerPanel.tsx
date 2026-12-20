@@ -5,22 +5,35 @@ import Link from "next/link";
 import { upload } from "@vercel/blob/client";
 import {
   AlertCircle,
+  Bookmark,
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   Film,
+  Hash,
+  Heart,
   Image as ImageIcon,
   Layers,
   LayoutList,
+  Link2,
+  MapPin,
+  MessageCircle,
+  Music2,
   Pencil,
   Play,
   Plus,
   RefreshCw,
   Send,
+  Share2,
+  Sparkles,
   Trash2,
   Upload,
+  UserPlus,
+  WandSparkles,
   X,
 } from "lucide-react";
 import {
@@ -29,7 +42,12 @@ import {
 } from "@/components/SocialBrandIcons";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { formatDate } from "@/lib/format";
-import type { IntegrationBrief, SocialPostItem } from "./types";
+import type {
+  IntegrationBrief,
+  SocialMetaOptions,
+  SocialPostItem,
+  SocialPostType,
+} from "./types";
 
 function toLocalDatetimeInput(iso: string | null): string {
   if (!iso) return "";
@@ -47,6 +65,51 @@ function defaultScheduleSlot(): string {
   return toLocalDatetimeInput(d.toISOString());
 }
 
+function parseMetaOptions(raw: string | null | undefined): SocialMetaOptions {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as SocialMetaOptions) : {};
+  } catch {
+    return {};
+  }
+}
+
+function normalizeTag(raw: string): string | null {
+  const clean = raw
+    .trim()
+    .replace(/^#+/, "")
+    .replace(/[^a-zA-Z0-9_\u0900-\u097F]/g, "");
+  return clean.length >= 2 ? `#${clean.slice(0, 48)}` : null;
+}
+
+const AI_TONES = [
+  { id: "ENGAGING", label: "Engaging" },
+  { id: "TRENDY", label: "Trendy" },
+  { id: "PROMOTIONAL", label: "Promo" },
+  { id: "PROFESSIONAL", label: "Pro" },
+  { id: "STORYTELLING", label: "Story" },
+  { id: "CASUAL", label: "Casual" },
+] as const;
+
+const AI_LANGUAGES = [
+  { id: "ENGLISH", label: "English" },
+  { id: "HINGLISH", label: "Hinglish" },
+  { id: "HINDI", label: "Hindi" },
+] as const;
+
+const FORMAT_TABS: Array<{
+  id: SocialPostType;
+  label: string;
+  hint: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: "POST", label: "Feed Post", hint: "Photo, video, or text", icon: ImageIcon },
+  { id: "REEL", label: "Reel (9:16)", hint: "Vertical MP4/MOV", icon: Film },
+  { id: "CAROUSEL", label: "Carousel", hint: "2–10 slides", icon: Layers },
+  { id: "STORY", label: "Story", hint: "24h vertical", icon: Sparkles },
+];
+
 export default function PostSchedulerPanel({
   posts,
   integrations,
@@ -60,27 +123,72 @@ export default function PostSchedulerPanel({
 }) {
   const { user } = useWorkspace();
 
+  // Core composer state
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [postType, setPostType] = useState<"POST" | "REEL">("POST");
+  const [postType, setPostType] = useState<SocialPostType>("POST");
   const [mediaType, setMediaType] = useState<"NONE" | "IMAGE" | "VIDEO">("NONE");
   const [selectedIG, setSelectedIG] = useState(true);
   const [selectedFB, setSelectedFB] = useState(true);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
+  const [carouselUrls, setCarouselUrls] = useState<string[]>([]);
+  const [carouselDraftUrl, setCarouselDraftUrl] = useState("");
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const carouselInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Schedule state
   const [scheduledFor, setScheduledFor] = useState(defaultScheduleSlot);
   const [saveMode, setSaveMode] = useState<"SCHEDULED" | "DRAFT">("SCHEDULED");
   const [previewPlatform, setPreviewPlatform] = useState<"INSTAGRAM" | "FACEBOOK">(
     "INSTAGRAM"
   );
+  const [carouselPreviewIdx, setCarouselPreviewIdx] = useState(0);
 
+  // AI Content Studio state
+  const [aiTopic, setAiTopic] = useState("");
+  const [aiTone, setAiTone] = useState<(typeof AI_TONES)[number]["id"]>("ENGAGING");
+  const [aiLanguage, setAiLanguage] =
+    useState<(typeof AI_LANGUAGES)[number]["id"]>("ENGLISH");
+  const [aiHashtagCount, setAiHashtagCount] = useState(12);
+  const [aiReelDuration, setAiReelDuration] = useState(30);
+  const [aiBusyMode, setAiBusyMode] = useState<string | null>(null);
+  const [aiHeadlines, setAiHeadlines] = useState<string[]>([]);
+  const [aiBestTip, setAiBestTip] = useState<string | null>(null);
+  const [aiVisualPrompt, setAiVisualPrompt] = useState("");
+  const [aiCoverTitle, setAiCoverTitle] = useState("");
+  const [aiAudioIdea, setAiAudioIdea] = useState("");
+  const [aiCta, setAiCta] = useState("");
+  const [aiCreativePlan, setAiCreativePlan] = useState<
+    Array<{ label: string; visual: string; textOrVoice: string }>
+  >([]);
+  const [aiPlanExpanded, setAiPlanExpanded] = useState(true);
+
+  // Rich Instagram & Facebook publishing options
+  const [hashtags, setHashtags] = useState<string[]>([]);
+  const [hashtagInput, setHashtagInput] = useState("");
+  const [hashtagPlacement, setHashtagPlacement] = useState<"CAPTION" | "FIRST_COMMENT">(
+    "CAPTION"
+  );
+  const [firstComment, setFirstComment] = useState("");
+  const [shareToFeed, setShareToFeed] = useState(true);
+  const [coverUrl, setCoverUrl] = useState("");
+  const [audioName, setAudioName] = useState("");
+  const [locationName, setLocationName] = useState("");
+  const [locationId, setLocationId] = useState("");
+  const [altText, setAltText] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
+  const [collaboratorsInput, setCollaboratorsInput] = useState("");
+  const [moreOptionsOpen, setMoreOptionsOpen] = useState(false);
+
+  // Queue state
   const [statusFilter, setStatusFilter] = useState<
     "ALL" | "SCHEDULED" | "PROCESSING" | "PUBLISHED" | "FAILED" | "DRAFT"
   >("ALL");
   const [viewMode, setViewMode] = useState<"list" | "calendar">("list");
-
   const [saving, setSaving] = useState(false);
   const [dispatching, setDispatching] = useState(false);
   const [busyPostId, setBusyPostId] = useState<string | null>(null);
@@ -93,6 +201,16 @@ export default function PostSchedulerPanel({
     (i) => i.provider === "FACEBOOK" && i.status === "CONNECTED"
   );
 
+  const parsedCollaborators = useMemo(
+    () =>
+      collaboratorsInput
+        .split(",")
+        .map((c) => c.trim().replace(/^@+/, ""))
+        .filter((c) => /^[a-zA-Z0-9._]{1,30}$/.test(c))
+        .slice(0, 3),
+    [collaboratorsInput]
+  );
+
   const resetComposer = () => {
     setEditingId(null);
     setPostType("POST");
@@ -102,17 +220,152 @@ export default function PostSchedulerPanel({
     setTitle("");
     setContent("");
     setMediaUrl("");
+    setCarouselUrls([]);
+    setCarouselDraftUrl("");
     setScheduledFor(defaultScheduleSlot());
     setSaveMode("SCHEDULED");
+    setAiHeadlines([]);
+    setAiBestTip(null);
+    setAiVisualPrompt("");
+    setAiCoverTitle("");
+    setAiAudioIdea("");
+    setAiCta("");
+    setAiCreativePlan([]);
+    setHashtags([]);
+    setHashtagInput("");
+    setHashtagPlacement("CAPTION");
+    setFirstComment("");
+    setShareToFeed(true);
+    setCoverUrl("");
+    setAudioName("");
+    setLocationName("");
+    setLocationId("");
+    setAltText("");
+    setLinkUrl("");
+    setCollaboratorsInput("");
+    setCarouselPreviewIdx(0);
   };
 
-  const handleMediaFileChange = async (
-    e: React.ChangeEvent<HTMLInputElement>
+  const addHashtagFromInput = () => {
+    const tokens = hashtagInput
+      .split(/[\s,]+/)
+      .map(normalizeTag)
+      .filter((t): t is string => Boolean(t));
+    if (tokens.length === 0) return;
+    setHashtags((prev) => {
+      const seen = new Set(prev.map((x) => x.toLowerCase()));
+      const next = [...prev];
+      for (const t of tokens) {
+        if (!seen.has(t.toLowerCase()) && next.length < 30) {
+          seen.add(t.toLowerCase());
+          next.push(t);
+        }
+      }
+      return next;
+    });
+    setHashtagInput("");
+  };
+
+  const copyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      onNotify("ok", `Copied ${label}.`);
+    } catch {
+      onNotify("err", `Could not copy ${label}. Select and copy manually.`);
+    }
+  };
+
+  const handleGenerateAI = async (
+    mode: "ALL" | "HEADLINE" | "CAPTION" | "HASHTAGS" | "SCRIPT"
   ) => {
+    const seedTopic = aiTopic.trim() || title.trim() || content.trim().slice(0, 120);
+    if (seedTopic.length < 2) {
+      onNotify("err", "Type a short post idea/topic in the AI Studio box first.");
+      return;
+    }
+    const platforms: Array<"INSTAGRAM" | "FACEBOOK"> = [];
+    if (selectedIG) platforms.push("INSTAGRAM");
+    if (selectedFB) platforms.push("FACEBOOK");
+    if (platforms.length === 0) platforms.push("INSTAGRAM", "FACEBOOK");
+
+    setAiBusyMode(mode);
+    try {
+      const res = await fetch("/api/social/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic: seedTopic,
+          postType,
+          platforms,
+          tone: aiTone,
+          language: aiLanguage,
+          mode,
+          hashtagCount: aiHashtagCount,
+          reelDurationSec: aiReelDuration,
+          currentTitle: title.trim() || undefined,
+          currentCaption: content.trim() || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error ?? "AI generation failed.");
+      }
+
+      if (mode === "ALL" || mode === "HEADLINE") {
+        if (data.headline) setTitle(data.headline);
+        if (Array.isArray(data.headlines)) setAiHeadlines(data.headlines);
+      }
+      if (mode === "ALL" || mode === "CAPTION") {
+        if (data.caption) setContent(data.caption);
+      }
+      if (mode === "ALL" || mode === "HASHTAGS") {
+        if (Array.isArray(data.hashtags)) {
+          setHashtags(data.hashtags.slice(0, 30));
+        }
+      }
+      if (mode === "ALL" || mode === "SCRIPT") {
+        if (typeof data.visualPrompt === "string") setAiVisualPrompt(data.visualPrompt);
+        if (typeof data.coverTitle === "string") setAiCoverTitle(data.coverTitle);
+        if (typeof data.audioSuggestion === "string") setAiAudioIdea(data.audioSuggestion);
+        if (typeof data.callToAction === "string") setAiCta(data.callToAction);
+        if (Array.isArray(data.creativePlan)) {
+          setAiCreativePlan(data.creativePlan);
+          setAiPlanExpanded(true);
+        }
+      }
+      if (mode === "ALL" && data.firstComment && !firstComment.trim()) {
+        setFirstComment(data.firstComment);
+      }
+      if (data.bestTimeTip) setAiBestTip(data.bestTimeTip);
+
+      onNotify(
+        "ok",
+        mode === "ALL"
+          ? `Generated full ${postType.toLowerCase()} pack (hooks, caption, tags, script & visual prompt)!`
+          : mode === "SCRIPT"
+            ? `Updated ${postType === "REEL" ? "Reel script" : postType === "CAROUSEL" ? "carousel slides" : "creative plan"} & visual prompt.`
+            : `Updated ${mode.toLowerCase()} with AI.`
+      );
+    } catch (err) {
+      onNotify("err", err instanceof Error ? err.message : "Could not generate copy.");
+    } finally {
+      setAiBusyMode(null);
+    }
+  };
+
+  const uploadToBlob = async (file: File): Promise<string> => {
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const blob = await upload(safeName, file, {
+      access: "public",
+      handleUploadUrl: "/api/social/upload",
+    });
+    return blob.url;
+  };
+
+  const handleMediaFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-
     const isVideo = file.type.startsWith("video/");
     const isImage = file.type.startsWith("image/");
     if (!isVideo && !isImage) {
@@ -130,26 +383,64 @@ export default function PostSchedulerPanel({
 
     setUploadingMedia(true);
     try {
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const blob = await upload(safeName, file, {
-        access: "public",
-        handleUploadUrl: "/api/social/upload",
-      });
-      setMediaUrl(blob.url);
-      setMediaType(isVideo ? "VIDEO" : "IMAGE");
-      onNotify(
-        "ok",
-        `Uploaded ${isVideo ? "video" : "image"} to cloud storage.`
-      );
+      const url = await uploadToBlob(file);
+      if (postType === "CAROUSEL") {
+        setCarouselUrls((prev) => [...prev, url].slice(0, 10));
+      } else {
+        setMediaUrl(url);
+        setMediaType(isVideo ? "VIDEO" : "IMAGE");
+      }
+      onNotify("ok", `Uploaded ${isVideo ? "video" : "image"} to cloud storage.`);
     } catch (err) {
       onNotify(
         "err",
-        err instanceof Error
-          ? err.message
-          : "Upload failed. You can also paste a public HTTPS media URL."
+        err instanceof Error ? err.message : "Upload failed. Paste an HTTPS URL instead."
       );
     } finally {
       setUploadingMedia(false);
+    }
+  };
+
+  const handleCarouselFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []).slice(0, 10 - carouselUrls.length);
+    e.target.value = "";
+    if (files.length === 0) return;
+
+    setUploadingMedia(true);
+    try {
+      const uploaded: string[] = [];
+      for (const f of files) {
+        if (!f.type.startsWith("image/") && !f.type.startsWith("video/")) continue;
+        if (f.size > 100 * 1024 * 1024) continue;
+        uploaded.push(await uploadToBlob(f));
+      }
+      if (uploaded.length > 0) {
+        setCarouselUrls((prev) => [...prev, ...uploaded].slice(0, 10));
+        onNotify("ok", `Added ${uploaded.length} slide${uploaded.length > 1 ? "s" : ""}.`);
+      }
+    } catch (err) {
+      onNotify("err", err instanceof Error ? err.message : "Carousel upload failed.");
+    } finally {
+      setUploadingMedia(false);
+    }
+  };
+
+  const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !file.type.startsWith("image/")) {
+      onNotify("err", "Cover image must be JPG, PNG, or WebP.");
+      return;
+    }
+    setUploadingCover(true);
+    try {
+      const url = await uploadToBlob(file);
+      setCoverUrl(url);
+      onNotify("ok", "Reel cover thumbnail uploaded.");
+    } catch (err) {
+      onNotify("err", err instanceof Error ? err.message : "Cover upload failed.");
+    } finally {
+      setUploadingCover(false);
     }
   };
 
@@ -191,20 +482,21 @@ export default function PostSchedulerPanel({
     const platforms: ("INSTAGRAM" | "FACEBOOK")[] = [];
     if (selectedIG) platforms.push("INSTAGRAM");
     if (selectedFB) platforms.push("FACEBOOK");
-
     if (platforms.length === 0) {
       onNotify("err", "Choose Instagram, Facebook, or both.");
       return;
     }
     if (!title.trim() || !content.trim()) {
-      onNotify("err", "Enter both a post title/headline and caption.");
+      onNotify("err", "Enter a headline and caption (or click Generate with AI).");
       return;
     }
     if (saveMode === "SCHEDULED" && !scheduledFor) {
       onNotify("err", "Pick a date and time to schedule this post.");
       return;
     }
-    const cleanMedia = mediaUrl.trim();
+
+    const cleanMedia =
+      postType === "CAROUSEL" ? carouselUrls[0] || mediaUrl.trim() : mediaUrl.trim();
     const inferredMediaType: "NONE" | "IMAGE" | "VIDEO" =
       postType === "REEL"
         ? "VIDEO"
@@ -215,24 +507,45 @@ export default function PostSchedulerPanel({
             ? "VIDEO"
             : "IMAGE";
 
-    if (postType === "REEL" && !/^https:\/\//i.test(cleanMedia)) {
-      onNotify(
-        "err",
-        "Upload a Reel video (MP4/MOV) or paste a public HTTPS video URL."
-      );
+    if (postType === "CAROUSEL") {
+      const validSlides = carouselUrls.filter((u) => /^https:\/\//i.test(u));
+      if (validSlides.length < 2) {
+        onNotify("err", "Carousels require at least 2 uploaded or HTTPS slide URLs.");
+        return;
+      }
+    } else if (postType === "REEL" && !/^https:\/\//i.test(cleanMedia)) {
+      onNotify("err", "Upload a Reel video (MP4/MOV) or paste a public HTTPS video URL.");
       return;
-    }
-    if (
+    } else if (
       saveMode === "SCHEDULED" &&
       selectedIG &&
       !/^https:\/\//i.test(cleanMedia)
     ) {
-      onNotify(
-        "err",
-        "Instagram requires an uploaded image/video or a public HTTPS media URL."
-      );
+      onNotify("err", "Instagram requires an uploaded image/video or HTTPS media URL.");
       return;
     }
+
+    const metaOptions: SocialMetaOptions = {
+      hashtags,
+      hashtagPlacement,
+      ...(firstComment.trim() ? { firstComment: firstComment.trim() } : {}),
+      shareToFeed,
+      ...(coverUrl.trim() && /^https:\/\//i.test(coverUrl.trim())
+        ? { coverUrl: coverUrl.trim() }
+        : {}),
+      ...(altText.trim() ? { altText: altText.trim() } : {}),
+      ...(locationName.trim() ? { locationName: locationName.trim() } : {}),
+      ...(locationId.trim() ? { locationId: locationId.trim() } : {}),
+      ...(linkUrl.trim() && /^https?:\/\//i.test(linkUrl.trim())
+        ? { linkUrl: linkUrl.trim() }
+        : {}),
+      collaborators: parsedCollaborators,
+      ...(audioName.trim() ? { audioName: audioName.trim() } : {}),
+      carouselUrls:
+        postType === "CAROUSEL"
+          ? carouselUrls.slice(1).filter((u) => /^https:\/\//i.test(u))
+          : [],
+    };
 
     setSaving(true);
     try {
@@ -252,6 +565,7 @@ export default function PostSchedulerPanel({
             title: title.trim(),
             content: content.trim(),
             mediaUrl: cleanMedia || null,
+            metaOptions,
             status: saveMode,
             scheduledAt: isoDate,
           }),
@@ -271,6 +585,7 @@ export default function PostSchedulerPanel({
             title: title.trim(),
             content: content.trim(),
             mediaUrl: cleanMedia || undefined,
+            metaOptions,
             status: saveMode,
             scheduledAt: isoDate,
           }),
@@ -280,7 +595,7 @@ export default function PostSchedulerPanel({
         onNotify(
           "ok",
           saveMode === "SCHEDULED"
-            ? `Scheduled ${postType === "REEL" ? "Reel" : "Post"} across ${platforms.join(" & ")}.`
+            ? `Scheduled ${postType} across ${platforms.join(" & ")}.`
             : `Saved draft for ${platforms.join(" & ")}.`
         );
       }
@@ -378,63 +693,78 @@ export default function PostSchedulerPanel({
     }
   };
 
-  const startEdit = (post: SocialPostItem) => {
-    setEditingId(post.id);
-    setPostType(post.postType === "REEL" ? "REEL" : "POST");
+  const hydrateFromPost = (post: SocialPostItem, isCopy: boolean) => {
+    const opts = parseMetaOptions(post.metaOptionsJson);
+    const pType: SocialPostType = ["REEL", "CAROUSEL", "STORY"].includes(
+      String(post.postType)
+    )
+      ? (post.postType as SocialPostType)
+      : "POST";
+    setEditingId(isCopy ? null : post.id);
+    setPostType(pType);
     setMediaType(
       post.mediaType === "VIDEO" || post.mediaType === "IMAGE"
         ? post.mediaType
-        : post.postType === "REEL"
+        : pType === "REEL"
           ? "VIDEO"
           : post.mediaUrl
             ? "IMAGE"
             : "NONE"
     );
-    setSelectedIG(post.platform === "INSTAGRAM");
-    setSelectedFB(post.platform === "FACEBOOK");
+    setSelectedIG(isCopy ? true : post.platform === "INSTAGRAM");
+    setSelectedFB(isCopy ? true : post.platform === "FACEBOOK");
     setPreviewPlatform(post.platform === "FACEBOOK" ? "FACEBOOK" : "INSTAGRAM");
-    setTitle(post.title);
+    setTitle(isCopy ? `${post.title} (Copy)`.slice(0, 140) : post.title);
     setContent(post.content);
     setMediaUrl(post.mediaUrl || "");
-    setScheduledFor(toLocalDatetimeInput(post.scheduledAt) || defaultScheduleSlot());
-    setSaveMode(post.status === "DRAFT" ? "DRAFT" : "SCHEDULED");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  const duplicatePost = (post: SocialPostItem) => {
-    setEditingId(null);
-    setPostType(post.postType === "REEL" ? "REEL" : "POST");
-    setMediaType(
-      post.mediaType === "VIDEO" || post.mediaType === "IMAGE"
-        ? post.mediaType
-        : post.postType === "REEL"
-          ? "VIDEO"
-          : post.mediaUrl
-            ? "IMAGE"
-            : "NONE"
+    const slides = [
+      ...(post.mediaUrl ? [post.mediaUrl] : []),
+      ...(opts.carouselUrls ?? []),
+    ];
+    setCarouselUrls(pType === "CAROUSEL" ? slides : []);
+    setHashtags(opts.hashtags ?? []);
+    setHashtagPlacement(opts.hashtagPlacement ?? "CAPTION");
+    setFirstComment(opts.firstComment ?? "");
+    setShareToFeed(opts.shareToFeed !== false);
+    setCoverUrl(opts.coverUrl ?? "");
+    setAudioName(opts.audioName ?? "");
+    setLocationName(opts.locationName ?? "");
+    setLocationId(opts.locationId ?? "");
+    setAltText(opts.altText ?? "");
+    setLinkUrl(opts.linkUrl ?? "");
+    setCollaboratorsInput((opts.collaborators ?? []).join(", "));
+    setScheduledFor(
+      isCopy
+        ? defaultScheduleSlot()
+        : toLocalDatetimeInput(post.scheduledAt) || defaultScheduleSlot()
     );
-    setSelectedIG(true);
-    setSelectedFB(true);
-    setTitle(`${post.title} (Copy)`.slice(0, 140));
-    setContent(post.content);
-    setMediaUrl(post.mediaUrl || "");
-    setScheduledFor(defaultScheduleSlot());
-    setSaveMode("SCHEDULED");
-    onNotify("ok", "Loaded copy into composer — adjust schedule and save.");
+    setSaveMode(isCopy ? "SCHEDULED" : post.status === "DRAFT" ? "DRAFT" : "SCHEDULED");
+    if (!isCopy) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+      onNotify("ok", "Loaded copy into composer — adjust schedule and save.");
+    }
   };
 
-  const validPreviewMedia = /^https?:\/\//i.test(mediaUrl.trim());
+  const activePreviewUrl =
+    postType === "CAROUSEL"
+      ? carouselUrls[carouselPreviewIdx] || carouselUrls[0] || ""
+      : mediaUrl.trim();
+  const validPreviewMedia = /^https?:\/\//i.test(activePreviewUrl);
   const previewIsVideo =
     postType === "REEL" ||
-    mediaType === "VIDEO" ||
-    /\.(mp4|mov|m4v|webm)(\?.*)?$/i.test(mediaUrl.trim());
+    (postType !== "CAROUSEL" && mediaType === "VIDEO") ||
+    /\.(mp4|mov|m4v|webm)(\?.*)?$/i.test(activePreviewUrl);
+  const captionCharLimit = selectedIG ? 2200 : 5000;
+  const captionHashtagLine =
+    hashtagPlacement === "CAPTION" && hashtags.length > 0 ? hashtags.join(" ") : "";
 
   return (
     <div className="space-y-5">
       {/* Platform Connection Status Strip */}
       <div className="jelly-surface flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex items-center gap-2 rounded-full border border-slate-100 bg-[#FAF7FF] px-3 py-1.5 text-xs">
+          <div className="inline-flex items-center gap-2 rounded-full border border-white bg-[#FAF7FF] px-3 py-1.5 text-xs">
             <InstagramBrandBadge size="xs" />
             <span className="font-bold text-slate-800">Instagram</span>
             <span
@@ -444,10 +774,10 @@ export default function PostSchedulerPanel({
                   : "bg-amber-100 text-amber-800"
               }`}
             >
-              {igConnected ? "Connected" : "Token needed"}
+              {igConnected ? "Connected" : "Connect needed"}
             </span>
           </div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-slate-100 bg-[#FAF7FF] px-3 py-1.5 text-xs">
+          <div className="inline-flex items-center gap-2 rounded-full border border-white bg-[#FAF7FF] px-3 py-1.5 text-xs">
             <FacebookBrandBadge size="xs" />
             <span className="font-bold text-slate-800">Facebook</span>
             <span
@@ -457,7 +787,7 @@ export default function PostSchedulerPanel({
                   : "bg-amber-100 text-amber-800"
               }`}
             >
-              {fbConnected ? "Connected" : "Token needed"}
+              {fbConnected ? "Connected" : "Connect needed"}
             </span>
           </div>
           <span className="text-[11px] text-slate-500">
@@ -473,7 +803,7 @@ export default function PostSchedulerPanel({
             href="/integrations"
             className="jelly-pill rounded-full px-4 py-2 text-xs font-extrabold text-violet-800"
           >
-            Manage Tokens
+            Manage Accounts
           </Link>
           <button
             type="button"
@@ -486,9 +816,7 @@ export default function PostSchedulerPanel({
             ) : (
               <Play className="h-3.5 w-3.5" />
             )}
-            <span>
-              Run Due Queue{dueCount > 0 ? ` (${dueCount})` : ""}
-            </span>
+            <span>Run Due Queue{dueCount > 0 ? ` (${dueCount})` : ""}</span>
           </button>
         </div>
       </div>
@@ -506,7 +834,7 @@ export default function PostSchedulerPanel({
             type="button"
             aria-label="Dismiss status"
             onClick={() => setDispatchNote(null)}
-            className="text-amber-700 hover:text-amber-950"
+            className="cursor-pointer text-amber-700 hover:text-amber-950"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -522,10 +850,10 @@ export default function PostSchedulerPanel({
           <div className="flex items-center justify-between gap-3">
             <div>
               <h3 className="jelly-text-display text-[22px] text-[#240B52]">
-                {editingId ? "Edit Scheduled Post" : "Schedule Instagram & Facebook Post"}
+                {editingId ? "Edit Scheduled Item" : "AI Social Post & Reel Composer"}
               </h3>
               <p className="text-xs font-semibold text-[#4C2C82]">
-                Publish to one or both platforms simultaneously with a single caption &amp; schedule.
+                Generate headlines, captions &amp; popular hashtags with AI — publish across IG &amp; FB.
               </p>
             </div>
             {editingId && (
@@ -540,38 +868,32 @@ export default function PostSchedulerPanel({
             )}
           </div>
 
-          {/* Post Type Toggle: Feed Post vs Reel */}
-          <div className="jelly-segmented grid grid-cols-2 gap-1.5 p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setPostType("POST");
-                if (mediaType === "VIDEO" && !mediaUrl) setMediaType("NONE");
-              }}
-              className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-full py-2 text-xs font-extrabold transition ${
-                postType === "POST"
-                  ? "jelly-pill-active"
-                  : "text-violet-800/75 hover:text-[#180C3D]"
-              }`}
-            >
-              <ImageIcon className="h-3.5 w-3.5" />
-              Feed Post
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPostType("REEL");
-                setMediaType("VIDEO");
-              }}
-              className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-full py-2 text-xs font-extrabold transition ${
-                postType === "REEL"
-                  ? "jelly-pill-active"
-                  : "text-violet-800/75 hover:text-[#180C3D]"
-              }`}
-            >
-              <Film className="h-3.5 w-3.5" />
-              Reel (9:16 Video)
-            </button>
+          {/* 4 Post Format Tabs: Feed Post | Reel | Carousel | Story */}
+          <div className="jelly-segmented grid grid-cols-2 gap-1.5 p-1 sm:grid-cols-4">
+            {FORMAT_TABS.map((fmt) => {
+              const Icon = fmt.icon;
+              const active = postType === fmt.id;
+              return (
+                <button
+                  key={fmt.id}
+                  type="button"
+                  onClick={() => {
+                    setPostType(fmt.id);
+                    if (fmt.id === "REEL") setMediaType("VIDEO");
+                    else if (fmt.id === "POST" && mediaType === "VIDEO" && !mediaUrl)
+                      setMediaType("NONE");
+                  }}
+                  className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-2.5 py-2 text-[11.5px] font-extrabold transition ${
+                    active
+                      ? "jelly-pill-active"
+                      : "text-violet-800/75 hover:text-[#180C3D]"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{fmt.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {/* Channel toggles */}
@@ -596,7 +918,13 @@ export default function PostSchedulerPanel({
                     Instagram
                   </span>
                   <span className="block text-[10.5px] text-slate-600">
-                    Image URL required for API
+                    {postType === "REEL"
+                      ? "Reels · audio & cover"
+                      : postType === "CAROUSEL"
+                        ? "Up to 10 slides"
+                        : postType === "STORY"
+                          ? "24h vertical story"
+                          : "Photo, video & alt text"}
                   </span>
                 </span>
               </span>
@@ -631,7 +959,13 @@ export default function PostSchedulerPanel({
                     Facebook Page
                   </span>
                   <span className="block text-[10.5px] text-slate-600">
-                    Text or photo post
+                    {postType === "REEL"
+                      ? "Page Reel (9:16)"
+                      : postType === "CAROUSEL"
+                        ? "Multi-photo post"
+                        : postType === "STORY"
+                          ? "Page Story (24h)"
+                          : "Text, photo, video or link"}
                   </span>
                 </span>
               </span>
@@ -647,11 +981,307 @@ export default function PostSchedulerPanel({
             </button>
           </div>
 
+          {/* AI Headline, Caption & Popular Hashtags Studio */}
+          <div className="jelly-card-rose space-y-3 rounded-[26px] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500 to-violet-600 text-white shadow-sm">
+                  <WandSparkles className="h-3.5 w-3.5" />
+                </span>
+                <div>
+                  <p className="font-display text-xs tracking-wide text-[#4C1D95]">
+                    AI Content &amp; Hashtag Studio
+                  </p>
+                  <p className="text-[10.5px] font-medium text-[#7B2E66]">
+                    Creates viral hooks, captions, popular tags, Reel scripts &amp; AI visual prompts
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {postType === "REEL" && (
+                  <select
+                    aria-label="Reel duration"
+                    value={aiReelDuration}
+                    onChange={(e) => setAiReelDuration(Number(e.target.value))}
+                    className="jelly-input cursor-pointer rounded-full px-2.5 py-1 text-[11px]"
+                  >
+                    <option value={15}>15s Reel</option>
+                    <option value={30}>30s Reel</option>
+                    <option value={60}>60s Reel</option>
+                  </select>
+                )}
+                <select
+                  aria-label="Hashtag count"
+                  value={aiHashtagCount}
+                  onChange={(e) => setAiHashtagCount(Number(e.target.value))}
+                  className="jelly-input cursor-pointer rounded-full px-3 py-1 text-[11px]"
+                >
+                  <option value={8}>8 tags</option>
+                  <option value={12}>12 tags</option>
+                  <option value={18}>18 tags</option>
+                  <option value={25}>25 tags</option>
+                </select>
+              </div>
+            </div>
+
+            <input
+              type="text"
+              value={aiTopic}
+              onChange={(e) => setAiTopic(e.target.value)}
+              placeholder="Describe your post idea (e.g. Weekend 25% off launch, or live workshop Sunday at 7 PM)..."
+              className="jelly-input w-full rounded-full px-4 py-2.5 text-xs placeholder:text-slate-400"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {AI_TONES.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setAiTone(t.id)}
+                    className={`cursor-pointer rounded-full px-2.5 py-1 text-[10.5px] font-extrabold transition ${
+                      aiTone === t.id
+                        ? "jelly-pill-active"
+                        : "jelly-pill text-[#4C1D95]"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="AI language"
+                  value={aiLanguage}
+                  onChange={(e) =>
+                    setAiLanguage(e.target.value as (typeof AI_LANGUAGES)[number]["id"])
+                  }
+                  className="jelly-input cursor-pointer rounded-full px-3 py-1.5 text-[11px]"
+                >
+                  {AI_LANGUAGES.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={aiBusyMode !== null}
+                  onClick={() => void handleGenerateAI("SCRIPT")}
+                  className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-extrabold text-[#6D28D9] disabled:opacity-60"
+                >
+                  {aiBusyMode === "SCRIPT" ? (
+                    <RefreshCw className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Film className="h-3 w-3" />
+                  )}
+                  {postType === "REEL"
+                    ? "Reel Script"
+                    : postType === "CAROUSEL"
+                      ? "Slide Plan"
+                      : "Visual Prompt"}
+                </button>
+                <button
+                  type="button"
+                  disabled={aiBusyMode !== null}
+                  onClick={() => void handleGenerateAI("ALL")}
+                  className="jelly-btn-violet inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-[11px] font-extrabold disabled:opacity-60"
+                >
+                  {aiBusyMode === "ALL" ? (
+                    <RefreshCw className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3 w-3" />
+                  )}
+                  Generate All
+                </button>
+              </div>
+            </div>
+
+            {aiBestTip && (
+              <p className="rounded-xl bg-white/75 px-3 py-1.5 text-[11px] font-medium text-[#4C1D95]">
+                <strong className="font-bold">AI tip:</strong> {aiBestTip}
+              </p>
+            )}
+
+            {(aiCreativePlan.length > 0 || aiVisualPrompt || aiCoverTitle || aiAudioIdea) && (
+              <div className="space-y-2.5 rounded-[20px] border border-white/90 bg-white/80 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAiPlanExpanded((v) => !v)}
+                    className="font-display inline-flex cursor-pointer items-center gap-1.5 text-[11.5px] text-[#4C1D95]"
+                  >
+                    <Film className="h-3.5 w-3.5 text-fuchsia-600" />
+                    {postType === "REEL"
+                      ? `AI Reel Script (${aiReelDuration}s) & Prompt`
+                      : postType === "CAROUSEL"
+                        ? "AI Carousel Slide Plan & Design Prompt"
+                        : postType === "STORY"
+                          ? "AI Story Frames & Visual Prompt"
+                          : "AI Visual Direction & Prompt"}
+                    {aiPlanExpanded ? (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={aiBusyMode !== null}
+                    onClick={() => void handleGenerateAI("SCRIPT")}
+                    className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold text-[#7C3AED] disabled:opacity-50"
+                  >
+                    {aiBusyMode === "SCRIPT" ? (
+                      <RefreshCw className="h-2.5 w-2.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-2.5 w-2.5" />
+                    )}
+                    Refresh Plan
+                  </button>
+                </div>
+
+                {aiPlanExpanded && (
+                  <div className="space-y-2.5 pt-1">
+                    {(aiCoverTitle || aiAudioIdea || aiCta) && (
+                      <div className="flex flex-wrap gap-1.5 text-[10.5px]">
+                        {aiCoverTitle && (
+                          <span className="rounded-full bg-fuchsia-50 px-2.5 py-1 font-semibold text-[#86198F]">
+                            Cover: {aiCoverTitle}
+                          </span>
+                        )}
+                        {aiAudioIdea && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAudioName(aiAudioIdea.slice(0, 100));
+                              onNotify("ok", "Applied AI audio idea to IG Audio Name.");
+                            }}
+                            title="Click to use as IG Audio Name"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-violet-100/80 px-2.5 py-1 font-semibold text-[#5B21B6] hover:bg-violet-200/70"
+                          >
+                            <Music2 className="h-2.5 w-2.5" />
+                            Use audio: {aiAudioIdea}
+                          </button>
+                        )}
+                        {aiCta && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setContent((prev) =>
+                                prev.includes(aiCta) ? prev : `${prev.trim()}\n\n${aiCta}`.trim()
+                              );
+                              onNotify("ok", "Added CTA to caption.");
+                            }}
+                            className="cursor-pointer rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800 hover:bg-emerald-100"
+                          >
+                            + CTA: {aiCta}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {aiCreativePlan.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10.5px] font-bold uppercase tracking-wide text-violet-700">
+                            {postType === "REEL"
+                              ? "Shot-by-Shot Script"
+                              : postType === "CAROUSEL"
+                                ? "Slide Outline"
+                                : postType === "STORY"
+                                  ? "Frame Sequence"
+                                  : "Layout Breakdown"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyText(
+                                aiCreativePlan
+                                  .map(
+                                    (s) =>
+                                      `${s.label}\nVisual: ${s.visual}\nText/VO: ${s.textOrVoice}`
+                                  )
+                                  .join("\n\n"),
+                                "script"
+                              )
+                            }
+                            className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-bold text-[#7C3AED] hover:underline"
+                          >
+                            <Copy className="h-2.5 w-2.5" />
+                            Copy Script
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {aiCreativePlan.map((step, i) => (
+                            <div
+                              key={`${step.label}-${i}`}
+                              className="rounded-xl border border-violet-100 bg-[#FAF7FF] p-2.5 text-[11px] leading-snug"
+                            >
+                              <p className="font-extrabold text-[#4C1D95]">{step.label}</p>
+                              <p className="mt-0.5 text-slate-600">
+                                <span className="font-semibold text-slate-800">Visual:</span>{" "}
+                                {step.visual}
+                              </p>
+                              <p className="mt-0.5 text-slate-700">
+                                <span className="font-semibold text-[#9D174D]">
+                                  {postType === "REEL" ? "VO / Text:" : "Text:"}
+                                </span>{" "}
+                                {step.textOrVoice}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {aiVisualPrompt && (
+                      <div className="rounded-xl border border-pink-200/80 bg-[#FFF7FC] p-2.5 text-[11px]">
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#9D174D]">
+                            {postType === "REEL"
+                              ? "AI Video Prompt (Veo / Sora / Runway)"
+                              : "AI Image / Design Prompt"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void copyText(aiVisualPrompt, "visual prompt")}
+                            className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-bold text-[#9D174D] hover:underline"
+                          >
+                            <Copy className="h-2.5 w-2.5" />
+                            Copy Prompt
+                          </button>
+                        </div>
+                        <p className="leading-relaxed text-slate-700">{aiVisualPrompt}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-            <label className="block sm:col-span-2">
-              <span className="font-display mb-1.5 block text-xs tracking-wide text-[#4C1D95]">
-                Headline / Campaign Title
-              </span>
+            {/* Headline + Inline AI button + 3 AI variants */}
+            <div className="sm:col-span-2">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="font-display text-xs tracking-wide text-[#4C1D95]">
+                  Headline / Hook
+                </span>
+                <button
+                  type="button"
+                  disabled={aiBusyMode !== null}
+                  onClick={() => void handleGenerateAI("HEADLINE")}
+                  className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold text-[#7C3AED] disabled:opacity-50"
+                >
+                  {aiBusyMode === "HEADLINE" ? (
+                    <RefreshCw className="h-2.5 w-2.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-2.5 w-2.5" />
+                  )}
+                  AI Headline
+                </button>
+              </div>
               <input
                 type="text"
                 maxLength={140}
@@ -661,94 +1291,486 @@ export default function PostSchedulerPanel({
                 className="jelly-input w-full rounded-full px-4 py-3 text-sm placeholder:text-slate-400"
                 required
               />
-            </label>
+              {aiHeadlines.length > 1 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {aiHeadlines.map((alt, i) => (
+                    <button
+                      key={`${alt}-${i}`}
+                      type="button"
+                      onClick={() => setTitle(alt)}
+                      className={`cursor-pointer rounded-full px-3 py-1 text-left text-[10.5px] font-semibold transition ${
+                        title === alt
+                          ? "jelly-pill-active"
+                          : "border border-pink-200 bg-white/85 text-[#4C1D95] hover:bg-white"
+                      }`}
+                    >
+                      {alt}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
-            <label className="block sm:col-span-2">
-              <div className="mb-1.5 flex items-center justify-between">
+            {/* Caption + Inline AI button */}
+            <div className="sm:col-span-2">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
                 <span className="font-display text-xs tracking-wide text-[#4C1D95]">
-                  Caption &amp; Hashtags
+                  Caption
                 </span>
-                <span className="text-[11px] font-semibold text-violet-500 tabular-nums">
-                  {content.length} / 2200
-                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={aiBusyMode !== null}
+                    onClick={() => void handleGenerateAI("CAPTION")}
+                    className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold text-[#7C3AED] disabled:opacity-50"
+                  >
+                    {aiBusyMode === "CAPTION" ? (
+                      <RefreshCw className="h-2.5 w-2.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-2.5 w-2.5" />
+                    )}
+                    AI Caption
+                  </button>
+                  <span className="text-[11px] font-semibold text-violet-500 tabular-nums">
+                    {content.length} / {captionCharLimit}
+                  </span>
+                </div>
               </div>
               <textarea
                 rows={4}
                 maxLength={5000}
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
-                placeholder="Write a clear hook, offer details, call-to-action, and #hashtags..."
+                placeholder="Write a clear hook, value, and call-to-action..."
                 className="jelly-input w-full resize-none rounded-[24px] px-4 py-3 text-sm leading-relaxed placeholder:text-slate-400"
                 required
               />
-            </label>
+            </div>
 
-            <div className="space-y-2 sm:col-span-2">
+            {/* Popular Hashtags Manager */}
+            <div className="jelly-card-violet space-y-2.5 rounded-[24px] p-3.5 sm:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-display flex items-center gap-1.5 text-xs tracking-wide text-[#4C1D95]">
-                  {postType === "REEL" ? (
-                    <Film className="h-3.5 w-3.5 text-fuchsia-600" />
-                  ) : (
-                    <ImageIcon className="h-3.5 w-3.5 text-fuchsia-600" />
-                  )}
-                  {postType === "REEL"
-                    ? "Reel Video (MP4 / MOV, up to 100 MB)"
-                    : "Media Image or Video (HTTPS)"}
+                  <Hash className="h-3.5 w-3.5 text-fuchsia-600" />
+                  Hashtags ({hashtags.length}/30)
                 </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={aiBusyMode !== null}
+                    onClick={() => void handleGenerateAI("HASHTAGS")}
+                    className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold text-[#7C3AED] disabled:opacity-50"
+                  >
+                    {aiBusyMode === "HASHTAGS" ? (
+                      <RefreshCw className="h-2.5 w-2.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-2.5 w-2.5" />
+                    )}
+                    AI Popular Tags
+                  </button>
+                  <div className="jelly-segmented inline-flex gap-0.5 p-0.5 text-[10px] font-extrabold">
+                    <button
+                      type="button"
+                      onClick={() => setHashtagPlacement("CAPTION")}
+                      className={`cursor-pointer rounded-full px-2.5 py-1 ${
+                        hashtagPlacement === "CAPTION"
+                          ? "jelly-pill-active"
+                          : "text-violet-800/75"
+                      }`}
+                    >
+                      In Caption
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHashtagPlacement("FIRST_COMMENT")}
+                      className={`cursor-pointer rounded-full px-2.5 py-1 ${
+                        hashtagPlacement === "FIRST_COMMENT"
+                          ? "jelly-pill-active"
+                          : "text-violet-800/75"
+                      }`}
+                    >
+                      First Comment
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex gap-2">
                 <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept={
-                    postType === "REEL"
-                      ? "video/mp4,video/quicktime,video/webm"
-                      : "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime"
-                  }
-                  onChange={(e) => void handleMediaFileChange(e)}
-                  className="hidden"
+                  type="text"
+                  value={hashtagInput}
+                  onChange={(e) => setHashtagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === ",") {
+                      e.preventDefault();
+                      addHashtagFromInput();
+                    }
+                  }}
+                  placeholder="Add hashtag (e.g. #reelsinstagram #smallbusiness) and press Enter"
+                  className="jelly-input flex-1 rounded-full px-3.5 py-2 text-xs"
                 />
                 <button
                   type="button"
-                  disabled={uploadingMedia}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold text-[#4C1D95] disabled:opacity-50"
+                  onClick={addHashtagFromInput}
+                  className="jelly-pill cursor-pointer rounded-full px-3.5 py-2 text-xs font-extrabold text-[#4C1D95]"
                 >
-                  {uploadingMedia ? (
-                    <RefreshCw className="h-3 w-3 animate-spin" />
-                  ) : (
-                    <Upload className="h-3 w-3" />
-                  )}
-                  {uploadingMedia
-                    ? "Uploading…"
-                    : postType === "REEL"
-                      ? "Upload Reel Video"
-                      : "Upload Photo / Video"}
+                  + Add
                 </button>
               </div>
-              <input
-                type="url"
-                value={mediaUrl}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setMediaUrl(val);
-                  if (postType === "REEL") {
-                    setMediaType("VIDEO");
-                  } else if (!val.trim()) {
-                    setMediaType("NONE");
-                  } else if (/\.(mp4|mov|m4v|webm)(\?.*)?$/i.test(val)) {
-                    setMediaType("VIDEO");
-                  } else {
-                    setMediaType("IMAGE");
-                  }
-                }}
-                placeholder={
-                  postType === "REEL"
-                    ? "https://...public-reel.mp4 (or click Upload Reel Video)"
-                    : "https://your-cdn.com/post-creative.jpg (or click Upload)"
-                }
-                className="jelly-input w-full rounded-full px-4 py-3 text-sm placeholder:text-slate-400"
-              />
+
+              {hashtags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {hashtags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-flex items-center gap-1 rounded-full border border-pink-200/80 bg-white px-2.5 py-1 text-[11px] font-bold text-[#6D28D9]"
+                    >
+                      {tag}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${tag}`}
+                        onClick={() =>
+                          setHashtags((prev) => prev.filter((t) => t !== tag))
+                        }
+                        className="cursor-pointer text-slate-400 hover:text-rose-600"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setHashtags([])}
+                    className="cursor-pointer px-2 text-[10.5px] font-semibold text-rose-600 hover:underline"
+                  >
+                    Clear all
+                  </button>
+                </div>
+              )}
             </div>
 
+            {/* Media section: Single Media OR Carousel Slides */}
+            {postType === "CAROUSEL" ? (
+              <div className="space-y-2.5 sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-display flex items-center gap-1.5 text-xs tracking-wide text-[#4C1D95]">
+                    <Layers className="h-3.5 w-3.5 text-fuchsia-600" />
+                    Carousel Slides ({carouselUrls.length}/10 — min 2)
+                  </span>
+                  <input
+                    ref={carouselInputRef}
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
+                    onChange={(e) => void handleCarouselFiles(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingMedia || carouselUrls.length >= 10}
+                    onClick={() => carouselInputRef.current?.click()}
+                    className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold text-[#4C1D95] disabled:opacity-50"
+                  >
+                    {uploadingMedia ? (
+                      <RefreshCw className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Upload className="h-3 w-3" />
+                    )}
+                    {uploadingMedia ? "Uploading…" : "Upload Slides"}
+                  </button>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={carouselDraftUrl}
+                    onChange={(e) => setCarouselDraftUrl(e.target.value)}
+                    placeholder="Or paste HTTPS slide URL and click Add Slide"
+                    className="jelly-input flex-1 rounded-full px-3.5 py-2 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = carouselDraftUrl.trim();
+                      if (!/^https:\/\//i.test(val)) {
+                        onNotify("err", "Slide URL must start with https://");
+                        return;
+                      }
+                      setCarouselUrls((prev) => [...prev, val].slice(0, 10));
+                      setCarouselDraftUrl("");
+                    }}
+                    className="jelly-pill cursor-pointer rounded-full px-3.5 py-2 text-xs font-extrabold text-[#4C1D95]"
+                  >
+                    + Add Slide
+                  </button>
+                </div>
+                {carouselUrls.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {carouselUrls.map((u, i) => (
+                      <div
+                        key={`${u}-${i}`}
+                        className="relative h-16 w-16 overflow-hidden rounded-2xl border-2 border-white shadow-sm"
+                      >
+                        {/\.(mp4|mov|m4v|webm)(\?.*)?$/i.test(u) ? (
+                          <video src={u} className="h-full w-full object-cover" muted />
+                        ) : (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img src={u} alt={`Slide ${i + 1}`} className="h-full w-full object-cover" />
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`Remove slide ${i + 1}`}
+                          onClick={() => {
+                            setCarouselUrls((prev) => prev.filter((_, idx) => idx !== i));
+                            setCarouselPreviewIdx(0);
+                          }}
+                          className="absolute top-0.5 right-0.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-rose-600 text-white"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2 sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-display flex items-center gap-1.5 text-xs tracking-wide text-[#4C1D95]">
+                    {postType === "REEL" ? (
+                      <Film className="h-3.5 w-3.5 text-fuchsia-600" />
+                    ) : (
+                      <ImageIcon className="h-3.5 w-3.5 text-fuchsia-600" />
+                    )}
+                    {postType === "REEL"
+                      ? "Reel Video (MP4 / MOV, up to 100 MB)"
+                      : postType === "STORY"
+                        ? "Story Image or Video (9:16 HTTPS)"
+                        : "Media Image or Video (HTTPS)"}
+                  </span>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept={
+                      postType === "REEL"
+                        ? "video/mp4,video/quicktime,video/webm"
+                        : "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime"
+                    }
+                    onChange={(e) => void handleMediaFileChange(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingMedia}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold text-[#4C1D95] disabled:opacity-50"
+                  >
+                    {uploadingMedia ? (
+                      <RefreshCw className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Upload className="h-3 w-3" />
+                    )}
+                    {uploadingMedia
+                      ? "Uploading…"
+                      : postType === "REEL"
+                        ? "Upload Reel Video"
+                        : "Upload Photo / Video"}
+                  </button>
+                </div>
+                <input
+                  type="url"
+                  value={mediaUrl}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setMediaUrl(val);
+                    if (postType === "REEL") setMediaType("VIDEO");
+                    else if (!val.trim()) setMediaType("NONE");
+                    else if (/\.(mp4|mov|m4v|webm)(\?.*)?$/i.test(val))
+                      setMediaType("VIDEO");
+                    else setMediaType("IMAGE");
+                  }}
+                  placeholder={
+                    postType === "REEL"
+                      ? "https://...public-reel.mp4 (or click Upload Reel Video)"
+                      : "https://your-cdn.com/post-creative.jpg (or click Upload)"
+                  }
+                  className="jelly-input w-full rounded-full px-4 py-3 text-sm placeholder:text-slate-400"
+                />
+              </div>
+            )}
+
+            {/* Reel-specific options */}
+            {postType === "REEL" && (
+              <div className="jelly-card-violet grid grid-cols-1 gap-3 rounded-[24px] p-3.5 sm:col-span-2 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-display text-[11px] text-[#4C1D95]">
+                      Reel Cover Thumbnail
+                    </span>
+                    <input
+                      ref={coverInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(e) => void handleCoverUpload(e)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingCover}
+                      onClick={() => coverInputRef.current?.click()}
+                      className="jelly-pill cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold text-[#4C1D95]"
+                    >
+                      {uploadingCover ? "Uploading…" : "Upload Cover"}
+                    </button>
+                  </div>
+                  <input
+                    type="url"
+                    value={coverUrl}
+                    onChange={(e) => setCoverUrl(e.target.value)}
+                    placeholder="https://...cover.jpg (optional)"
+                    className="jelly-input w-full rounded-full px-3 py-2 text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <span className="font-display flex items-center gap-1 text-[11px] text-[#4C1D95]">
+                    <Music2 className="h-3 w-3 text-fuchsia-600" />
+                    Original Audio Name (IG)
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={audioName}
+                    onChange={(e) => setAudioName(e.target.value)}
+                    placeholder="e.g. Launch Beat · Brand Audio"
+                    className="jelly-input w-full rounded-full px-3 py-2 text-xs"
+                  />
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[#3B2168] sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={shareToFeed}
+                    onChange={(e) => setShareToFeed(e.target.checked)}
+                    className="h-4 w-4 accent-[#7C3AED]"
+                  />
+                  Also share Reel to main Instagram Profile Feed grid
+                </label>
+              </div>
+            )}
+
+            {/* Collapsible Full IG & FB Options */}
+            <div className="sm:col-span-2">
+              <button
+                type="button"
+                onClick={() => setMoreOptionsOpen((v) => !v)}
+                className="jelly-pill flex w-full cursor-pointer items-center justify-between rounded-full px-4 py-2.5 text-xs font-extrabold text-[#4C1D95]"
+              >
+                <span className="flex items-center gap-2">
+                  <Sparkles className="h-3.5 w-3.5 text-fuchsia-600" />
+                  More Instagram &amp; Facebook Options
+                  <span className="font-sans text-[10.5px] font-semibold text-violet-500">
+                    (First comment, Location, Alt text, Collaborators, Link)
+                  </span>
+                </span>
+                {moreOptionsOpen ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </button>
+
+              {moreOptionsOpen && (
+                <div className="jelly-card-violet mt-3 grid grid-cols-1 gap-3 rounded-[24px] p-4 sm:grid-cols-2">
+                  <label className="block sm:col-span-2">
+                    <span className="font-display mb-1 flex items-center gap-1.5 text-[11px] text-[#4C1D95]">
+                      <MessageCircle className="h-3 w-3 text-fuchsia-600" />
+                      First Comment (auto-posted right after publishing)
+                    </span>
+                    <textarea
+                      rows={2}
+                      maxLength={2200}
+                      value={firstComment}
+                      onChange={(e) => setFirstComment(e.target.value)}
+                      placeholder="Drop a question, promo reminder, or link prompt..."
+                      className="jelly-input w-full resize-none rounded-2xl px-3.5 py-2 text-xs"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="font-display mb-1 flex items-center gap-1.5 text-[11px] text-[#4C1D95]">
+                      <MapPin className="h-3 w-3 text-fuchsia-600" />
+                      Location Name (Preview)
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={locationName}
+                      onChange={(e) => setLocationName(e.target.value)}
+                      placeholder="e.g. Mumbai, India"
+                      className="jelly-input w-full rounded-full px-3.5 py-2 text-xs"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="font-display mb-1 block text-[11px] text-[#4C1D95]">
+                      Meta Place ID (optional numeric API tag)
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={locationId}
+                      onChange={(e) =>
+                        setLocationId(e.target.value.replace(/[^0-9]/g, ""))
+                      }
+                      placeholder="e.g. 1084567890"
+                      className="jelly-input w-full rounded-full px-3.5 py-2 text-xs"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="font-display mb-1 flex items-center gap-1.5 text-[11px] text-[#4C1D95]">
+                      <UserPlus className="h-3 w-3 text-fuchsia-600" />
+                      IG Collaborators (up to 3 @handles)
+                    </span>
+                    <input
+                      type="text"
+                      value={collaboratorsInput}
+                      onChange={(e) => setCollaboratorsInput(e.target.value)}
+                      placeholder="@partner1, @creator2"
+                      className="jelly-input w-full rounded-full px-3.5 py-2 text-xs"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="font-display mb-1 flex items-center gap-1.5 text-[11px] text-[#4C1D95]">
+                      <Link2 className="h-3 w-3 text-fuchsia-600" />
+                      Facebook Link Preview URL
+                    </span>
+                    <input
+                      type="url"
+                      value={linkUrl}
+                      onChange={(e) => setLinkUrl(e.target.value)}
+                      placeholder="https://yoursite.com/offer"
+                      className="jelly-input w-full rounded-full px-3.5 py-2 text-xs"
+                    />
+                  </label>
+
+                  <label className="block sm:col-span-2">
+                    <span className="font-display mb-1 block text-[11px] text-[#4C1D95]">
+                      Image Alt Text (Accessibility &amp; SEO — IG)
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={500}
+                      value={altText}
+                      onChange={(e) => setAltText(e.target.value)}
+                      placeholder="Describe what's shown in the image for screen readers..."
+                      className="jelly-input w-full rounded-full px-3.5 py-2 text-xs"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {/* Status & Schedule Date */}
             <label className="block">
               <span className="font-display mb-1.5 block text-xs tracking-wide text-[#4C1D95]">
                 Status
@@ -810,9 +1832,7 @@ export default function PostSchedulerPanel({
                 {editingId
                   ? "Save Changes"
                   : saveMode === "SCHEDULED"
-                    ? postType === "REEL"
-                      ? "Schedule Reel"
-                      : "Schedule Post"
+                    ? `Schedule ${postType === "REEL" ? "Reel" : postType === "CAROUSEL" ? "Carousel" : postType === "STORY" ? "Story" : "Post"}`
                     : "Save Draft"}
               </span>
             </button>
@@ -821,112 +1841,191 @@ export default function PostSchedulerPanel({
 
         {/* Live Platform Preview */}
         <aside className="jelly-card-violet rounded-[30px] p-5 sm:p-6 xl:col-span-5">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <h4 className="jelly-text-display text-lg text-[#240B52]">Live Preview</h4>
-            <div className="jelly-segmented inline-flex gap-1 p-1 text-[11px] font-extrabold">
-              {(["INSTAGRAM", "FACEBOOK"] as const).map((plat) => (
-                <button
-                  key={plat}
-                  type="button"
-                  onClick={() => setPreviewPlatform(plat)}
-                  className={`cursor-pointer rounded-full px-3.5 py-1 transition ${
-                    previewPlatform === plat
-                      ? "jelly-pill-active"
-                      : "text-violet-800/75 hover:text-[#180C3D]"
+          <div className="sticky top-24 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="jelly-text-display text-lg text-[#240B52]">Live Preview</h4>
+              <div className="jelly-segmented inline-flex gap-1 p-1 text-[11px] font-extrabold">
+                {(["INSTAGRAM", "FACEBOOK"] as const).map((plat) => (
+                  <button
+                    key={plat}
+                    type="button"
+                    onClick={() => setPreviewPlatform(plat)}
+                    className={`cursor-pointer rounded-full px-3.5 py-1 transition ${
+                      previewPlatform === plat
+                        ? "jelly-pill-active"
+                        : "text-violet-800/75 hover:text-[#180C3D]"
+                    }`}
+                  >
+                    {plat === "INSTAGRAM" ? "Instagram" : "Facebook"}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="jelly-surface overflow-hidden rounded-[26px]">
+              <div className="flex items-center justify-between px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  {previewPlatform === "INSTAGRAM" ? (
+                    <InstagramBrandBadge size="sm" />
+                  ) : (
+                    <FacebookBrandBadge size="sm" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-extrabold text-slate-900">
+                      {user?.workspaceName || "Your Brand"}
+                      {previewPlatform === "INSTAGRAM" &&
+                        parsedCollaborators.length > 0 && (
+                          <span className="font-semibold text-violet-600">
+                            {" "}
+                            + {parsedCollaborators.map((c) => `@${c}`).join(", ")}
+                          </span>
+                        )}
+                    </p>
+                    <p className="truncate text-[10px] text-slate-500">
+                      {locationName.trim()
+                        ? `${locationName.trim()} · `
+                        : ""}
+                      {saveMode === "SCHEDULED" && scheduledFor
+                        ? `Scheduled · ${new Date(scheduledFor).toLocaleString(
+                            user?.locale || "en-US",
+                            {
+                              month: "short",
+                              day: "numeric",
+                              hour: "numeric",
+                              minute: "2-digit",
+                            }
+                          )}`
+                        : "Draft preview"}
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-full bg-violet-100/80 px-2.5 py-0.5 text-[10px] font-bold text-violet-700">
+                  {postType === "REEL"
+                    ? "Reel · 9:16"
+                    : postType === "STORY"
+                      ? "Story · 24h"
+                      : postType === "CAROUSEL"
+                        ? `Carousel · ${carouselUrls.length || 0}`
+                        : previewPlatform === "INSTAGRAM"
+                          ? "Feed"
+                          : "Page"}
+                </span>
+              </div>
+
+              {validPreviewMedia ? (
+                previewIsVideo ? (
+                  <div className="relative mx-auto aspect-[9/16] max-h-[340px] w-full overflow-hidden bg-slate-950">
+                    <video
+                      src={activePreviewUrl}
+                      poster={coverUrl.trim() || undefined}
+                      controls
+                      playsInline
+                      muted
+                      className="h-full w-full object-cover"
+                    />
+                    {postType === "REEL" && audioName.trim() && (
+                      <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-semibold text-white backdrop-blur-sm">
+                        <Music2 className="h-2.5 w-2.5" />
+                        {audioName.trim()}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={activePreviewUrl}
+                      alt={altText.trim() || "Post preview"}
+                      className="h-full w-full object-cover"
+                    />
+                    {postType === "CAROUSEL" && carouselUrls.length > 1 && (
+                      <div className="absolute bottom-2 inset-x-0 flex justify-center gap-1.5">
+                        {carouselUrls.map((_, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            aria-label={`Preview slide ${idx + 1}`}
+                            onClick={() => setCarouselPreviewIdx(idx)}
+                            className={`h-2 rounded-full transition ${
+                              carouselPreviewIdx === idx
+                                ? "w-5 bg-white"
+                                : "w-2 bg-white/55"
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              ) : (
+                <div
+                  className={`flex w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-violet-50 via-fuchsia-50 to-sky-50 px-6 text-center ${
+                    postType === "REEL" || postType === "STORY"
+                      ? "aspect-[9/16] max-h-[290px]"
+                      : "aspect-[4/3]"
                   }`}
                 >
-                  {plat === "INSTAGRAM" ? "Instagram" : "Facebook"}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="jelly-surface overflow-hidden rounded-[26px]">
-            <div className="flex items-center justify-between px-3.5 py-2.5">
-              <div className="flex items-center gap-2.5">
-                {previewPlatform === "INSTAGRAM" ? (
-                  <InstagramBrandBadge size="sm" />
-                ) : (
-                  <FacebookBrandBadge size="sm" />
-                )}
-                <div>
-                  <p className="text-xs font-extrabold text-slate-900">
-                    {user?.workspaceName || "Your Brand"}
-                  </p>
-                  <p className="text-[10px] text-slate-500">
-                    {saveMode === "SCHEDULED" && scheduledFor
-                      ? `Scheduled · ${new Date(scheduledFor).toLocaleString(
-                          user?.locale || "en-US",
-                          {
-                            month: "short",
-                            day: "numeric",
-                            hour: "numeric",
-                            minute: "2-digit",
-                          }
-                        )}`
-                      : "Draft preview"}
+                  {postType === "REEL" ? (
+                    <Film className="h-8 w-8 text-violet-300" />
+                  ) : postType === "CAROUSEL" ? (
+                    <Layers className="h-8 w-8 text-violet-300" />
+                  ) : (
+                    <ImageIcon className="h-8 w-8 text-violet-300" />
+                  )}
+                  <p className="text-xs font-semibold text-violet-600/80">
+                    {postType === "REEL"
+                      ? "Upload an MP4/MOV Reel video (9:16)"
+                      : postType === "CAROUSEL"
+                        ? "Upload 2–10 images or videos for your Carousel"
+                        : postType === "STORY"
+                          ? "Upload a vertical image or video Story"
+                          : "Upload a photo/video or paste an HTTPS URL"}
                   </p>
                 </div>
+              )}
+
+              {/* Mock IG/FB engagement bar */}
+              <div className="flex items-center justify-between border-b border-violet-100/70 px-3.5 py-2 text-slate-600">
+                <div className="flex items-center gap-3.5">
+                  <Heart className="h-4 w-4" />
+                  <MessageCircle className="h-4 w-4" />
+                  <Share2 className="h-4 w-4" />
+                </div>
+                {previewPlatform === "INSTAGRAM" && <Bookmark className="h-4 w-4" />}
               </div>
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                {postType === "REEL"
-                  ? "Reel · 9:16"
-                  : previewPlatform === "INSTAGRAM"
-                    ? "Feed"
-                    : "Page"}
-              </span>
-            </div>
 
-            {validPreviewMedia ? (
-              previewIsVideo ? (
-                <div className="relative mx-auto aspect-[9/16] max-h-[340px] w-full overflow-hidden bg-slate-950">
-                  <video
-                    src={mediaUrl.trim()}
-                    controls
-                    playsInline
-                    muted
-                    className="h-full w-full object-cover"
-                  />
-                </div>
-              ) : (
-                <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={mediaUrl.trim()}
-                    alt="Post preview"
-                    className="h-full w-full object-cover"
-                  />
-                </div>
-              )
-            ) : (
-              <div
-                className={`flex w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-violet-50 via-fuchsia-50 to-sky-50 px-6 text-center ${
-                  postType === "REEL" ? "aspect-[9/16] max-h-[300px]" : "aspect-[4/3]"
-                }`}
-              >
-                {postType === "REEL" ? (
-                  <Film className="h-8 w-8 text-violet-300" />
-                ) : (
-                  <ImageIcon className="h-8 w-8 text-violet-300" />
-                )}
-                <p className="text-xs font-semibold text-violet-600/80">
-                  {postType === "REEL"
-                    ? "Upload an MP4/MOV Reel video (9:16) or paste an HTTPS video URL"
-                    : previewPlatform === "INSTAGRAM"
-                      ? "Upload a photo/video or add an HTTPS URL for Instagram publishing"
-                      : "Optional image/video preview appears here"}
+              <div className="space-y-1.5 px-3.5 py-3">
+                <p className="text-xs font-extrabold text-slate-900">
+                  {title.trim() || "Your headline appears here"}
                 </p>
+                <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                  {content.trim() ||
+                    "Use AI Studio on the left to generate a natural caption, hook, and popular hashtags."}
+                </p>
+                {captionHashtagLine && (
+                  <p className="text-xs font-semibold leading-relaxed text-[#6D28D9]">
+                    {captionHashtagLine}
+                  </p>
+                )}
+                {previewPlatform === "FACEBOOK" && linkUrl.trim() && (
+                  <div className="mt-1.5 flex items-center gap-1.5 rounded-xl bg-violet-50 px-2.5 py-1.5 text-[11px] font-semibold text-violet-800">
+                    <Link2 className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{linkUrl.trim()}</span>
+                  </div>
+                )}
+                {(firstComment.trim() ||
+                  (hashtagPlacement === "FIRST_COMMENT" && hashtags.length > 0)) && (
+                  <div className="mt-2 rounded-xl border border-pink-100 bg-pink-50/50 px-2.5 py-2 text-[11px] text-slate-700">
+                    <p className="font-bold text-[#9D174D]">First comment (auto-posted):</p>
+                    {firstComment.trim() && <p className="mt-0.5">{firstComment.trim()}</p>}
+                    {hashtagPlacement === "FIRST_COMMENT" && hashtags.length > 0 && (
+                      <p className="mt-0.5 font-semibold text-[#6D28D9]">
+                        {hashtags.join(" ")}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
-            )}
-
-            <div className="space-y-1.5 px-3.5 py-3">
-              <p className="text-xs font-extrabold text-slate-900">
-                {title.trim() || "Your headline appears here"}
-              </p>
-              <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-600">
-                {content.trim() ||
-                  "Write your caption, offer link, and hashtags on the left to preview exactly how your audience will see it."}
-              </p>
             </div>
           </div>
         </aside>
@@ -936,7 +2035,9 @@ export default function PostSchedulerPanel({
       <section className="jelly-surface p-5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            {(["ALL", "SCHEDULED", "PROCESSING", "PUBLISHED", "FAILED", "DRAFT"] as const).map((tab) => {
+            {(
+              ["ALL", "SCHEDULED", "PROCESSING", "PUBLISHED", "FAILED", "DRAFT"] as const
+            ).map((tab) => {
               const count =
                 tab === "ALL"
                   ? posts.length
@@ -994,7 +2095,7 @@ export default function PostSchedulerPanel({
             <Layers className="h-8 w-8 text-violet-300" />
             <p className="text-sm font-bold text-slate-800">No posts in this view</p>
             <p className="max-w-xs text-xs text-slate-500">
-              Schedule your first Instagram or Facebook post above — every entry is saved privately to your workspace.
+              Schedule your first Instagram or Facebook Post, Reel, Carousel, or Story above.
             </p>
           </div>
         ) : viewMode === "calendar" ? (
@@ -1012,8 +2113,8 @@ export default function PostSchedulerPanel({
                       busy={busyPostId === post.id || dispatching}
                       locale={user?.locale || "en-US"}
                       timezone={user?.timezone || "UTC"}
-                      onEdit={startEdit}
-                      onDuplicate={duplicatePost}
+                      onEdit={(p) => hydrateFromPost(p, false)}
+                      onDuplicate={(p) => hydrateFromPost(p, true)}
                       onPublishApi={(id) => void handleDispatchDue(id)}
                       onMarkPublished={(id) => void handleMarkPublished(id)}
                       onDelete={(id) => void handleDelete(id)}
@@ -1032,8 +2133,8 @@ export default function PostSchedulerPanel({
                 busy={busyPostId === post.id || dispatching}
                 locale={user?.locale || "en-US"}
                 timezone={user?.timezone || "UTC"}
-                onEdit={startEdit}
-                onDuplicate={duplicatePost}
+                onEdit={(p) => hydrateFromPost(p, false)}
+                onDuplicate={(p) => hydrateFromPost(p, true)}
                 onPublishApi={(id) => void handleDispatchDue(id)}
                 onMarkPublished={(id) => void handleMarkPublished(id)}
                 onDelete={(id) => void handleDelete(id)}
@@ -1071,6 +2172,8 @@ function PostQueueCard({
     post.status === "SCHEDULED" &&
     post.scheduledAt &&
     new Date(post.scheduledAt).getTime() <= Date.now();
+  const opts = parseMetaOptions(post.metaOptionsJson);
+  const tagCount = opts.hashtags?.length ?? 0;
 
   return (
     <article className="jelly-card-violet flex flex-col justify-between gap-3 rounded-[26px] p-4 transition hover:-translate-y-0.5">
@@ -1085,10 +2188,12 @@ function PostQueueCard({
             <h4 className="truncate text-sm font-extrabold text-slate-900">
               {post.title}
             </h4>
-            {post.postType === "REEL" && (
+            {post.postType && post.postType !== "POST" && (
               <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-100 px-2 py-0.5 text-[10px] font-bold text-fuchsia-700">
-                <Film className="h-2.5 w-2.5" />
-                REEL
+                {post.postType === "REEL" && <Film className="h-2.5 w-2.5" />}
+                {post.postType === "CAROUSEL" && <Layers className="h-2.5 w-2.5" />}
+                {post.postType === "STORY" && <Sparkles className="h-2.5 w-2.5" />}
+                {post.postType}
               </span>
             )}
             <span
@@ -1112,6 +2217,23 @@ function PostQueueCard({
           <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-600">
             {post.content}
           </p>
+          {(tagCount > 0 || opts.firstComment) && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] font-semibold text-violet-700">
+              {tagCount > 0 && (
+                <span className="rounded-full bg-white/80 px-2 py-0.5">
+                  #{tagCount} tags{" "}
+                  {opts.hashtagPlacement === "FIRST_COMMENT"
+                    ? "(1st comment)"
+                    : "(caption)"}
+                </span>
+              )}
+              {opts.firstComment && (
+                <span className="rounded-full bg-white/80 px-2 py-0.5">
+                  + First comment
+                </span>
+              )}
+            </div>
+          )}
           {post.lastError && post.status !== "PUBLISHED" && (
             <p className="mt-1 rounded-lg bg-rose-50 px-2.5 py-1 text-[10.5px] font-medium text-rose-700">
               {post.lastError}
@@ -1149,7 +2271,7 @@ function PostQueueCard({
               {post.status === "FAILED"
                 ? "Retry via Meta"
                 : post.status === "PROCESSING"
-                  ? "Check Reel Status"
+                  ? "Check Status"
                   : "Publish via Meta"}
             </button>
             <button
