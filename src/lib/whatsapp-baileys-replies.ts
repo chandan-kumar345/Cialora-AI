@@ -34,7 +34,7 @@ export async function sendLinkedReplyDecision(input: {
     })
     .catch(() => undefined);
 
-  const [settings, rules, examples] = await Promise.all([
+  const [settings, rules, examples, recentMessages] = await Promise.all([
     prisma.aiReplySettings.findUnique({ where: { userId } }),
     prisma.aiReplyRule.findMany({
       where: { userId, isActive: true },
@@ -45,15 +45,38 @@ export async function sendLinkedReplyDecision(input: {
       orderBy: { createdAt: "desc" },
       take: 12,
     }),
+    prisma.whatsAppChatMessage.findMany({
+      where: {
+        userId,
+        remoteJid,
+        waMessageKey: { notIn: [messageId, `${userId}:${messageId}`] },
+        timestamp: { lte: customerMessageAt },
+      },
+      orderBy: { timestamp: "desc" },
+      take: 12,
+      select: { direction: true, sender: true, text: true, timestamp: true },
+    }),
   ]);
 
   if (!settings?.enabled) return { eventId: null, sendReply: null };
+
+  const conversationHistory = recentMessages
+    .reverse()
+    .map((m) => ({
+      role: (m.direction === "OUTBOUND" ? "business" : "customer") as
+        | "customer"
+        | "business",
+      sender: m.sender,
+      text: m.text,
+      timestampMs: m.timestamp.getTime(),
+    }));
 
   const suggestion = await suggestReply({
     customerMessage: body,
     settings,
     rules,
     examples,
+    conversationHistory,
   });
 
   const sendAutomatically =
