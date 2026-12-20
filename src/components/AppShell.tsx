@@ -640,7 +640,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Menu className="h-5 w-5" strokeWidth={2.1} />
                 </button>
                 <div className="min-w-0">
-                  <h1 className="font-display truncate text-[15.5px] font-black tracking-tight text-slate-900 sm:text-[19px]">
+                  <h1 className="font-display whitespace-normal break-words text-[15px] font-black leading-tight tracking-tight text-slate-900 sm:truncate sm:text-[19px]">
                     {greeting},{" "}
                     <span className="bg-gradient-to-r from-[#6D28D9] via-[#9333EA] to-[#EC4899] bg-clip-text text-transparent">
                       {firstName}
@@ -942,14 +942,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-full px-1 py-1 text-[9.5px] font-bold transition ${
+                className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-2xl px-0.5 py-1 text-[8.5px] font-bold leading-tight text-center transition ${
                   active
                     ? "bg-gradient-to-r from-[#7C3AED] to-[#A855F7] text-white shadow-sm"
                     : "text-slate-600"
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" strokeWidth={2.2} />
-                <span className="truncate">{item.label}</span>
+                <span className="whitespace-normal break-words">{item.label}</span>
               </Link>
             );
           })}

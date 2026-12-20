@@ -981,9 +981,47 @@ body {
 
   .jelly-surface {
     border-radius: 22px;
+    overflow-wrap: anywhere;
   }
 
   .jelly-dark-berry {
+    border-radius: 22px;
+    overflow-wrap: anywhere;
+  }
+
+  .jelly-card-violet,
+  .jelly-card-rose,
+  .jelly-card-mint,
+  .jelly-card-amber {
+    overflow-wrap: anywhere;
+  }
+
+  .jelly-surface button,
+  .jelly-surface a,
+  .jelly-card-violet button,
+  .jelly-card-rose button,
+  .jelly-card-mint button,
+  .jelly-card-amber button,
+  .jelly-dark-berry button,
+  .jelly-segmented button {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .jelly-surface button.truncate,
+  .jelly-surface .truncate,
+  .jelly-card-violet .truncate,
+  .jelly-card-rose .truncate,
+  .jelly-card-mint .truncate,
+  .jelly-card-amber .truncate {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    overflow-wrap: anywhere;
+  }
+
+  .jelly-segmented {
     border-radius: 22px;
   }
 }

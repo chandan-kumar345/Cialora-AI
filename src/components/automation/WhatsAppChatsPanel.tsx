@@ -332,7 +332,7 @@ export default function WhatsAppChatsPanel({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <p
-                          className={`truncate text-xs font-extrabold ${
+                          className={`whitespace-normal break-words text-xs font-extrabold sm:truncate ${
                             selected ? "text-white" : "text-[#180C3D]"
                           }`}
                         >
@@ -348,7 +348,7 @@ export default function WhatsAppChatsPanel({
                       </div>
                       <div className="mt-0.5 flex items-center justify-between gap-2">
                         <p
-                          className={`truncate text-[11px] ${
+                          className={`whitespace-normal break-words text-[11px] sm:truncate ${
                             selected ? "text-white/85" : "text-slate-500"
                           }`}
                         >
@@ -397,10 +397,10 @@ export default function WhatsAppChatsPanel({
                       {getInitials(displayTitle(activeChat))}
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-extrabold text-[#180C3D]">
+                      <p className="whitespace-normal break-words text-sm font-extrabold text-[#180C3D] sm:truncate">
                         {displayTitle(activeChat)}
                       </p>
-                      <p className="truncate text-[11px] text-slate-500">
+                      <p className="whitespace-normal break-all text-[11px] text-slate-500 sm:truncate sm:break-normal">
                         {activeChat.contactPhone || activeChat.remoteJid}
                       </p>
                     </div>

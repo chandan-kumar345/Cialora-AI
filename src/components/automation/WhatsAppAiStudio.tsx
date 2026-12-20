@@ -614,7 +614,7 @@ export default function WhatsAppAiStudio({
     <div className="space-y-5">
       {/* Unified Jelly Step Progress + Global AI Switch */}
       <div className="jelly-surface flex flex-wrap items-center justify-between gap-3 p-3 sm:p-3.5">
-        <div className="no-scrollbar flex flex-1 items-center gap-2 overflow-x-auto py-0.5">
+        <div className="no-scrollbar flex w-full flex-wrap items-center gap-2 py-0.5 sm:flex-1 sm:flex-nowrap sm:overflow-x-auto">
           {STEPS.map((step) => {
             const Icon = step.icon;
             const active = activeStep === step.key;

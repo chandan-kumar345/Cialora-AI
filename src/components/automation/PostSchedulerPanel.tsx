@@ -916,10 +916,10 @@ export default function PostSchedulerPanel({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <Link
             href="/integrations"
-            className="jelly-pill rounded-full px-4 py-2 text-xs font-extrabold text-violet-800"
+            className="jelly-pill flex-1 rounded-full px-4 py-2 text-center text-xs font-extrabold text-violet-800 sm:flex-none"
           >
             Manage Accounts
           </Link>
@@ -927,7 +927,7 @@ export default function PostSchedulerPanel({
             type="button"
             disabled={dispatching}
             onClick={() => void handleDispatchDue()}
-            className="jelly-pill-active inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold disabled:opacity-50"
+            className="jelly-pill-active inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold disabled:opacity-50 sm:flex-none"
           >
             {dispatching ? (
               <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -1001,14 +1001,16 @@ export default function PostSchedulerPanel({
                     else if (fmt.id === "POST" && mediaType === "VIDEO" && !mediaUrl)
                       setMediaType("NONE");
                   }}
-                  className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-2.5 py-2 text-[11.5px] font-extrabold transition ${
+                  className={`inline-flex min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-[18px] px-2.5 py-2 text-[11px] font-extrabold transition sm:rounded-full sm:text-[11.5px] ${
                     active
                       ? "jelly-pill-active"
                       : "text-violet-800/75 hover:text-[#180C3D]"
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{fmt.label}</span>
+                  <span className="whitespace-normal text-center leading-tight sm:truncate">
+                    {fmt.label}
+                  </span>
                 </button>
               );
             })}
@@ -1168,7 +1170,7 @@ export default function PostSchedulerPanel({
                 ))}
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
                 <select
                   aria-label="AI language"
                   value={aiLanguage}
@@ -1877,19 +1879,19 @@ export default function PostSchedulerPanel({
               <button
                 type="button"
                 onClick={() => setMoreOptionsOpen((v) => !v)}
-                className="jelly-pill flex w-full cursor-pointer items-center justify-between rounded-full px-4 py-2.5 text-xs font-extrabold text-[#4C1D95]"
+                className="jelly-pill flex w-full cursor-pointer items-center justify-between gap-2 rounded-[22px] px-4 py-2.5 text-left text-xs font-extrabold text-[#4C1D95] sm:rounded-full"
               >
-                <span className="flex items-center gap-2">
-                  <Sparkles className="h-3.5 w-3.5 text-fuchsia-600" />
-                  More Instagram &amp; Facebook Options
+                <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-left sm:gap-2">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-fuchsia-600" />
+                  <span>More Instagram &amp; Facebook Options</span>
                   <span className="font-sans text-[10.5px] font-semibold text-violet-500">
                     (First comment, Location, Alt text, Collaborators, Link)
                   </span>
                 </span>
                 {moreOptionsOpen ? (
-                  <ChevronUp className="h-4 w-4" />
+                  <ChevronUp className="h-4 w-4 shrink-0" />
                 ) : (
-                  <ChevronDown className="h-4 w-4" />
+                  <ChevronDown className="h-4 w-4 shrink-0" />
                 )}
               </button>
 
@@ -2250,7 +2252,7 @@ export default function PostSchedulerPanel({
       {/* Queue & Calendar Section */}
       <section className="jelly-surface p-3.5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+          <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:gap-2">
             {(
               ["ALL", "SCHEDULED", "PROCESSING", "PUBLISHED", "FAILED", "DRAFT"] as const
             ).map((tab) => {
@@ -2405,7 +2407,7 @@ function PostQueueCard({
         )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h4 className="truncate text-sm font-extrabold text-slate-900">
+            <h4 className="whitespace-normal break-words text-sm font-extrabold text-slate-900 sm:truncate">
               {post.title}
             </h4>
             {post.postType && post.postType !== "POST" && (
@@ -2440,7 +2442,7 @@ function PostQueueCard({
                   : post.status}
             </span>
           </div>
-          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-600">
+          <p className="mt-1 whitespace-normal break-words text-xs leading-relaxed text-slate-600 sm:line-clamp-2">
             {post.content}
           </p>
           {(tagCount > 0 || opts.firstComment) && (

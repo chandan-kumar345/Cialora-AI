@@ -237,7 +237,7 @@ export default function AutomationPage() {
               className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-pink-200/55 blur-xl"
             />
             <div className="relative min-w-0">
-              <p className="font-display truncate text-[10px] tracking-wide text-[#9D174D] sm:text-[11px]">
+              <p className="font-display whitespace-normal break-words text-[10px] tracking-wide text-[#9D174D] sm:truncate sm:text-[11px]">
                 IG &amp; FB Queue
               </p>
               <p className="font-display mt-0.5 text-lg leading-tight text-[#160A36] tabular-nums sm:text-2xl">
@@ -263,10 +263,10 @@ export default function AutomationPage() {
               className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-emerald-200/55 blur-xl"
             />
             <div className="relative min-w-0">
-              <p className="font-display truncate text-[10px] tracking-wide text-[#047857] sm:text-[11px]">
+              <p className="font-display whitespace-normal break-words text-[10px] tracking-wide text-[#047857] sm:truncate sm:text-[11px]">
                 WhatsApp Link
               </p>
-              <p className="font-display mt-0.5 truncate text-[15px] leading-tight text-[#160A36] sm:text-lg">
+              <p className="font-display mt-0.5 whitespace-normal break-words text-[14px] leading-tight text-[#160A36] sm:truncate sm:text-lg">
                 {stats.waConnected ? "Connected" : "Not Linked"}
               </p>
             </div>
@@ -295,10 +295,10 @@ export default function AutomationPage() {
               className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-violet-200/55 blur-xl"
             />
             <div className="relative min-w-0">
-              <p className="font-display truncate text-[10px] tracking-wide text-[#6D28D9] sm:text-[11px]">
+              <p className="font-display whitespace-normal break-words text-[10px] tracking-wide text-[#6D28D9] sm:truncate sm:text-[11px]">
                 AI Reply Engine
               </p>
-              <p className="font-display mt-0.5 truncate text-[15px] leading-tight text-[#160A36] sm:text-lg">
+              <p className="font-display mt-0.5 whitespace-normal break-words text-[14px] leading-tight text-[#160A36] sm:truncate sm:text-lg">
                 {aiState.settings.enabled
                   ? `On · ${aiState.settings.mode}`
                   : "Paused (Off)"}
@@ -319,7 +319,7 @@ export default function AutomationPage() {
               className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-amber-200/55 blur-xl"
             />
             <div className="relative min-w-0">
-              <p className="font-display truncate text-[10px] tracking-wide text-[#B45309] sm:text-[11px]">
+              <p className="font-display whitespace-normal break-words text-[10px] tracking-wide text-[#B45309] sm:truncate sm:text-[11px]">
                 AI Training
               </p>
               <p className="font-display mt-0.5 text-lg leading-tight text-[#160A36] tabular-nums sm:text-2xl">
@@ -410,10 +410,10 @@ export default function AutomationPage() {
         </div>
       </GooSurface>
 
-      {/* Clean Airy Pearl-Blush Tab Capsule Bar */}
+      {/* Clean Airy Pearl-Blush Tab Capsule Bar (wraps neatly inside box on mobile) */}
       <nav
         aria-label="Automation Studio navigation"
-        className="jelly-surface no-scrollbar flex gap-2 overflow-x-auto rounded-full p-1.5"
+        className="jelly-surface no-scrollbar flex flex-wrap justify-center gap-2 rounded-[22px] p-2 sm:flex-nowrap sm:justify-start sm:overflow-x-auto sm:rounded-full sm:p-1.5"
       >
         {PRIMARY_TABS.map((tab) => {
           const Icon = tab.icon;
