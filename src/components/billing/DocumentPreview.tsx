@@ -240,7 +240,13 @@ function formatTaxModeLabel(taxMode: BillingTaxMode): string {
   }
 }
 
-export function DocumentPreview({ doc }: { doc: PreviewDocProps }) {
+export function DocumentPreview({
+  doc,
+  showHints = false,
+}: {
+  doc: PreviewDocProps;
+  showHints?: boolean;
+}) {
   const safeItems: BillingLineItem[] =
     doc.items.length > 0
       ? doc.items
@@ -279,87 +285,98 @@ export function DocumentPreview({ doc }: { doc: PreviewDocProps }) {
 
   return (
     <div
-      className="billing-print-sheet relative overflow-hidden rounded-[26px] border-2 border-white bg-white text-slate-800 shadow-[0_24px_60px_-24px_rgba(76,29,149,0.28),0_4px_16px_-6px_rgba(15,23,42,0.08)]"
+      className="billing-print-sheet relative overflow-hidden rounded-[20px] border border-slate-200/80 bg-white text-slate-800 shadow-[0_20px_50px_-24px_rgba(76,29,149,0.24),0_4px_14px_-6px_rgba(15,23,42,0.08)] sm:rounded-[26px] sm:border-2 sm:border-white"
       style={{ WebkitPrintColorAdjust: "exact", printColorAdjust: "exact" }}
     >
       {/* Sleek Glossy Brand Accent Bar */}
-      <div className="h-2 w-full bg-gradient-to-r from-[#4c1d95] via-[#9333ea] to-[#ec4899]" />
+      <div className="h-1.5 w-full bg-gradient-to-r from-[#4c1d95] via-[#9333ea] to-[#ec4899] sm:h-2" />
 
       {/* Subtle Ambient Corner Wash */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-[radial-gradient(circle,rgba(244,114,182,0.14)_0%,rgba(167,139,250,0.08)_45%,transparent_72%)] print:hidden"
+        className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-[radial-gradient(circle,rgba(244,114,182,0.12)_0%,rgba(167,139,250,0.07)_45%,transparent_72%)] print:hidden"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -left-20 top-12 h-52 w-52 rounded-full bg-[radial-gradient(circle,rgba(196,181,253,0.16)_0%,transparent_70%)] print:hidden"
+        className="pointer-events-none absolute -left-20 top-12 h-52 w-52 rounded-full bg-[radial-gradient(circle,rgba(196,181,253,0.14)_0%,transparent_70%)] print:hidden"
       />
 
-      <div className="relative space-y-5 p-5 sm:p-7">
+      <div className="relative space-y-4 p-4 sm:space-y-5 sm:p-7">
         {/* 1. Executive Header */}
-        <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-start">
-          <div className="flex items-start gap-3.5">
-            {doc.business.logoUrl && /^https?:\/\//i.test(doc.business.logoUrl) ? (
-              <img
-                src={doc.business.logoUrl}
-                alt={businessName}
-                className="h-12 w-12 shrink-0 rounded-2xl border border-slate-200 bg-white object-contain p-1 shadow-xs"
-              />
-            ) : (
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white bg-[radial-gradient(ellipse_75%_45%_at_28%_16%,rgba(255,255,255,0.45)_0%,transparent_68%),linear-gradient(135deg,#4c1d95,#7c3aed_55%,#db2777)] text-base font-black tracking-tight text-white shadow-[0_8px_18px_-6px_rgba(124,58,237,0.45)]">
-                {getInitials(businessName)}
-              </div>
-            )}
-
-            <div className="min-w-0 space-y-1">
-              <h2 className="text-lg font-extrabold tracking-tight text-[#1a0d3d] sm:text-[19px]">
-                {businessName}
-              </h2>
-              {doc.business.address && (
-                <p className="max-w-xs whitespace-pre-line text-[11px] leading-relaxed text-slate-500">
-                  {doc.business.address}
-                </p>
-              )}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[10.5px] font-medium text-slate-600">
-                {doc.business.email && (
-                  <span className="inline-flex items-center gap-1">
-                    <Mail className="h-3 w-3 text-violet-500" />
-                    {doc.business.email}
-                  </span>
-                )}
-                {doc.business.phone && (
-                  <span className="inline-flex items-center gap-1">
-                    <Phone className="h-3 w-3 text-violet-500" />
-                    {doc.business.phone}
-                  </span>
-                )}
-                {doc.business.website && (
-                  <span className="inline-flex items-center gap-1">
-                    <Globe className="h-3 w-3 text-violet-500" />
-                    {doc.business.website}
-                  </span>
-                )}
-              </div>
-              {doc.business.taxId && (
-                <div className="pt-0.5">
-                  <span className="inline-flex items-center gap-1 rounded-md border border-violet-100 bg-violet-50/70 px-2 py-0.5 text-[10px] font-bold text-violet-800">
-                    <ShieldCheck className="h-3 w-3 text-violet-600" />
-                    GST / Tax ID: {doc.business.taxId}
-                  </span>
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start sm:gap-5">
+          <div className="flex items-start justify-between gap-3 sm:justify-start sm:gap-3.5">
+            <div className="flex min-w-0 items-start gap-3 sm:gap-3.5">
+              {doc.business.logoUrl && /^https?:\/\//i.test(doc.business.logoUrl) ? (
+                <img
+                  src={doc.business.logoUrl}
+                  alt={businessName}
+                  className="h-10 w-10 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-1 shadow-xs sm:h-12 sm:w-12 sm:rounded-2xl"
+                />
+              ) : (
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white bg-[radial-gradient(ellipse_75%_45%_at_28%_16%,rgba(255,255,255,0.45)_0%,transparent_68%),linear-gradient(135deg,#4c1d95,#7c3aed_55%,#db2777)] text-sm font-black tracking-tight text-white shadow-[0_8px_18px_-6px_rgba(124,58,237,0.42)] sm:h-12 sm:w-12 sm:rounded-2xl sm:text-base">
+                  {getInitials(businessName)}
                 </div>
               )}
+
+              <div className="min-w-0 space-y-0.5 sm:space-y-1">
+                <h2 className="truncate text-[16px] font-extrabold tracking-tight text-[#1a0d3d] sm:text-[19px]">
+                  {businessName}
+                </h2>
+                {doc.business.address && (
+                  <p className="max-w-xs whitespace-pre-line text-[10.5px] leading-relaxed text-slate-500 sm:text-[11px]">
+                    {doc.business.address}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-0.5 text-[10.5px] font-medium text-slate-600">
+                  {doc.business.email && (
+                    <span className="inline-flex min-w-0 items-center gap-1 break-all">
+                      <Mail className="h-3 w-3 shrink-0 text-violet-500" />
+                      <span className="truncate sm:whitespace-normal">{doc.business.email}</span>
+                    </span>
+                  )}
+                  {doc.business.phone && (
+                    <span className="inline-flex items-center gap-1">
+                      <Phone className="h-3 w-3 shrink-0 text-violet-500" />
+                      {doc.business.phone}
+                    </span>
+                  )}
+                  {doc.business.website && (
+                    <span className="inline-flex items-center gap-1">
+                      <Globe className="h-3 w-3 shrink-0 text-violet-500" />
+                      {doc.business.website}
+                    </span>
+                  )}
+                </div>
+                {doc.business.taxId && (
+                  <div className="pt-0.5">
+                    <span className="inline-flex items-center gap-1 rounded-md border border-violet-100 bg-violet-50/70 px-2 py-0.5 text-[10px] font-bold text-violet-800">
+                      <ShieldCheck className="h-3 w-3 text-violet-600" />
+                      GST / Tax ID: {doc.business.taxId}
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
+
+            {/* Mobile-only compact status pill in top-right */}
+            <span
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wider sm:hidden ${statusMeta.bg} ${statusMeta.text} ${statusMeta.ring}`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dot}`} />
+              {doc.status}
+            </span>
           </div>
 
-          <div className="flex flex-col items-start gap-1.5 sm:items-end sm:text-right">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-200/80 bg-gradient-to-r from-violet-50 to-fuchsia-50 px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.2em] text-violet-800">
+          {/* Mobile compact doc title bar; desktop right-aligned stack */}
+          <div className="flex items-center justify-between border-t border-slate-100 pt-2.5 sm:flex-col sm:items-end sm:gap-1.5 sm:border-t-0 sm:pt-0 sm:text-right">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-200/80 bg-gradient-to-r from-violet-50 to-fuchsia-50 px-2.5 py-0.5 text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-violet-800 sm:px-3 sm:py-1 sm:text-[10px]">
               {isInvoice ? "Tax Invoice" : "Quotation"}
             </span>
-            <p className="text-[22px] font-black tracking-tight text-[#1a0d3d] tabular-nums">
+            <p className="text-[19px] font-black tracking-tight text-[#1a0d3d] tabular-nums sm:text-[22px]">
               {doc.docNumber}
             </p>
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${statusMeta.bg} ${statusMeta.text} ${statusMeta.ring}`}
+              className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider sm:inline-flex ${statusMeta.bg} ${statusMeta.text} ${statusMeta.ring}`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dot}`} />
               {doc.status}
@@ -368,7 +385,7 @@ export function DocumentPreview({ doc }: { doc: PreviewDocProps }) {
         </div>
 
         {/* 2. Clean 4-Column Meta Strip */}
-        <div className="grid grid-cols-2 gap-3 rounded-2xl border border-violet-100/90 bg-gradient-to-r from-[#faf7ff] via-white to-[#fdf4f9] px-4 py-3 text-[11px] sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 rounded-2xl border border-violet-100/90 bg-gradient-to-r from-[#faf7ff] via-white to-[#fdf4f9] px-3.5 py-3 text-[11px] sm:grid-cols-4 sm:gap-3 sm:px-4">
           <div className="space-y-0.5">
             <span className="flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-wider text-slate-400">
               <Calendar className="h-3 w-3 text-violet-400" />
@@ -408,8 +425,12 @@ export function DocumentPreview({ doc }: { doc: PreviewDocProps }) {
         </div>
 
         {/* 3. Parties: From & Prepared For / Bill To */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="rounded-2xl border border-slate-200/80 border-l-4 border-l-violet-500 bg-white p-3.5 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.06)]">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-3.5 pl-4 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.06)]">
+            <span
+              aria-hidden="true"
+              className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-violet-500 to-purple-600"
+            />
             <p className="flex items-center gap-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-violet-600">
               <Building2 className="h-3 w-3" />
               From
@@ -425,7 +446,7 @@ export function DocumentPreview({ doc }: { doc: PreviewDocProps }) {
                   {doc.business.address}
                 </div>
               )}
-              {!doc.business.phone && !doc.business.address && (
+              {showHints && !doc.business.phone && !doc.business.address && (
                 <div className="italic text-slate-400">
                   Add address, phone &amp; GSTIN in Business Profile
                 </div>
@@ -433,7 +454,11 @@ export function DocumentPreview({ doc }: { doc: PreviewDocProps }) {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200/80 border-l-4 border-l-fuchsia-500 bg-white p-3.5 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.06)]">
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-3.5 pl-4 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.06)]">
+            <span
+              aria-hidden="true"
+              className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-fuchsia-500 to-pink-500"
+            />
             <p className="flex items-center gap-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-fuchsia-600">
               <User className="h-3 w-3" />
               {isInvoice ? "Bill To" : "Prepared For"}
@@ -467,8 +492,72 @@ export function DocumentPreview({ doc }: { doc: PreviewDocProps }) {
           </div>
         </div>
 
-        {/* 4. Crisp Executive Line Items Table */}
-        <div className="overflow-x-auto rounded-2xl border border-slate-200/90">
+        {/* 4a. Mobile-Native Stacked Line Item Cards (zero horizontal scroll!) */}
+        <div className="space-y-2 sm:hidden print:hidden">
+          <div className="flex items-center justify-between px-1 text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-[#4c1d95]">
+            <span>Items ({safeItems.length})</span>
+            <span>Amount</span>
+          </div>
+          {safeItems.map((item, idx) => {
+            const lt = totals.lineTotals[idx];
+            const isPlaceholder = !item.description?.trim();
+            return (
+              <div
+                key={idx}
+                className="rounded-2xl border border-slate-200/80 bg-slate-50/45 p-3 text-[11.5px]"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-2">
+                    <span className="mt-0.5 shrink-0 text-[10px] font-extrabold text-slate-400">
+                      {String(idx + 1).padStart(2, "0")}
+                    </span>
+                    <p
+                      className={
+                        isPlaceholder
+                          ? "italic text-slate-400"
+                          : "font-bold leading-snug text-[#1a0d3d]"
+                      }
+                    >
+                      {isPlaceholder
+                        ? "Enter item or service description..."
+                        : item.description}
+                    </p>
+                  </div>
+                  <span className="shrink-0 font-extrabold text-[#1a0d3d] tabular-nums">
+                    {formatCurrency(lt.totalCents, doc.currency, doc.locale)}
+                  </span>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-6 text-[10px] font-semibold text-slate-600">
+                  <span className="rounded-md bg-white px-2 py-0.5 ring-1 ring-slate-200/80 tabular-nums">
+                    {item.qty} {item.unit || ""} × {currencyMeta.symbol}
+                    {item.unitPrice.toLocaleString(doc.locale || "en-IN", {
+                      minimumFractionDigits: currencyMeta.decimals === 0 ? 0 : 2,
+                      maximumFractionDigits: currencyMeta.decimals === 0 ? 0 : 2,
+                    })}
+                  </span>
+                  {item.hsnSac && (
+                    <span className="rounded-md bg-white px-2 py-0.5 ring-1 ring-slate-200/80">
+                      HSN {item.hsnSac}
+                    </span>
+                  )}
+                  {(item.discountPct ?? 0) > 0 && (
+                    <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-700 ring-1 ring-emerald-200/70">
+                      -{item.discountPct}% off
+                    </span>
+                  )}
+                  {showTaxCols && (
+                    <span className="rounded-md bg-violet-50 px-2 py-0.5 text-violet-700 ring-1 ring-violet-200/70">
+                      Tax {item.taxPct ?? 0}%
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 4b. Desktop & PDF Print Executive Line Items Table */}
+        <div className="hidden overflow-x-auto rounded-2xl border border-slate-200/90 sm:block print:block">
           <table className="w-full min-w-[520px] border-collapse text-left text-[11px]">
             <thead>
               <tr className="bg-gradient-to-r from-[#f5f0ff] to-[#fdf2f8] text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-[#4c1d95]">

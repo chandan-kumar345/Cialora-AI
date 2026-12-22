@@ -144,44 +144,76 @@ export default function PublicQuoteInvoicePage() {
     doc.status !== "REJECTED";
 
   return (
-    <div className="min-h-screen bg-[#faf8ff] px-3 py-6 sm:px-6 sm:py-10">
+    <div className="min-h-screen bg-gradient-to-b from-[#f5f2ff] via-[#faf8ff] to-[#fdf5f9] px-3 pt-4 pb-24 sm:px-6 sm:py-10">
       <style>{`@media print { .no-print { display: none !important; } body { background: white !important; } .billing-print-sheet { box-shadow: none !important; border: none !important; border-radius: 0 !important; } }`}</style>
-      <div className="mx-auto max-w-4xl space-y-4">
-        <div className="no-print flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs font-semibold text-violet-800">
-            {doc.docType === "INVOICE" ? "Official Tax Invoice" : "Official Quotation"} ·{" "}
-            <strong className="text-[#240B52]">{doc.docNumber}</strong>
+      <div className="mx-auto max-w-4xl space-y-3 sm:space-y-4">
+        {/* Top bar — sleek compact label on mobile, full action bar on sm+ */}
+        <div className="no-print flex items-center justify-between gap-3 px-1">
+          <div className="min-w-0 text-[11.5px] font-medium text-slate-600 sm:text-xs">
+            <span>
+              {doc.docType === "INVOICE" ? "Official Tax Invoice" : "Official Quotation"}
+            </span>
+            <span className="mx-1.5 text-slate-300">·</span>
+            <strong className="font-extrabold text-[#1a0d3d] tabular-nums">
+              {doc.docNumber}
+            </strong>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="hidden items-center gap-2 sm:flex">
             {canAccept && (
               <button
                 type="button"
                 disabled={accepting}
                 onClick={() => void handleAccept()}
-                className="jelly-pill-mint inline-flex cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-xs disabled:opacity-60"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-bold tracking-tight text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
               >
-                <CheckCircle2 className="h-4 w-4" />
+                <CheckCircle2 className="h-3.5 w-3.5" />
                 <span>{accepting ? "Accepting..." : "Accept Quotation"}</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => window.print()}
-              className="jelly-pill-active inline-flex cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-xs"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#240b52] px-4 py-2 text-xs font-bold tracking-tight text-white shadow-sm transition hover:bg-[#38147b]"
             >
-              <Printer className="h-4 w-4" />
+              <Printer className="h-3.5 w-3.5" />
               <span>Print / Save PDF</span>
             </button>
           </div>
         </div>
 
         {(doc.status === "ACCEPTED" || doc.status === "CONVERTED") && (
-          <div className="no-print rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-900">
-            This quotation has been accepted. Thank you!
+          <div className="no-print flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-900">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>This quotation has been accepted. Thank you!</span>
           </div>
         )}
 
         <DocumentPreview doc={previewDoc} />
+      </div>
+
+      {/* Sticky Executive Mobile Bottom Action Bar */}
+      <div className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/92 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-10px_30px_-14px_rgba(36,11,82,0.18)] backdrop-blur-xl sm:hidden">
+        <div className={`mx-auto grid max-w-md gap-2 ${canAccept ? "grid-cols-2" : "grid-cols-1"}`}>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-[#1a0d3d] shadow-xs active:scale-[0.98]"
+          >
+            <Printer className="h-4 w-4 text-violet-600" />
+            <span>Print / PDF</span>
+          </button>
+          {canAccept && (
+            <button
+              type="button"
+              disabled={accepting}
+              onClick={() => void handleAccept()}
+              className="inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-xs font-bold text-white shadow-sm active:scale-[0.98] disabled:opacity-60"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <span>{accepting ? "Accepting..." : "Accept Quote"}</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

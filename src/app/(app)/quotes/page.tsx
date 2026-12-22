@@ -1233,6 +1233,7 @@ function QuotesStudioInner() {
           {/* Live A4 Preview */}
           <div className="self-start xl:sticky xl:top-24 xl:col-span-6">
             <DocumentPreview
+              showHints
               doc={{
                 docType,
                 docNumber: docNumber || (docType === "INVOICE" ? "INV-NEW" : "QT-NEW"),
