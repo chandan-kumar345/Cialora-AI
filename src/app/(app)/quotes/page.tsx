@@ -1231,7 +1231,7 @@ function QuotesStudioInner() {
           </div>
 
           {/* Live A4 Preview */}
-          <div className="xl:col-span-6">
+          <div className="self-start xl:sticky xl:top-24 xl:col-span-6">
             <DocumentPreview
               doc={{
                 docType,
