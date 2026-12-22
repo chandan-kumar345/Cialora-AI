@@ -952,9 +952,10 @@ async function resolveBaileysVersion() {
     const res = await fetchLatestBaileysVersion({
       signal: controller.signal,
     }).finally(() => clearTimeout(t));
-    return res.version;
-  } catch {
-    return [2, 3000, 1025190524];
+    return { version: res.version, fallback: false };
+  } catch (err) {
+    logger.warn({ err: String(err) }, "fetchLatestBaileysVersion failed; using fallback version");
+    return { version: [2, 3000, 1025190524], fallback: true };
   }
 }
 
@@ -1313,8 +1314,19 @@ async function spawnSocket(entry, freshRegistration, onFirstQr, onQrError) {
     await clearMongoAuth(entry.userId);
   }
   const { state, saveCreds } = await useMongoAuthState(entry.userId);
-  const version = await resolveBaileysVersion();
+  const { version, fallback: usedFallbackVersion } = await resolveBaileysVersion();
+  const userHash = sha256Hex(entry.userId).slice(0, 10);
   entry.closingByUser = false;
+  logger.info(
+    {
+      userHash,
+      version,
+      usedFallbackVersion,
+      registered: Boolean(state.creds?.registered),
+      hasGeminiKey: Boolean(GEMINI_API_KEY),
+    },
+    "Spawning WhatsApp socket"
+  );
 
   const sock = makeWASocket({
     version,
@@ -1403,6 +1415,7 @@ async function spawnSocket(entry, freshRegistration, onFirstQr, onQrError) {
 
     if (update.connection === "open") {
       entry.status = "CONNECTED";
+      entry.retries = 0;
       const now = new Date();
       const identity = extractIdentity(sock);
       const target = await db.collection("WhatsAppLinkSession").findOne(
@@ -1470,7 +1483,18 @@ async function spawnSocket(entry, freshRegistration, onFirstQr, onQrError) {
     if (update.connection === "close") {
       if (entry.closingByUser || stopping) return;
       const statusCode = update.lastDisconnect?.error?.output?.statusCode;
+      const errMsg = update.lastDisconnect?.error?.message || null;
       const isRegistered = Boolean(sock.authState?.creds?.registered);
+      logger.warn(
+        {
+          userHash: sha256Hex(entry.userId).slice(0, 10),
+          statusCode: statusCode ?? null,
+          isRegistered,
+          entryStatus: entry.status,
+          err: errMsg,
+        },
+        "WhatsApp socket closed"
+      );
 
       if (
         statusCode === DisconnectReason.restartRequired ||
@@ -1478,18 +1502,27 @@ async function spawnSocket(entry, freshRegistration, onFirstQr, onQrError) {
       ) {
         entry.sock = null;
         if (!entry.reconnectTimer) {
+          const delayMs =
+            statusCode === DisconnectReason.restartRequired
+              ? 1000
+              : Math.min(30_000, 1500 * 2 ** Math.min(entry.retries || 0, 4));
+          entry.retries = (entry.retries || 0) + 1;
           entry.reconnectTimer = setTimeout(() => {
             entry.reconnectTimer = null;
             void spawnSocket(entry, false).catch((err) => {
               logger.warn({ err: String(err) }, "Reconnect failed");
             });
-          }, 1000);
+          }, delayMs);
         }
         return;
       }
 
       entry.sock = null;
       if (statusCode === DisconnectReason.loggedOut) {
+        logger.warn(
+          { userHash: sha256Hex(entry.userId).slice(0, 10) },
+          "WhatsApp logged out; clearing auth and marking DISCONNECTED"
+        );
         entry.status = "DISCONNECTED";
         await clearMongoAuth(entry.userId);
         await markDisconnectedInDb(entry.userId);
@@ -1500,14 +1533,13 @@ async function spawnSocket(entry, freshRegistration, onFirstQr, onQrError) {
       const timedOut = statusCode === DisconnectReason.timedOut;
       const msg = timedOut
         ? "QR code expired before scanning. Click Refresh QR to try again."
-        : update.lastDisconnect?.error?.message ||
-          "Could not maintain WhatsApp QR session.";
+        : errMsg || "Could not maintain WhatsApp QR session.";
       entry.status = timedOut ? "EXPIRED" : "ERROR";
       if (!settledQr && onQrError) {
         settledQr = true;
         onQrError(msg);
       }
-      await db.collection("WhatsAppLinkSession").updateMany(
+      const updated = await db.collection("WhatsAppLinkSession").updateMany(
         {
           userId: entry.userId,
           ...(entry.sessionId ? { _id: entry.sessionId } : {}),
@@ -1516,7 +1548,9 @@ async function spawnSocket(entry, freshRegistration, onFirstQr, onQrError) {
         },
         { $set: { status: "EXPIRED", qrPayload: null, updatedAt: new Date() } }
       );
-      await clearMongoAuth(entry.userId);
+      if (updated.modifiedCount > 0) {
+        await clearMongoAuth(entry.userId);
+      }
       sessions.delete(entry.userId);
     }
   });
@@ -1698,36 +1732,67 @@ async function processCommand(cmd) {
 }
 
 async function resumeRegisteredSessions() {
-  const credDocs = await db
-    .collection("WhatsAppBridgeAuth")
-    .find({ keyId: "creds" })
-    .project({ userId: 1 })
-    .toArray();
+  const [credDocs, connectedSessions] = await Promise.all([
+    db
+      .collection("WhatsAppBridgeAuth")
+      .find({ keyId: "creds" })
+      .project({ userId: 1 })
+      .toArray(),
+    db
+      .collection("WhatsAppLinkSession")
+      .find({ status: "CONNECTED", revokedAt: null })
+      .sort({ createdAt: -1 })
+      .toArray(),
+  ]);
 
-  for (const doc of credDocs) {
-    const userId = doc.userId;
-    if (!USER_ID_RE.test(String(userId || "")) || sessions.has(userId)) continue;
-    const active = await db.collection("WhatsAppLinkSession").findOne({
-      userId,
-      status: "CONNECTED",
-      revokedAt: null,
-    });
-    if (!active) continue;
+  const credUserIds = new Set(credDocs.map((d) => String(d.userId || "")));
+  let resumedCount = 0;
+  let staleConnectedCount = 0;
+  const seenUsers = new Set();
+
+  for (const active of connectedSessions) {
+    const userId = String(active.userId || "");
+    if (!USER_ID_RE.test(userId) || seenUsers.has(userId) || sessions.has(userId)) continue;
+    seenUsers.add(userId);
+    const userHash = sha256Hex(userId).slice(0, 10);
+
+    if (!credUserIds.has(userId)) {
+      staleConnectedCount += 1;
+      logger.warn(
+        { userHash, sessionId: active._id, reason: "missing_creds" },
+        "WhatsAppLinkSession is CONNECTED but auth creds are missing in MongoDB"
+      );
+      continue;
+    }
 
     const entry = {
       userId,
       sessionId: active._id,
       sock: null,
       status: "CONNECTING",
+      retries: 0,
       reconnectTimer: null,
       closingByUser: false,
     };
     sessions.set(userId, entry);
+    resumedCount += 1;
+    logger.info({ userHash, sessionId: active._id }, "Resuming saved WhatsApp session");
     void spawnSocket(entry, false).catch((err) => {
-      logger.warn({ err: String(err) }, "Failed to resume saved session");
+      logger.warn({ err: String(err), userHash }, "Failed to resume saved session");
       sessions.delete(userId);
     });
   }
+
+  logger.info(
+    {
+      credsCount: credDocs.length,
+      connectedSessionsCount: connectedSessions.length,
+      resumedCount,
+      staleConnectedCount,
+      hasGeminiKey: Boolean(GEMINI_API_KEY),
+    },
+    "Resume scan complete"
+  );
 }
 
 function isHttpsUrl(url) {
