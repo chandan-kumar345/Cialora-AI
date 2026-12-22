@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { NextRequest } from "next/server";
 import { withProtectedRoute } from "@/lib/auth";
-import { buildDocNumber } from "@/lib/billing";
+import { buildDocNumber, generateBlueprintRef } from "@/lib/billing";
 import { prisma } from "@/lib/db";
 import { apiError, apiOk } from "@/lib/security";
 
@@ -68,6 +68,19 @@ export async function POST(request: NextRequest, context: RouteParams) {
           terms: quote.terms,
           bankDetails: quote.bankDetails,
           sourceQuoteId: quote.id,
+          ownerSignatureDataUrl: quote.ownerSignatureDataUrl,
+          ownerSignatoryName: quote.ownerSignatoryName,
+          ownerSignatoryTitle: quote.ownerSignatoryTitle,
+          ownerSignatureInkColor: quote.ownerSignatureInkColor,
+          ownerSignedAt: quote.ownerSignedAt,
+          clientSignatureDataUrl: quote.clientSignatureDataUrl,
+          clientSignedName: quote.clientSignedName,
+          clientSignedAt: quote.clientSignedAt,
+          blueprintRef:
+            quote.blueprintRef ||
+            (quote.ownerSignatureDataUrl || quote.clientSignatureDataUrl
+              ? generateBlueprintRef(docNumber)
+              : null),
         },
       });
 

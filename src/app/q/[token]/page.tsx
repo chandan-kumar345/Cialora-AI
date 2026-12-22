@@ -2,11 +2,15 @@
 
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { CheckCircle2, Printer } from "lucide-react";
+import { CheckCircle2, PenTool, Printer, ShieldCheck } from "lucide-react";
 import {
   DocumentPreview,
   type PreviewDocProps,
 } from "@/components/billing/DocumentPreview";
+import {
+  SignaturePadModal,
+  type SignaturePayload,
+} from "@/components/billing/SignaturePadModal";
 import type {
   BillingDiscountType,
   BillingLineItem,
@@ -41,6 +45,16 @@ interface PublicApiDoc {
   notes: string | null;
   terms: string | null;
   bankDetails: string | null;
+  acceptedAt?: string | null;
+  ownerSignatureDataUrl?: string | null;
+  ownerSignatoryName?: string | null;
+  ownerSignatoryTitle?: string | null;
+  ownerSignatureInkColor?: string | null;
+  ownerSignedAt?: string | null;
+  clientSignatureDataUrl?: string | null;
+  clientSignedName?: string | null;
+  clientSignedAt?: string | null;
+  blueprintRef?: string | null;
 }
 
 export default function PublicQuoteInvoicePage() {
@@ -50,6 +64,7 @@ export default function PublicQuoteInvoicePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [accepting, setAccepting] = useState(false);
+  const [signModalOpen, setSignModalOpen] = useState(false);
 
   useEffect(() => {
     if (!token) return;
@@ -72,16 +87,42 @@ export default function PublicQuoteInvoicePage() {
     })();
   }, [token]);
 
-  const handleAccept = async () => {
+  const handleAccept = async (payload?: SignaturePayload) => {
     if (!token || !doc) return;
     setAccepting(true);
     try {
       const res = await fetch(`/api/billing/public/${encodeURIComponent(token)}`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          signerName: payload?.signatoryName || doc.clientName,
+          signatureDataUrl: payload?.signatureDataUrl || null,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setDoc((prev) => (prev ? { ...prev, status: data.status || "ACCEPTED" } : prev));
+        setDoc((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: data.status || "ACCEPTED",
+                acceptedAt: data.acceptedAt || prev.acceptedAt,
+                clientSignedName: data.clientSignedName ?? prev.clientSignedName,
+                clientSignatureDataUrl:
+                  data.clientSignatureDataUrl ?? prev.clientSignatureDataUrl,
+                clientSignedAt: data.clientSignedAt ?? prev.clientSignedAt,
+                ownerSignatureDataUrl:
+                  data.ownerSignatureDataUrl ?? prev.ownerSignatureDataUrl,
+                ownerSignatoryName: data.ownerSignatoryName ?? prev.ownerSignatoryName,
+                ownerSignatoryTitle: data.ownerSignatoryTitle ?? prev.ownerSignatoryTitle,
+                ownerSignatureInkColor:
+                  data.ownerSignatureInkColor ?? prev.ownerSignatureInkColor,
+                ownerSignedAt: data.ownerSignedAt ?? prev.ownerSignedAt,
+                blueprintRef: data.blueprintRef ?? prev.blueprintRef,
+              }
+            : prev
+        );
+        setSignModalOpen(false);
       }
     } finally {
       setAccepting(false);
@@ -135,6 +176,15 @@ export default function PublicQuoteInvoicePage() {
     notes: doc.notes,
     terms: doc.terms,
     bankDetails: doc.bankDetails,
+    ownerSignatureDataUrl: doc.ownerSignatureDataUrl,
+    ownerSignatoryName: doc.ownerSignatoryName,
+    ownerSignatoryTitle: doc.ownerSignatoryTitle,
+    ownerSignatureInkColor: doc.ownerSignatureInkColor,
+    ownerSignedAt: doc.ownerSignedAt,
+    clientSignatureDataUrl: doc.clientSignatureDataUrl,
+    clientSignedName: doc.clientSignedName,
+    clientSignedAt: doc.clientSignedAt,
+    blueprintRef: doc.blueprintRef,
   };
 
   const canAccept =
@@ -144,7 +194,7 @@ export default function PublicQuoteInvoicePage() {
     doc.status !== "REJECTED";
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#f5f2ff] via-[#faf8ff] to-[#fdf5f9] px-3 pt-4 pb-24 sm:px-6 sm:py-10">
+    <div className="min-h-screen bg-gradient-to-b from-[#f3effe] via-[#faf8ff] to-[#fdf5f9] px-3 pt-4 pb-24 sm:px-6 sm:py-10">
       <style>{`@media print { .no-print { display: none !important; } body { background: white !important; } .billing-print-sheet { box-shadow: none !important; border: none !important; border-radius: 0 !important; } }`}</style>
       <div className="mx-auto max-w-4xl space-y-3 sm:space-y-4">
         {/* Top bar — sleek compact label on mobile, full action bar on sm+ */}
@@ -163,11 +213,11 @@ export default function PublicQuoteInvoicePage() {
               <button
                 type="button"
                 disabled={accepting}
-                onClick={() => void handleAccept()}
+                onClick={() => setSignModalOpen(true)}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-bold tracking-tight text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
               >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>{accepting ? "Accepting..." : "Accept Quotation"}</span>
+                <PenTool className="h-3.5 w-3.5" />
+                <span>{accepting ? "Accepting..." : "Sign & Accept"}</span>
               </button>
             )}
             <button
@@ -182,13 +232,27 @@ export default function PublicQuoteInvoicePage() {
         </div>
 
         {(doc.status === "ACCEPTED" || doc.status === "CONVERTED") && (
-          <div className="no-print flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-900">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-            <span>This quotation has been accepted. Thank you!</span>
+          <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-900">
+            <span className="inline-flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <span>
+                This quotation has been accepted
+                {doc.clientSignedName ? ` by ${doc.clientSignedName}` : ""}. Thank you!
+              </span>
+            </span>
+            {doc.blueprintRef && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-white px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#1e3a8a]">
+                <ShieldCheck className="h-3 w-3 text-[#1d4ed8]" />
+                {doc.blueprintRef}
+              </span>
+            )}
           </div>
         )}
 
-        <DocumentPreview doc={previewDoc} />
+        <DocumentPreview
+          doc={previewDoc}
+          onRequestClientSign={canAccept ? () => setSignModalOpen(true) : undefined}
+        />
       </div>
 
       {/* Sticky Executive Mobile Bottom Action Bar */}
@@ -206,15 +270,25 @@ export default function PublicQuoteInvoicePage() {
             <button
               type="button"
               disabled={accepting}
-              onClick={() => void handleAccept()}
+              onClick={() => setSignModalOpen(true)}
               className="inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-xs font-bold text-white shadow-sm active:scale-[0.98] disabled:opacity-60"
             >
-              <CheckCircle2 className="h-4 w-4" />
-              <span>{accepting ? "Accepting..." : "Accept Quote"}</span>
+              <PenTool className="h-4 w-4" />
+              <span>{accepting ? "Accepting..." : "Sign & Accept"}</span>
             </button>
           )}
         </div>
       </div>
+
+      <SignaturePadModal
+        open={signModalOpen}
+        mode="client"
+        businessName={doc.business.businessName || "Owner"}
+        initialName={doc.clientName}
+        saving={accepting}
+        onClose={() => setSignModalOpen(false)}
+        onSave={handleAccept}
+      />
     </div>
   );
 }

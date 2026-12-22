@@ -34,6 +34,29 @@ export const billingLineItemSchema = z.object({
 
 export type BillingLineItem = z.infer<typeof billingLineItemSchema>;
 
+const DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export const signatureDataUrlSchema = z
+  .string()
+  .trim()
+  .max(350_000, "Signature image is too large (max ~250KB).")
+  .refine((v) => v === "" || DATA_IMAGE_RE.test(v), {
+    message: "Signature must be a valid PNG, JPEG, or WebP image.",
+  })
+  .optional()
+  .nullable();
+
+export const signatureInkColorSchema = z
+  .string()
+  .trim()
+  .refine((v) => v === "" || HEX_COLOR_RE.test(v), {
+    message: "Invalid ink color.",
+  })
+  .optional()
+  .nullable()
+  .default("#1d4ed8");
+
 export const businessProfileSchema = z.object({
   businessName: z.string().trim().min(1, "Business name is required.").max(140),
   email: z.string().trim().max(200).optional().nullable().default(""),
@@ -46,9 +69,31 @@ export const businessProfileSchema = z.object({
   defaultTaxMode: z.enum(TAX_MODES).optional().default("GST_SPLIT"),
   defaultTaxPercent: z.number().finite().min(0).max(100).optional().default(18),
   logoUrl: z.string().trim().max(500).optional().nullable().default(""),
+  signatureDataUrl: signatureDataUrlSchema.default(""),
+  signatoryName: z.string().trim().max(120).optional().nullable().default(""),
+  signatoryTitle: z.string().trim().max(120).optional().nullable().default(""),
+  signatureInkColor: signatureInkColorSchema,
+  signatureUpdatedAt: z.string().optional().nullable(),
+  sealEnabled: z.boolean().optional().default(false),
+  sealText: z.string().trim().max(80).optional().nullable().default(""),
 });
 
 export type BusinessProfileData = z.infer<typeof businessProfileSchema>;
+
+export const ownerSignDocSchema = z.object({
+  signatureDataUrl: signatureDataUrlSchema,
+  signatoryName: z.string().trim().max(120).optional().nullable(),
+  signatoryTitle: z.string().trim().max(120).optional().nullable(),
+  signatureInkColor: signatureInkColorSchema,
+  sealEnabled: z.boolean().optional(),
+  sealText: z.string().trim().max(80).optional().nullable(),
+  saveAsDefault: z.boolean().optional().default(true),
+});
+
+export const publicAcceptSchema = z.object({
+  signerName: z.string().trim().max(120).optional().nullable(),
+  signatureDataUrl: signatureDataUrlSchema,
+});
 
 export const billingDocCreateSchema = z.object({
   leadId: z.string().trim().max(64).optional().nullable(),
@@ -73,6 +118,11 @@ export const billingDocCreateSchema = z.object({
   notes: z.string().trim().max(2000).optional().nullable(),
   terms: z.string().trim().max(2000).optional().nullable(),
   bankDetails: z.string().trim().max(1000).optional().nullable(),
+  ownerSignatureDataUrl: signatureDataUrlSchema,
+  ownerSignatoryName: z.string().trim().max(120).optional().nullable(),
+  ownerSignatoryTitle: z.string().trim().max(120).optional().nullable(),
+  ownerSignatureInkColor: signatureInkColorSchema,
+  ownerSignedAt: z.string().optional().nullable(),
   businessProfile: businessProfileSchema.optional(),
 });
 
@@ -196,6 +246,13 @@ export function parseBusinessSnapshot(raw: string | null | undefined): BusinessP
     defaultTaxMode: "GST_SPLIT",
     defaultTaxPercent: 18,
     logoUrl: "",
+    signatureDataUrl: "",
+    signatoryName: "",
+    signatoryTitle: "",
+    signatureInkColor: "#1d4ed8",
+    signatureUpdatedAt: null,
+    sealEnabled: false,
+    sealText: "",
   };
   if (!raw) return fallback;
   try {
@@ -204,6 +261,37 @@ export function parseBusinessSnapshot(raw: string | null | undefined): BusinessP
   } catch {
     return fallback;
   }
+}
+
+export function generateBlueprintRef(docNumber: string): string {
+  const cleanDoc =
+    String(docNumber || "DOC")
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .slice(0, 12) || "DOC";
+  const rand = Math.random().toString(16).slice(2, 6).toUpperCase().padEnd(4, "0");
+  return `BP-${cleanDoc}-${rand}`;
+}
+
+export function extractUpiId(bankDetails?: string | null): string | null {
+  if (!bankDetails) return null;
+  const match = bankDetails.match(
+    /\b([a-zA-Z0-9._-]{2,64}@[a-zA-Z][a-zA-Z0-9]{1,32})\b/
+  );
+  if (!match) return null;
+  const candidate = match[1];
+  // Avoid matching ordinary email addresses like foo@gmail.com
+  const lower = candidate.toLowerCase();
+  if (
+    /\.(com|in|org|net|co|io|ai|biz|info)$/.test(lower) ||
+    lower.endsWith("@gmail") ||
+    lower.endsWith("@yahoo") ||
+    lower.endsWith("@outlook") ||
+    lower.endsWith("@hotmail")
+  ) {
+    return null;
+  }
+  return candidate;
 }
 
 export function buildWhatsAppDocumentMessage(input: {

@@ -559,9 +559,16 @@ model BusinessBillingProfile {
   bankDetails       String?
   defaultTerms      String?
   defaultTaxMode    String   @default("GST_SPLIT")
-  defaultTaxPercent Float    @default(18)
-  logoUrl           String?
-  createdAt         DateTime @default(now())
+  defaultTaxPercent  Float     @default(18)
+  logoUrl            String?
+  signatureDataUrl   String?
+  signatoryName      String?
+  signatoryTitle     String?
+  signatureInkColor  String?   @default("#1d4ed8")
+  signatureUpdatedAt DateTime?
+  sealEnabled        Boolean   @default(false)
+  sealText           String?
+  createdAt          DateTime  @default(now())
   updatedAt         DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -597,12 +604,21 @@ model BillingDocument {
   amountPaidCents      Float     @default(0)
   notes                String?
   terms                String?
-  bankDetails          String?
-  sourceQuoteId        String?
-  sentViaWhatsAppAt    DateTime?
-  acceptedAt           DateTime?
-  paidAt               DateTime?
-  createdAt            DateTime  @default(now())
+  bankDetails            String?
+  sourceQuoteId          String?
+  sentViaWhatsAppAt      DateTime?
+  acceptedAt             DateTime?
+  paidAt                 DateTime?
+  ownerSignatureDataUrl  String?
+  ownerSignatoryName     String?
+  ownerSignatoryTitle    String?
+  ownerSignatureInkColor String?
+  ownerSignedAt          DateTime?
+  clientSignatureDataUrl String?
+  clientSignedName       String?
+  clientSignedAt         DateTime?
+  blueprintRef           String?
+  createdAt              DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

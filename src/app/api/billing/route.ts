@@ -5,6 +5,7 @@ import {
   billingDocCreateSchema,
   buildDocNumber,
   calculateBillingTotals,
+  generateBlueprintRef,
   type BusinessProfileData,
 } from "@/lib/billing";
 import { prisma } from "@/lib/db";
@@ -99,7 +100,38 @@ export async function POST(request: NextRequest) {
         data.taxMode,
       defaultTaxPercent: existingProfile?.defaultTaxPercent ?? 18,
       logoUrl: existingProfile?.logoUrl || "",
+      signatureDataUrl: existingProfile?.signatureDataUrl || "",
+      signatoryName: existingProfile?.signatoryName || "",
+      signatoryTitle: existingProfile?.signatoryTitle || "Authorized Signatory",
+      signatureInkColor: existingProfile?.signatureInkColor || "#1d4ed8",
+      signatureUpdatedAt: existingProfile?.signatureUpdatedAt
+        ? existingProfile.signatureUpdatedAt.toISOString()
+        : null,
+      sealEnabled: Boolean(existingProfile?.sealEnabled),
+      sealText: existingProfile?.sealText || "",
     };
+
+    const ownerSigDataUrl =
+      data.ownerSignatureDataUrl !== undefined
+        ? data.ownerSignatureDataUrl || null
+        : snapshot.signatureDataUrl || existingProfile?.signatureDataUrl || null;
+    const ownerSignatoryName =
+      data.ownerSignatoryName || snapshot.signatoryName || existingProfile?.signatoryName || null;
+    const ownerSignatoryTitle =
+      data.ownerSignatoryTitle ||
+      snapshot.signatoryTitle ||
+      existingProfile?.signatoryTitle ||
+      "Authorized Signatory";
+    const ownerSigInkColor =
+      data.ownerSignatureInkColor ||
+      snapshot.signatureInkColor ||
+      existingProfile?.signatureInkColor ||
+      "#1d4ed8";
+    const ownerSignedAt = ownerSigDataUrl
+      ? data.ownerSignedAt
+        ? new Date(data.ownerSignedAt)
+        : existingProfile?.signatureUpdatedAt ?? new Date()
+      : null;
 
     const existingCount = await prisma.billingDocument.count({
       where: { userId: user.id, docType: data.docType },
@@ -189,6 +221,12 @@ export async function POST(request: NextRequest) {
         terms: data.terms || snapshot.defaultTerms || null,
         bankDetails: data.bankDetails || snapshot.bankDetails || null,
         paidAt: initialStatus === "PAID" ? new Date() : null,
+        ownerSignatureDataUrl: ownerSigDataUrl,
+        ownerSignatoryName,
+        ownerSignatoryTitle,
+        ownerSignatureInkColor: ownerSigInkColor,
+        ownerSignedAt,
+        blueprintRef: ownerSigDataUrl ? generateBlueprintRef(docNumber) : null,
       },
     });
 

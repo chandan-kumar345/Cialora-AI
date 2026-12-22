@@ -25,6 +25,13 @@ export async function GET(request: NextRequest) {
         defaultTaxMode: user.country === "IN" ? "GST_SPLIT" : "SINGLE",
         defaultTaxPercent: user.country === "IN" ? 18 : 0,
         logoUrl: "",
+        signatureDataUrl: "",
+        signatoryName: user.fullName || "",
+        signatoryTitle: "Authorized Signatory",
+        signatureInkColor: "#1d4ed8",
+        signatureUpdatedAt: null,
+        sealEnabled: false,
+        sealText: "",
       },
     });
   });
@@ -34,6 +41,18 @@ export async function PUT(request: NextRequest) {
   return withProtectedRoute(request, async ({ user }) => {
     const body = await request.json();
     const data = businessProfileSchema.parse(body);
+
+    const existing = await prisma.businessBillingProfile.findUnique({
+      where: { userId: user.id },
+      select: { signatureDataUrl: true, signatureUpdatedAt: true },
+    });
+    const nextSig = data.signatureDataUrl ? data.signatureDataUrl : null;
+    const sigChanged = (existing?.signatureDataUrl ?? null) !== nextSig;
+    const nextSigUpdatedAt = nextSig
+      ? sigChanged
+        ? new Date()
+        : existing?.signatureUpdatedAt ?? new Date()
+      : null;
 
     const profile = await prisma.businessBillingProfile.upsert({
       where: { userId: user.id },
@@ -49,6 +68,13 @@ export async function PUT(request: NextRequest) {
         defaultTaxMode: data.defaultTaxMode,
         defaultTaxPercent: data.defaultTaxPercent,
         logoUrl: data.logoUrl || null,
+        signatureDataUrl: nextSig,
+        signatoryName: data.signatoryName || null,
+        signatoryTitle: data.signatoryTitle || null,
+        signatureInkColor: data.signatureInkColor || "#1d4ed8",
+        signatureUpdatedAt: nextSigUpdatedAt,
+        sealEnabled: Boolean(data.sealEnabled),
+        sealText: data.sealText || null,
       },
       create: {
         userId: user.id,
@@ -63,6 +89,13 @@ export async function PUT(request: NextRequest) {
         defaultTaxMode: data.defaultTaxMode,
         defaultTaxPercent: data.defaultTaxPercent,
         logoUrl: data.logoUrl || null,
+        signatureDataUrl: nextSig,
+        signatoryName: data.signatoryName || null,
+        signatoryTitle: data.signatoryTitle || null,
+        signatureInkColor: data.signatureInkColor || "#1d4ed8",
+        signatureUpdatedAt: nextSigUpdatedAt,
+        sealEnabled: Boolean(data.sealEnabled),
+        sealText: data.sealText || null,
       },
     });
 

@@ -3,6 +3,7 @@ import { withProtectedRoute } from "@/lib/auth";
 import {
   billingDocUpdateSchema,
   calculateBillingTotals,
+  generateBlueprintRef,
   parseItemsJson,
   type BillingDiscountType,
   type BillingTaxMode,
@@ -65,6 +66,11 @@ export async function PATCH(request: NextRequest, context: RouteParams) {
 
     const nextStatus = data.status ?? existing.status;
     const now = new Date();
+    const sigUpdateProvided = data.ownerSignatureDataUrl !== undefined;
+    const nextOwnerSig = sigUpdateProvided
+      ? data.ownerSignatureDataUrl || null
+      : existing.ownerSignatureDataUrl;
+    const shouldStampBlueprint = Boolean(nextOwnerSig) && !existing.blueprintRef;
 
     const updated = await prisma.billingDocument.update({
       where: { id: existing.id },
@@ -104,6 +110,24 @@ export async function PATCH(request: NextRequest, context: RouteParams) {
         ...(data.notes !== undefined ? { notes: data.notes || null } : {}),
         ...(data.terms !== undefined ? { terms: data.terms || null } : {}),
         ...(data.bankDetails !== undefined ? { bankDetails: data.bankDetails || null } : {}),
+        ...(sigUpdateProvided
+          ? {
+              ownerSignatureDataUrl: nextOwnerSig,
+              ownerSignedAt: nextOwnerSig ? now : null,
+            }
+          : {}),
+        ...(data.ownerSignatoryName !== undefined
+          ? { ownerSignatoryName: data.ownerSignatoryName || null }
+          : {}),
+        ...(data.ownerSignatoryTitle !== undefined
+          ? { ownerSignatoryTitle: data.ownerSignatoryTitle || null }
+          : {}),
+        ...(data.ownerSignatureInkColor !== undefined
+          ? { ownerSignatureInkColor: data.ownerSignatureInkColor || "#1d4ed8" }
+          : {}),
+        ...(shouldStampBlueprint
+          ? { blueprintRef: generateBlueprintRef(data.docNumber ?? existing.docNumber) }
+          : {}),
         ...(nextStatus === "ACCEPTED" && !existing.acceptedAt ? { acceptedAt: now } : {}),
         ...(nextStatus === "PAID" && !existing.paidAt ? { paidAt: now } : {}),
       },

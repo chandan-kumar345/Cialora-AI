@@ -11,15 +11,22 @@ import {
   FileText,
   MessageCircle,
   Pencil,
+  PenTool,
   Plus,
   Printer,
   RefreshCw,
   Search,
   Send,
+  ShieldCheck,
   Trash2,
   X,
 } from "lucide-react";
+import { BusinessSeal } from "@/components/billing/BusinessSeal";
 import { DocumentPreview } from "@/components/billing/DocumentPreview";
+import {
+  SignaturePadModal,
+  type SignaturePayload,
+} from "@/components/billing/SignaturePadModal";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import {
   calculateBillingTotals,
@@ -64,6 +71,16 @@ interface BillingDocRecord {
   terms: string | null;
   bankDetails: string | null;
   sentViaWhatsAppAt: string | null;
+  acceptedAt?: string | null;
+  ownerSignatureDataUrl?: string | null;
+  ownerSignatoryName?: string | null;
+  ownerSignatoryTitle?: string | null;
+  ownerSignatureInkColor?: string | null;
+  ownerSignedAt?: string | null;
+  clientSignatureDataUrl?: string | null;
+  clientSignedName?: string | null;
+  clientSignedAt?: string | null;
+  blueprintRef?: string | null;
   createdAt: string;
 }
 
@@ -136,6 +153,13 @@ function QuotesStudioInner() {
     defaultTaxMode: user.country === "IN" ? "GST_SPLIT" : "SINGLE",
     defaultTaxPercent: user.country === "IN" ? 18 : 0,
     logoUrl: "",
+    signatureDataUrl: "",
+    signatoryName: user.fullName || "",
+    signatoryTitle: "Authorized Signatory",
+    signatureInkColor: "#1d4ed8",
+    signatureUpdatedAt: null,
+    sealEnabled: false,
+    sealText: "",
   });
 
   const [loading, setLoading] = useState(true);
@@ -143,6 +167,12 @@ function QuotesStudioInner() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [savingSig, setSavingSig] = useState(false);
+  const [sigModalOpen, setSigModalOpen] = useState(false);
+  const [sigTargetDoc, setSigTargetDoc] = useState<BillingDocRecord | null>(null);
+  const [blueprintModalDoc, setBlueprintModalDoc] = useState<BillingDocRecord | null>(
+    null
+  );
   const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(
     null
   );
@@ -222,6 +252,13 @@ function QuotesStudioInner() {
             bankDetails: p.profile.bankDetails ?? "",
             defaultTerms: p.profile.defaultTerms ?? "",
             logoUrl: p.profile.logoUrl ?? "",
+            signatureDataUrl: p.profile.signatureDataUrl ?? "",
+            signatoryName: p.profile.signatoryName ?? "",
+            signatoryTitle: p.profile.signatoryTitle ?? "Authorized Signatory",
+            signatureInkColor: p.profile.signatureInkColor ?? "#1d4ed8",
+            signatureUpdatedAt: p.profile.signatureUpdatedAt ?? null,
+            sealEnabled: Boolean(p.profile.sealEnabled),
+            sealText: p.profile.sealText ?? "",
           }));
           if (!editingId) {
             setTerms((t) => t || p.profile.defaultTerms || "");
@@ -396,6 +433,11 @@ function QuotesStudioInner() {
         notes: notes.trim() || null,
         terms: terms.trim() || null,
         bankDetails: bankDetails.trim() || null,
+        ownerSignatureDataUrl: profile.signatureDataUrl || null,
+        ownerSignatoryName: profile.signatoryName || null,
+        ownerSignatoryTitle: profile.signatoryTitle || "Authorized Signatory",
+        ownerSignatureInkColor: profile.signatureInkColor || "#1d4ed8",
+        ownerSignedAt: profile.signatureUpdatedAt || null,
         businessProfile: profile,
       };
 
@@ -534,6 +576,111 @@ function QuotesStudioInner() {
         return;
       }
       showToast("ok", "Business billing profile saved!");
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleSaveSignatureBlueprint = async (payload: SignaturePayload) => {
+    setSavingSig(true);
+    try {
+      const targetDoc = sigTargetDoc;
+      if (targetDoc) {
+        const res = await fetch(`/api/billing/${targetDoc.id}/sign`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            signatureDataUrl: payload.signatureDataUrl,
+            signatoryName: payload.signatoryName,
+            signatoryTitle: payload.signatoryTitle,
+            signatureInkColor: payload.inkColor,
+            sealEnabled: payload.sealEnabled,
+            sealText: payload.sealText,
+            saveAsDefault: payload.saveAsDefault,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast("err", data.error ?? "Could not save signature blueprint.");
+          return;
+        }
+        if (payload.saveAsDefault) {
+          setProfile((p) => ({
+            ...p,
+            signatureDataUrl: payload.signatureDataUrl,
+            signatoryName: payload.signatoryName,
+            signatoryTitle: payload.signatoryTitle,
+            signatureInkColor: payload.inkColor,
+            signatureUpdatedAt: new Date().toISOString(),
+            sealEnabled: payload.sealEnabled,
+            sealText: payload.sealText,
+          }));
+        }
+        showToast(
+          "ok",
+          `Signed ${targetDoc.docNumber}! Blueprint ${data.blueprintRef || ""} saved from owner side.`
+        );
+        setSigModalOpen(false);
+        setSigTargetDoc(null);
+        await loadAll();
+        return;
+      }
+
+      // Builder / Profile mode — update profile blueprint immediately!
+      const nextProfile: BusinessProfileData = {
+        ...profile,
+        signatureDataUrl: payload.signatureDataUrl,
+        signatoryName: payload.signatoryName,
+        signatoryTitle: payload.signatoryTitle,
+        signatureInkColor: payload.inkColor,
+        signatureUpdatedAt: new Date().toISOString(),
+        sealEnabled: payload.sealEnabled,
+        sealText: payload.sealText,
+      };
+      setProfile(nextProfile);
+
+      if (payload.saveAsDefault) {
+        const res = await fetch("/api/billing/profile", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(nextProfile),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          showToast("err", data.error ?? "Failed to save signature blueprint.");
+          return;
+        }
+        showToast(
+          "ok",
+          "Digital signature blueprint saved on your owner profile!"
+        );
+      } else {
+        showToast("ok", "Signature applied to current draft preview.");
+      }
+
+      setSigModalOpen(false);
+    } finally {
+      setSavingSig(false);
+    }
+  };
+
+  const handleClearOwnerSignature = async () => {
+    const nextProfile: BusinessProfileData = {
+      ...profile,
+      signatureDataUrl: "",
+      signatureUpdatedAt: null,
+    };
+    setProfile(nextProfile);
+    setSavingProfile(true);
+    try {
+      const res = await fetch("/api/billing/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(nextProfile),
+      });
+      if (res.ok) {
+        showToast("ok", "Saved owner signature blueprint removed.");
+      }
     } finally {
       setSavingProfile(false);
     }
@@ -791,6 +938,87 @@ function QuotesStudioInner() {
               className="jelly-input w-full rounded-[20px] px-4 py-2"
             />
           </label>
+
+          {/* Saved Owner Digital Signature Blueprint Card */}
+          <div className="space-y-3 rounded-[22px] border border-blue-200/80 bg-[#f6faff] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-100 text-[#1d4ed8]">
+                  <ShieldCheck className="h-4 w-4" />
+                </span>
+                <div>
+                  <p className="text-xs font-extrabold text-[#1e3a8a]">
+                    Owner Digital Signature Blueprint
+                  </p>
+                  <p className="text-[10.5px] font-medium text-slate-600">
+                    Automatically stamped on all your quotations &amp; tax invoices.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSigTargetDoc(null);
+                    setSigModalOpen(true);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-[#1d4ed8] to-[#4c1d95] px-4 py-1.5 text-[11px] font-bold text-white shadow-xs transition hover:brightness-110"
+                >
+                  <PenTool className="h-3.5 w-3.5" />
+                  <span>
+                    {profile.signatureDataUrl
+                      ? "Change Signature"
+                      : "Add Digital Signature"}
+                  </span>
+                </button>
+                {profile.signatureDataUrl && (
+                  <button
+                    type="button"
+                    disabled={savingProfile}
+                    onClick={() => void handleClearOwnerSignature()}
+                    className="cursor-pointer rounded-full border border-rose-200 bg-white px-3 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div
+              className="relative flex min-h-[86px] items-center justify-center rounded-2xl border border-dashed border-blue-200 bg-white px-4 py-3"
+              style={{
+                backgroundImage:
+                  "radial-gradient(circle, rgba(29,78,216,0.12) 1px, transparent 1px)",
+                backgroundSize: "12px 12px",
+              }}
+            >
+              {profile.sealEnabled && profile.signatureDataUrl && (
+                <BusinessSeal
+                  label={profile.sealText || profile.businessName}
+                  color={profile.signatureInkColor || "#1d4ed8"}
+                  size={74}
+                  className="absolute right-4 top-1/2 -translate-y-1/2 -rotate-8 opacity-65"
+                />
+              )}
+              {profile.signatureDataUrl ? (
+                <div className="relative z-10 text-center">
+                  <img
+                    src={profile.signatureDataUrl}
+                    alt="Owner signature blueprint"
+                    className="mx-auto max-h-16 w-auto object-contain"
+                  />
+                  <p className="mt-1 text-[10.5px] font-bold text-[#1a0d3d]">
+                    {profile.signatoryName || profile.businessName}
+                    {profile.signatoryTitle ? ` · ${profile.signatoryTitle}` : ""}
+                  </p>
+                </div>
+              ) : (
+                <span className="text-[11px] font-semibold text-blue-500">
+                  No signature blueprint saved yet — click &ldquo;Add Digital Signature&rdquo; above.
+                </span>
+              )}
+            </div>
+          </div>
 
           <button
             type="submit"
@@ -1204,6 +1432,17 @@ function QuotesStudioInner() {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  onClick={() => {
+                    setSigTargetDoc(null);
+                    setSigModalOpen(true);
+                  }}
+                  className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs text-blue-800"
+                >
+                  <PenTool className="h-3.5 w-3.5" />
+                  <span>{profile.signatureDataUrl ? "Edit Sign" : "Sign"}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => window.print()}
                   className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs text-violet-800"
                 >
@@ -1234,6 +1473,10 @@ function QuotesStudioInner() {
           <div className="self-start xl:sticky xl:top-24 xl:col-span-6">
             <DocumentPreview
               showHints
+              onEditOwnerSignature={() => {
+                setSigTargetDoc(null);
+                setSigModalOpen(true);
+              }}
               doc={{
                 docType,
                 docNumber: docNumber || (docType === "INVOICE" ? "INV-NEW" : "QT-NEW"),
@@ -1258,6 +1501,11 @@ function QuotesStudioInner() {
                 notes,
                 terms,
                 bankDetails,
+                ownerSignatureDataUrl: profile.signatureDataUrl || null,
+                ownerSignatoryName: profile.signatoryName || null,
+                ownerSignatoryTitle: profile.signatoryTitle || "Authorized Signatory",
+                ownerSignatureInkColor: profile.signatureInkColor || "#1d4ed8",
+                ownerSignedAt: profile.signatureUpdatedAt || null,
               }}
             />
           </div>
@@ -1329,6 +1577,16 @@ function QuotesStudioInner() {
                           >
                             {d.status}
                           </span>
+                          {(d.ownerSignatureDataUrl ||
+                            d.clientSignatureDataUrl ||
+                            d.blueprintRef) && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[9.5px] font-extrabold text-[#1e3a8a]">
+                              <ShieldCheck className="h-2.5 w-2.5 text-[#1d4ed8]" />
+                              {d.clientSignatureDataUrl
+                                ? "Dual-Signed Blueprint"
+                                : "Signed Blueprint"}
+                            </span>
+                          )}
                         </div>
                         <p className="mt-1 text-xs font-extrabold text-[#240B52]">
                           {d.clientName}
@@ -1338,6 +1596,7 @@ function QuotesStudioInner() {
                           {d.clientPhone || d.clientEmail || "No phone"} · Issued{" "}
                           {formatDate(d.issueDate, user.timezone, user.locale)}
                           {d.sentViaWhatsAppAt ? " · Sent on WA" : ""}
+                          {d.blueprintRef ? ` · ${d.blueprintRef}` : ""}
                         </p>
                       </div>
 
@@ -1393,6 +1652,30 @@ function QuotesStudioInner() {
                         </button>
                       )}
 
+                      <button
+                        type="button"
+                        title="Digital Signature / Blueprint"
+                        onClick={() => {
+                          setSigTargetDoc(d);
+                          setSigModalOpen(true);
+                        }}
+                        className="jelly-btn-icon cursor-pointer rounded-full p-2 text-blue-700"
+                      >
+                        <PenTool className="h-3.5 w-3.5" />
+                      </button>
+                      {(d.ownerSignatureDataUrl ||
+                        d.clientSignatureDataUrl ||
+                        d.blueprintRef ||
+                        d.status === "ACCEPTED") && (
+                        <button
+                          type="button"
+                          title="View Signed Blueprint"
+                          onClick={() => setBlueprintModalDoc(d)}
+                          className="jelly-btn-icon cursor-pointer rounded-full p-2 text-[#1e3a8a]"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                       <a
                         href={`/q/${d.shareToken}`}
                         target="_blank"
@@ -1433,6 +1716,175 @@ function QuotesStudioInner() {
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Owner Digital Signature Pad Modal */}
+      <SignaturePadModal
+        open={sigModalOpen}
+        mode="owner"
+        businessName={profile.businessName || user.workspaceName || "Business"}
+        initialSignatureDataUrl={
+          sigTargetDoc
+            ? sigTargetDoc.ownerSignatureDataUrl || profile.signatureDataUrl || ""
+            : profile.signatureDataUrl || ""
+        }
+        initialName={
+          sigTargetDoc
+            ? sigTargetDoc.ownerSignatoryName ||
+              profile.signatoryName ||
+              user.fullName ||
+              ""
+            : profile.signatoryName || user.fullName || ""
+        }
+        initialTitle={
+          sigTargetDoc
+            ? sigTargetDoc.ownerSignatoryTitle ||
+              profile.signatoryTitle ||
+              "Authorized Signatory"
+            : profile.signatoryTitle || "Authorized Signatory"
+        }
+        initialInkColor={
+          sigTargetDoc
+            ? sigTargetDoc.ownerSignatureInkColor ||
+              profile.signatureInkColor ||
+              "#1d4ed8"
+            : profile.signatureInkColor || "#1d4ed8"
+        }
+        initialSealEnabled={Boolean(profile.sealEnabled)}
+        initialSealText={profile.sealText || profile.businessName || ""}
+        saving={savingSig}
+        onClose={() => {
+          setSigModalOpen(false);
+          setSigTargetDoc(null);
+        }}
+        onSave={handleSaveSignatureBlueprint}
+      />
+
+      {/* Owner Saved Blueprint Viewer Modal */}
+      {blueprintModalDoc && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-xs sm:p-6 print:static print:block print:bg-white print:p-0 print:backdrop-blur-none"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setBlueprintModalDoc(null);
+          }}
+        >
+          <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px] bg-white shadow-2xl print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:shadow-none">
+            <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#4c1d95] px-5 py-3.5 text-white">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-sky-200" />
+                <span className="text-xs font-extrabold tracking-tight sm:text-sm">
+                  Signed Blueprint · {blueprintModalDoc.docNumber}
+                </span>
+                {blueprintModalDoc.blueprintRef && (
+                  <span className="rounded-full bg-white/15 px-2.5 py-0.5 font-mono text-[10px] font-bold">
+                    {blueprintModalDoc.blueprintRef}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white/15 px-3 py-1.5 text-[11px] font-bold hover:bg-white/25"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>Print / PDF</span>
+                </button>
+                <a
+                  href={`/q/${blueprintModalDoc.shareToken}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-[#1e3a8a]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>Open Link</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setBlueprintModalDoc(null)}
+                  className="cursor-pointer rounded-full bg-white/15 p-1.5 hover:bg-white/25"
+                  aria-label="Close"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto bg-slate-50 p-3 sm:p-5 print:overflow-visible print:bg-white print:p-0">
+              <DocumentPreview
+                onEditOwnerSignature={() => {
+                  const target = blueprintModalDoc;
+                  setBlueprintModalDoc(null);
+                  setSigTargetDoc(target);
+                  setSigModalOpen(true);
+                }}
+                doc={{
+                  docType: blueprintModalDoc.docType,
+                  docNumber: blueprintModalDoc.docNumber,
+                  status: blueprintModalDoc.status,
+                  currency: blueprintModalDoc.currency,
+                  locale: user.locale,
+                  issueDate: blueprintModalDoc.issueDate,
+                  dueDate: blueprintModalDoc.dueDate,
+                  clientName: blueprintModalDoc.clientName,
+                  clientPhone: blueprintModalDoc.clientPhone,
+                  clientEmail: blueprintModalDoc.clientEmail,
+                  clientCompany: blueprintModalDoc.clientCompany,
+                  clientAddress: blueprintModalDoc.clientAddress,
+                  clientTaxId: blueprintModalDoc.clientTaxId,
+                  business: {
+                    ...parseBusinessSnapshot(blueprintModalDoc.businessSnapshotJson),
+                    signatureDataUrl:
+                      blueprintModalDoc.ownerSignatureDataUrl ||
+                      profile.signatureDataUrl ||
+                      "",
+                    signatoryName:
+                      blueprintModalDoc.ownerSignatoryName ||
+                      profile.signatoryName ||
+                      "",
+                    signatoryTitle:
+                      blueprintModalDoc.ownerSignatoryTitle ||
+                      profile.signatoryTitle ||
+                      "Authorized Signatory",
+                    signatureInkColor:
+                      blueprintModalDoc.ownerSignatureInkColor ||
+                      profile.signatureInkColor ||
+                      "#1d4ed8",
+                    sealEnabled: Boolean(
+                      parseBusinessSnapshot(blueprintModalDoc.businessSnapshotJson)
+                        .sealEnabled || profile.sealEnabled
+                    ),
+                    sealText:
+                      parseBusinessSnapshot(blueprintModalDoc.businessSnapshotJson)
+                        .sealText ||
+                      profile.sealText ||
+                      profile.businessName,
+                  },
+                  items: parseItemsJson(blueprintModalDoc.itemsJson),
+                  taxMode: blueprintModalDoc.taxMode as BillingTaxMode,
+                  discountType:
+                    blueprintModalDoc.discountType as BillingDiscountType,
+                  discountValue: blueprintModalDoc.discountValue,
+                  shippingFeeMajor: (blueprintModalDoc.shippingFeeCents || 0) / 100,
+                  amountPaidCents: blueprintModalDoc.amountPaidCents,
+                  notes: blueprintModalDoc.notes,
+                  terms: blueprintModalDoc.terms,
+                  bankDetails: blueprintModalDoc.bankDetails,
+                  ownerSignatureDataUrl: blueprintModalDoc.ownerSignatureDataUrl,
+                  ownerSignatoryName: blueprintModalDoc.ownerSignatoryName,
+                  ownerSignatoryTitle: blueprintModalDoc.ownerSignatoryTitle,
+                  ownerSignatureInkColor: blueprintModalDoc.ownerSignatureInkColor,
+                  ownerSignedAt: blueprintModalDoc.ownerSignedAt,
+                  clientSignatureDataUrl: blueprintModalDoc.clientSignatureDataUrl,
+                  clientSignedName: blueprintModalDoc.clientSignedName,
+                  clientSignedAt: blueprintModalDoc.clientSignedAt,
+                  blueprintRef: blueprintModalDoc.blueprintRef,
+                }}
+              />
+            </div>
+          </div>
         </div>
       )}
     </div>
