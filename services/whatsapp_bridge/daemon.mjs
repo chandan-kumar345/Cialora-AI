@@ -1758,9 +1758,25 @@ async function resumeRegisteredSessions() {
 
     if (!credUserIds.has(userId)) {
       staleConnectedCount += 1;
+      const now = new Date();
+      await db.collection("WhatsAppLinkSession").updateMany(
+        {
+          userId,
+          status: "CONNECTED",
+          revokedAt: null,
+        },
+        {
+          $set: {
+            status: "DISCONNECTED",
+            qrPayload: null,
+            revokedAt: now,
+            updatedAt: now,
+          },
+        }
+      );
       logger.warn(
         { userHash, sessionId: active._id, reason: "missing_creds" },
-        "WhatsAppLinkSession is CONNECTED but auth creds are missing in MongoDB"
+        "Stale CONNECTED WhatsAppLinkSession had no auth creds; marked DISCONNECTED so user can re-scan QR"
       );
       continue;
     }
