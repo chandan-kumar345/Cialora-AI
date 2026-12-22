@@ -8,27 +8,43 @@ import { leadCreateSchema } from "@/lib/validation";
 export async function GET(request: NextRequest) {
   return withProtectedRoute(request, async ({ user }) => {
     const stage = request.nextUrl.searchParams.get("stage")?.trim();
+    const source = request.nextUrl.searchParams.get("source")?.trim();
     const search = request.nextUrl.searchParams.get("search")?.trim();
 
-    const leads = await prisma.lead.findMany({
-      where: {
-        userId: user.id,
-        ...(stage && stage !== "ALL" ? { stage } : {}),
-        ...(search
-          ? {
-              OR: [
-                { fullName: { contains: search } },
-                { email: { contains: search } },
-                { company: { contains: search } },
-                { phone: { contains: search } },
-              ],
-            }
-          : {}),
-      },
+    const allLeads = await prisma.lead.findMany({
+      where: { userId: user.id },
       orderBy: { createdAt: "desc" },
     });
 
-    return apiOk({ leads });
+    const stageCounts: Record<string, number> = {};
+    const stageValues: Record<string, number> = {};
+    for (const item of allLeads) {
+      stageCounts[item.stage] = (stageCounts[item.stage] ?? 0) + 1;
+      stageValues[item.stage] =
+        (stageValues[item.stage] ?? 0) + (item.estimatedValueCents || 0);
+    }
+
+    const q = search?.toLowerCase() ?? "";
+    const leads = allLeads.filter((lead) => {
+      if (stage && stage !== "ALL" && lead.stage !== stage) return false;
+      if (source && source !== "ALL" && lead.sourceChannel !== source) return false;
+      if (!q) return true;
+      return (
+        lead.fullName.toLowerCase().includes(q) ||
+        (lead.email ?? "").toLowerCase().includes(q) ||
+        (lead.company ?? "").toLowerCase().includes(q) ||
+        (lead.phone ?? "").toLowerCase().includes(q) ||
+        (lead.tags ?? "").toLowerCase().includes(q) ||
+        (lead.notes ?? "").toLowerCase().includes(q)
+      );
+    });
+
+    return apiOk({
+      leads,
+      totalCount: allLeads.length,
+      stageCounts,
+      stageValues,
+    });
   });
 }
 

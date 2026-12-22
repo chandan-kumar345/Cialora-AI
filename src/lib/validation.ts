@@ -66,6 +66,26 @@ export const optionalPhoneE164Schema = z
   .optional()
   .transform((v) => (v === "" ? undefined : v));
 
+export const optionalLeadPhoneSchema = z
+  .union([z.string(), z.null()])
+  .optional()
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    if (val === null) return null;
+    const compact = val.trim().replace(/[\s().-]/g, "");
+    if (compact === "") return null;
+    return compact;
+  })
+  .refine(
+    (val) =>
+      val === undefined ||
+      val === null ||
+      /^\+?[1-9]\d{6,14}$/.test(val),
+    {
+      message: "Enter a valid phone number (7–15 digits, optional + country code).",
+    }
+  );
+
 export const registerSchema = z.object({
   fullName: z.string().trim().min(2, "Full name is required.").max(100),
   workspaceName: z
@@ -352,15 +372,37 @@ export const LEAD_STAGES = [
 
 export const leadCreateSchema = z.object({
   fullName: z.string().trim().min(2, "Lead name is required.").max(120),
-  email: emailSchema.optional().or(z.literal("")).transform((v) => (v === "" ? undefined : v)),
-  phone: optionalPhoneE164Schema,
-  company: z.string().trim().max(120).optional(),
-  country: z.string().trim().max(64).optional(),
+  email: emailSchema
+    .optional()
+    .nullable()
+    .or(z.literal(""))
+    .transform((v) => (v === "" ? null : v)),
+  phone: optionalLeadPhoneSchema,
+  company: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .nullable()
+    .transform((v) => (v === "" ? null : v)),
+  country: z
+    .string()
+    .trim()
+    .max(64)
+    .optional()
+    .nullable()
+    .transform((v) => (v === "" ? null : v)),
   sourceChannel: z.string().trim().min(1).max(40).optional().default("DIRECT"),
   stage: z.enum(LEAD_STAGES).optional().default("NEW"),
   estimatedValueCents: z.number().int().min(0).max(1_000_000_000_000).optional().default(0),
   tags: z.string().trim().max(240).optional().default(""),
-  notes: z.string().trim().max(2000).optional(),
+  notes: z
+    .string()
+    .trim()
+    .max(2000)
+    .optional()
+    .nullable()
+    .transform((v) => (v === "" ? null : v)),
   campaignId: z.string().trim().max(64).optional().nullable(),
 });
 

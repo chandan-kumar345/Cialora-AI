@@ -37,6 +37,22 @@ export async function PATCH(request: NextRequest, context: RouteParams) {
       },
     });
 
+    if (data.stage !== undefined && data.stage !== existing.stage) {
+      await prisma.automationWorkflow
+        .updateMany({
+          where: {
+            userId: user.id,
+            isActive: true,
+            triggerType: "STAGE_CHANGED",
+          },
+          data: {
+            executionCount: { increment: 1 },
+            lastExecutedAt: new Date(),
+          },
+        })
+        .catch(() => undefined);
+    }
+
     return apiOk({ lead });
   });
 }

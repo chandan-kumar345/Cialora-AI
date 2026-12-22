@@ -1091,6 +1091,151 @@ async function sendSuggestionOverBaileys(sock, remoteJid, suggestion) {
   };
 }
 
+const LEAD_AD_KEYWORD_RE =
+  /\b(from (?:your |the |an )?ad|saw (?:your |this )?ad|facebook ad|instagram ad|meta ad|google ad|ad dekha|ad se|advertisement|enquir(?:y|e)|inquir(?:y|e))\b/i;
+
+function extractAdReferral(rawMessage) {
+  const m = unwrapMessageContent(rawMessage);
+  if (!m || typeof m !== "object") return null;
+  const ctx =
+    m.extendedTextMessage?.contextInfo ||
+    m.imageMessage?.contextInfo ||
+    m.videoMessage?.contextInfo ||
+    m.documentMessage?.contextInfo ||
+    m.buttonsResponseMessage?.contextInfo ||
+    m.listResponseMessage?.contextInfo ||
+    null;
+  const ad = ctx?.externalAdReply || null;
+  const isCtwa =
+    ctx?.entryPointConversionSource === "ctwa_ad" ||
+    Boolean(ad?.sourceType === "ad" || ad?.title || ad?.sourceUrl || ad?.ctwaClid);
+  if (!isCtwa) return null;
+  return {
+    title: typeof ad?.title === "string" ? ad.title.trim().slice(0, 120) : null,
+    body: typeof ad?.body === "string" ? ad.body.trim().slice(0, 200) : null,
+    sourceUrl: typeof ad?.sourceUrl === "string" ? ad.sourceUrl.trim().slice(0, 300) : null,
+  };
+}
+
+async function upsertLeadFromWhatsAppInbound({
+  userId,
+  remoteJid,
+  contactPhone,
+  contactName,
+  messageText,
+  rawMessage,
+  now,
+}) {
+  const digits = String(contactPhone || "").replace(/\D/g, "");
+  const normalizedPhone = digits.length >= 7 && digits.length <= 15 ? `+${digits}` : null;
+  const tail = digits.length >= 10 ? digits.slice(-10) : "";
+  const jidTag = `wa:${String(remoteJid || "").slice(0, 60)}`.toLowerCase();
+
+  const adReferral = extractAdReferral(rawMessage);
+  const isAdEnquiry = Boolean(adReferral) || LEAD_AD_KEYWORD_RE.test(messageText || "");
+  const sourceChannel = isAdEnquiry ? "META_ADS" : "WHATSAPP";
+  const adSummary = adReferral
+    ? `Ad enquiry${adReferral.title ? ` · ${adReferral.title}` : ""}${
+        adReferral.sourceUrl ? ` (${adReferral.sourceUrl})` : ""
+      }`
+    : "";
+
+  const orFilters = [{ tags: { $regex: jidTag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } }];
+  if (normalizedPhone) {
+    orFilters.push({ phone: normalizedPhone });
+    if (tail) {
+      orFilters.push({ phone: { $regex: `${tail}$` } });
+    }
+  }
+
+  const existing = await db.collection("Lead").findOne({
+    userId,
+    $or: orFilters,
+  });
+
+  const userHash = sha256Hex(userId).slice(0, 10);
+  if (existing) {
+    const patch = { updatedAt: now };
+    if (isAdEnquiry && existing.sourceChannel === "WHATSAPP") {
+      patch.sourceChannel = "META_ADS";
+    }
+    if (
+      contactName &&
+      (!existing.fullName ||
+        existing.fullName === "WhatsApp Lead" ||
+        existing.fullName === existing.phone)
+    ) {
+      patch.fullName = contactName.slice(0, 120);
+    }
+    if (!existing.phone && normalizedPhone) {
+      patch.phone = normalizedPhone;
+    }
+    if (isAdEnquiry && !/ad-enquiry/i.test(existing.tags || "")) {
+      patch.tags = [existing.tags, "ad-enquiry"].filter(Boolean).join(",").slice(0, 240);
+    }
+    if (adSummary && !String(existing.notes || "").includes(adSummary)) {
+      patch.notes = [existing.notes, adSummary].filter(Boolean).join("\n").slice(0, 2000);
+    }
+    if (Object.keys(patch).length > 1) {
+      await db.collection("Lead").updateOne({ _id: existing._id }, { $set: patch });
+    }
+    return;
+  }
+
+  const leadId = newId();
+  const displayName = (contactName || normalizedPhone || "WhatsApp Lead").slice(0, 120);
+  const tags = ["whatsapp", ...(isAdEnquiry ? ["ad-enquiry"] : []), jidTag]
+    .join(",")
+    .slice(0, 240);
+  const notes = [adSummary, messageText ? `Enquiry: ${messageText.slice(0, 500)}` : ""]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 2000);
+
+  await db.collection("Lead").insertOne({
+    _id: leadId,
+    userId,
+    campaignId: null,
+    fullName: displayName,
+    email: null,
+    phone: normalizedPhone,
+    company: null,
+    country: null,
+    sourceChannel,
+    stage: "NEW",
+    estimatedValueCents: 0,
+    tags,
+    notes: notes || null,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  await Promise.all([
+    db
+      .collection("AutomationWorkflow")
+      .updateMany(
+        { userId, isActive: true, triggerType: "LEAD_CREATED" },
+        { $inc: { executionCount: 1 }, $set: { lastExecutedAt: now, updatedAt: now } }
+      )
+      .catch(() => undefined),
+    db
+      .collection("Notification")
+      .insertOne({
+        _id: newId(),
+        userId,
+        title: isAdEnquiry ? "New Ad Lead from WhatsApp" : "New WhatsApp Lead",
+        message: `${displayName}${normalizedPhone ? ` (${normalizedPhone})` : ""} added automatically to Leads CRM.`,
+        category: "LEAD",
+        isRead: false,
+        actionUrl: "/leads",
+        createdAt: now,
+      })
+      .catch(() => undefined),
+  ]);
+
+  logger.info({ userHash, sourceChannel, isAdEnquiry, created: true }, "WhatsApp lead captured");
+}
+
 async function handleInboundMessage(entry, sock, msg, isHistorySync = false) {
   const remoteJid = msg.key?.remoteJid;
   if (!isDirectChatJid(remoteJid)) return;
@@ -1125,7 +1270,21 @@ async function handleInboundMessage(entry, sock, msg, isHistorySync = false) {
     incrementUnread: !fromMe && !isHistorySync,
   });
 
-  if (isHistorySync || fromMe || !trimmed) return;
+  if (isHistorySync || fromMe) return;
+
+  await upsertLeadFromWhatsAppInbound({
+    userId: entry.userId,
+    remoteJid,
+    contactPhone,
+    contactName,
+    messageText: trimmed || mediaSummary?.text || "",
+    rawMessage: msg.message,
+    now,
+  }).catch((err) => {
+    logger.warn({ err: String(err) }, "Auto lead capture from WhatsApp failed");
+  });
+
+  if (!trimmed) return;
 
   await db
     .collection("WhatsAppLinkSession")
