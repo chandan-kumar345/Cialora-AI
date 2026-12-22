@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  FileText,
   Kanban,
   LayoutList,
   MessageCircle,
@@ -884,6 +885,13 @@ export default function LeadsCrmPage() {
                               </select>
 
                               <div className="flex items-center gap-1">
+                                <Link
+                                  href={`/quotes?leadId=${encodeURIComponent(lead.id)}`}
+                                  title="Create Quotation / Invoice"
+                                  className="jelly-btn-icon rounded-full p-1.5 text-fuchsia-700"
+                                >
+                                  <FileText className="h-3.5 w-3.5" />
+                                </Link>
                                 {waHref && (
                                   <a
                                     href={waHref}
@@ -1047,6 +1055,13 @@ export default function LeadsCrmPage() {
                       </td>
                       <td className="py-3 pl-2 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          <Link
+                            href={`/quotes?leadId=${encodeURIComponent(lead.id)}`}
+                            title="Create Quotation / Invoice"
+                            className="jelly-btn-icon rounded-full p-1.5 text-fuchsia-700"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                          </Link>
                           <button
                             type="button"
                             title="Edit lead"
