@@ -393,47 +393,51 @@ body {
 
 .cielora-sidebar-bg {
   background:
-    radial-gradient(ellipse at 20% 4%, rgba(255, 255, 255, 0.98) 0%, transparent 56%),
-    radial-gradient(ellipse at 85% 96%, rgba(233, 213, 255, 0.56) 0%, transparent 58%),
-    linear-gradient(172deg, rgba(255, 255, 255, 0.96) 0%, rgba(246, 242, 255, 0.93) 56%, rgba(250, 245, 255, 0.97) 100%);
-  border: 1.5px solid rgba(255, 255, 255, 0.98);
-  border-radius: 28px;
+    radial-gradient(ellipse 85% 28% at 24% 2%, rgba(255, 255, 255, 0.99) 0%, transparent 60%),
+    radial-gradient(ellipse 70% 34% at 88% 96%, rgba(251, 207, 232, 0.56) 0%, transparent 62%),
+    radial-gradient(ellipse 68% 40% at 14% 72%, rgba(221, 214, 254, 0.45) 0%, transparent 64%),
+    linear-gradient(172deg, #ffffff 0%, #f8f2ff 48%, #fdf2f8 100%);
+  border: 2.5px solid rgba(255, 255, 255, 0.98);
+  border-radius: 32px;
   padding: clamp(10px, .85vw, 14px) 11px;
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 1),
-    inset 1.5px 0 0 rgba(255, 255, 255, 0.8),
-    0 20px 44px -18px rgba(91, 33, 182, 0.18);
+    inset 0 2.5px 0 rgba(255, 255, 255, 1),
+    inset 0 -4px 14px -6px rgba(192, 38, 211, 0.14),
+    0 22px 46px -18px rgba(91, 33, 182, 0.22);
   backdrop-filter: blur(22px);
   transition: padding 340ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 340ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .cielora-sidebar-bg[data-collapsed="true"] {
   padding-inline: 11px;
 }
-.cielora-sidebar-bg nav { display: grid; gap: clamp(4px, 0.65vh, 7px); }
+.cielora-sidebar-bg nav { display: grid; gap: clamp(5px, 0.7vh, 8px); }
 .cielora-sidebar-bg nav > a, .cielora-sidebar-bg nav > div > div:first-child {
   margin: 0;
   width: 100%;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(245, 240, 255, 0.72) 100%);
-  border: 1px solid rgba(221, 214, 254, 0.62);
+  background:
+    radial-gradient(ellipse 78% 46% at 24% 8%, rgba(255, 255, 255, 0.99) 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(180deg, #fffafd 0%, #f6edff 100%);
+  border: 2px solid rgba(255, 255, 255, 0.96);
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 1),
-    0 4px 12px -6px rgba(109, 40, 217, 0.14);
+    inset 0 2px 0 rgba(255, 255, 255, 1),
+    inset 0 -2px 6px -2px rgba(147, 51, 234, 0.1),
+    0 6px 14px -8px rgba(109, 40, 217, 0.2);
   display: flex;
   align-items: center;
-  gap: 12px;
-  color: #3B2B63;
-  font-size: clamp(.84rem, .92vw, .95rem);
-  font-weight: 700;
-  border-radius: 16px;
-  min-height: clamp(36px, 4.7vh, 46px);
-  padding: 4px 13px;
+  gap: 11px;
+  color: #2c1658;
+  font-size: clamp(.84rem, .9vw, .93rem);
+  font-weight: 800;
+  border-radius: 9999px;
+  min-height: clamp(38px, 4.8vh, 46px);
+  padding: 4px 14px;
   overflow: hidden;
   transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1.4, 0.36, 1),
     background 220ms ease,
     border-color 220ms ease,
-    box-shadow 260ms ease,
-    color 220ms ease,
+    box-shadow 220ms ease,
+    color 200ms ease,
     padding 340ms cubic-bezier(0.22, 1, 0.36, 1),
     gap 340ms cubic-bezier(0.22, 1, 0.36, 1),
     border-radius 340ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -442,26 +446,31 @@ body {
   width: 19px;
   height: 19px;
   color: #7C3AED;
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), color 220ms ease;
+  transition: transform 220ms cubic-bezier(0.22, 1.4, 0.36, 1), color 200ms ease;
 }
 .cielora-sidebar-bg nav a:hover,
 .cielora-sidebar-bg nav > div > div:first-child:hover {
-  transform: translateY(-1px) scale(1.015);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 1) 0%, rgba(237, 229, 255, 0.92) 100%);
-  border-color: rgba(167, 139, 250, 0.65);
-  color: #1E0E42;
+  transform: translateY(-1.5px) scale(1.02);
+  background:
+    radial-gradient(ellipse 80% 48% at 24% 8%, #ffffff 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(180deg, #fff4fa 0%, #ede2ff 100%);
+  border-color: rgba(244, 114, 182, 0.45);
+  color: #1a0b3e;
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 1),
-    0 8px 18px -8px rgba(109, 40, 217, 0.24);
+    inset 0 2px 0 rgba(255, 255, 255, 1),
+    0 10px 20px -10px rgba(147, 51, 234, 0.28);
 }
 .cielora-sidebar-bg nav .cielora-nav-active,
 .cielora-sidebar-bg nav .cielora-nav-active:hover {
-  background-image: linear-gradient(125deg, #ff4ca6 0%, #9333ea 54%, #6d28d9 100%);
-  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  background:
+    radial-gradient(ellipse 72% 42% at 26% 12%, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0) 68%),
+    linear-gradient(125deg, #c026d3 0%, #7c3aed 52%, #431880 100%);
+  border: 2px solid rgba(251, 207, 232, 0.85);
   color: #ffffff;
   box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.55),
-    0 10px 24px -6px rgba(124, 58, 237, 0.45);
+    inset 0 2.5px 2px rgba(255, 255, 255, 0.5),
+    inset 0 -4px 10px -4px rgba(46, 16, 101, 0.3),
+    0 12px 24px -8px rgba(124, 58, 237, 0.48);
 }
 .cielora-sidebar-bg nav .cielora-nav-active svg.shrink-0 {
   color: #ffffff;
@@ -474,19 +483,47 @@ body {
   justify-content: center;
   padding: 0;
   gap: 0;
-  border-radius: 15px;
+  border-radius: 17px;
 }
 .cielora-sidebar-bg[data-collapsed="true"] nav svg.shrink-0 {
   width: 20px;
   height: 20px;
 }
-.cielora-sidebar-bg p.uppercase { color: rgba(91, 67, 142, 0.72); letter-spacing: .08em; font-size: .7rem; padding-bottom: 5px; }
-.sidebar-plan { flex-shrink: 0; border-color: rgba(221, 214, 254, 0.78); background: linear-gradient(145deg, rgba(255, 255, 255, 0.96), rgba(243, 232, 255, 0.86)); border-radius: 18px; padding: clamp(10px, .9vw, 14px); }
-.sidebar-plan img { width: 28px; height: 28px; }
+.cielora-sidebar-bg p.uppercase { color: rgba(91, 67, 142, 0.72); letter-spacing: .09em; font-size: .7rem; padding-bottom: 5px; }
+.sidebar-plan {
+  flex-shrink: 0;
+  border: 2px solid rgba(255, 255, 255, 0.96);
+  background:
+    radial-gradient(ellipse 84% 44% at 18% 4%, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0) 68%),
+    linear-gradient(148deg, #fff9ec 0%, #ffeef7 56%, #f3e8ff 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 1),
+    0 12px 24px -12px rgba(219, 39, 119, 0.22);
+  border-radius: 24px;
+  padding: clamp(11px, .95vw, 15px);
+}
+.sidebar-plan img { width: 30px; height: 30px; }
 .sidebar-plan > div, .sidebar-plan button { font-size: .9rem; }
 .sidebar-plan p { font-size: .72rem; color: #5B438E; }
-.sidebar-plan button { padding-block: .52rem; }
-.cielora-upgrade-btn { background: linear-gradient(105deg, #fbbf24 0%, #fb7185 45%, #ec4899 95%); box-shadow: 0 8px 20px -5px rgba(236, 72, 153, 0.4); }
+.sidebar-plan button { padding-block: .56rem; }
+.cielora-upgrade-btn {
+  background:
+    radial-gradient(ellipse 70% 42% at 24% 12%, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0) 68%),
+    linear-gradient(105deg, #fbbf24 0%, #fb7185 48%, #ec4899 100%);
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    inset 0 2.5px 2px rgba(255, 255, 255, 0.58),
+    inset 0 -3px 8px -3px rgba(190, 24, 93, 0.22),
+    0 12px 24px -8px rgba(236, 72, 153, 0.48);
+  transition: transform 160ms cubic-bezier(0.22, 1.4, 0.36, 1), filter 150ms ease, box-shadow 160ms ease;
+}
+.cielora-upgrade-btn:hover {
+  transform: translateY(-1.5px) scale(1.02);
+  filter: brightness(1.05);
+}
+.cielora-upgrade-btn:active {
+  transform: translateY(1px) scale(0.97);
+}
 @media (min-width: 1024px) {
   .workspace-shell > aside {
     width: clamp(256px, 18.2vw, 290px);
@@ -667,6 +704,28 @@ body {
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.98),
     0 10px 24px -14px rgba(245, 158, 11, 0.16);
+}
+
+.jelly-card-sky {
+  position: relative;
+  background:
+    radial-gradient(ellipse 82% 40% at 16% 0%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0) 65%),
+    linear-gradient(145deg, #f2f8ff 0%, #dceeff 100%);
+  border: 2px solid rgba(186, 230, 253, 0.92);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.98),
+    0 10px 24px -14px rgba(14, 165, 233, 0.18);
+}
+
+.jelly-card-lime {
+  position: relative;
+  background:
+    radial-gradient(ellipse 82% 40% at 16% 0%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0) 65%),
+    linear-gradient(145deg, #f6ffed 0%, #e4f8cc 100%);
+  border: 2px solid rgba(190, 242, 100, 0.85);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.98),
+    0 10px 24px -14px rgba(101, 163, 13, 0.18);
 }
 
 .jelly-dark-berry {
@@ -992,7 +1051,9 @@ body {
   .jelly-card-violet,
   .jelly-card-rose,
   .jelly-card-mint,
-  .jelly-card-amber {
+  .jelly-card-amber,
+  .jelly-card-sky,
+  .jelly-card-lime {
     overflow-wrap: anywhere;
   }
 
@@ -1002,6 +1063,8 @@ body {
   .jelly-card-rose button,
   .jelly-card-mint button,
   .jelly-card-amber button,
+  .jelly-card-sky button,
+  .jelly-card-lime button,
   .jelly-dark-berry button,
   .jelly-segmented button {
     max-width: 100%;
@@ -1014,7 +1077,9 @@ body {
   .jelly-card-violet .truncate,
   .jelly-card-rose .truncate,
   .jelly-card-mint .truncate,
-  .jelly-card-amber .truncate {
+  .jelly-card-amber .truncate,
+  .jelly-card-sky .truncate,
+  .jelly-card-lime .truncate {
     white-space: normal !important;
     overflow: visible !important;
     text-overflow: clip !important;

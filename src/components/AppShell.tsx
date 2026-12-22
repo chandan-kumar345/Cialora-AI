@@ -279,7 +279,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }`}
       >
         <div className="no-scrollbar -mx-1 flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-1">
-          <div className="flex w-full shrink-0 items-center justify-between gap-2 rounded-2xl border border-white bg-gradient-to-b from-white to-violet-50/85 p-1.5 shadow-[inset_0_1.5px_0_rgba(255,255,255,1),0_8px_18px_-10px_rgba(91,33,182,0.18)] backdrop-blur-md">
+          <div className="flex w-full shrink-0 items-center justify-between gap-2 rounded-[22px] border-2 border-white bg-[radial-gradient(ellipse_80%_48%_at_24%_8%,rgba(255,255,255,1)_0%,rgba(255,255,255,0)_70%),linear-gradient(160deg,#fff9fd_0%,#f4ebff_100%)] p-1.5 shadow-[inset_0_2px_0_rgba(255,255,255,1),0_10px_22px_-12px_rgba(124,58,237,0.28)] backdrop-blur-md">
             <Link
               href="/dashboard"
               onClick={() => setMobileNavOpen(false)}
@@ -297,9 +297,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-expanded={!collapsed}
                 aria-label={isMobile ? "Close navigation menu" : "Collapse sidebar"}
                 title={isMobile ? "Close menu" : "Collapse sidebar"}
-                className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-violet-200/75 bg-violet-50 text-violet-700 transition hover:bg-violet-100"
+                className="jelly-btn-icon flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-violet-700"
               >
-                <ChevronLeft className="h-4 w-4" strokeWidth={2.4} />
+                <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />
               </button>
             )}
           </div>
@@ -311,9 +311,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               aria-expanded={false}
               aria-label="Expand sidebar"
               title="Expand sidebar"
-              className="mx-auto flex h-7 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-violet-200/80 bg-white/90 text-violet-700 shadow-[inset_0_1px_0_#fff,0_4px_10px_-4px_rgba(109,40,217,0.2)] transition hover:scale-105 hover:bg-violet-50"
+              className="jelly-btn-icon mx-auto flex h-7 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-violet-700"
             >
-              <ChevronRight className="h-4 w-4" strokeWidth={2.4} />
+              <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
             </button>
           )}
 
@@ -516,7 +516,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   : "Upgrade to Pro"
             }
             aria-label="Upgrade to Pro"
-            className={`mx-auto flex h-[44px] w-[46px] shrink-0 cursor-pointer items-center justify-center rounded-[15px] border border-amber-200/80 bg-gradient-to-b from-white to-amber-50/90 shadow-[inset_0_1.5px_0_#fff,0_8px_18px_-6px_rgba(124,58,237,0.2)] backdrop-blur-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-105 ${
+            className={`mx-auto flex h-[44px] w-[46px] shrink-0 cursor-pointer items-center justify-center rounded-[17px] border-2 border-white bg-[radial-gradient(ellipse_80%_46%_at_25%_10%,#fff_0%,rgba(255,255,255,0)_68%),linear-gradient(155deg,#fff9ec_0%,#ffeef7_100%)] shadow-[inset_0_2px_0_#fff,0_10px_20px_-8px_rgba(236,72,153,0.28)] backdrop-blur-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-105 ${
               collapsed
                 ? "relative z-10 scale-100 opacity-100"
                 : "pointer-events-none absolute inset-x-0 top-0 scale-75 opacity-0"
@@ -532,20 +532,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <div
             aria-hidden={collapsed}
-            className={`sidebar-plan rounded-2xl border border-violet-200/80 p-2.5 backdrop-blur-md shadow-[inset_0_1.5px_0_#fff,0_10px_22px_-10px_rgba(91,33,182,0.18)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`sidebar-plan backdrop-blur-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               collapsed
                 ? "pointer-events-none translate-y-2 scale-95 opacity-0"
                 : "translate-y-0 scale-100 opacity-100"
             }`}
           >
-            <div className="flex items-center gap-2 text-[12px] font-bold text-[#1E0E42] whitespace-nowrap">
+            <div className="flex items-center gap-2 text-[12px] font-bold text-[#240B52] whitespace-nowrap">
               <img
                 src="/images/crown-3d.png"
                 alt=""
                 aria-hidden="true"
                 className="h-7 w-7 object-contain shrink-0 drop-shadow-[0_4px_10px_rgba(245,158,11,0.38)]"
               />
-              <span>
+              <span className="jelly-text-display text-[13.5px]">
                 {user.planTier === "PRO"
                   ? "Pro Workspace"
                   : user.planTier === "ENTERPRISE"
@@ -553,14 +553,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : "Upgrade to Pro"}
               </span>
             </div>
-            <p className="mt-1 text-[10px] leading-tight text-[#5B438E]">
+            <p className="mt-1 text-[10px] font-medium leading-tight text-[#5B438E]">
               Unlock automation, AI tools and higher limits.
             </p>
             <button
               type="button"
               tabIndex={collapsed ? -1 : 0}
               onClick={() => setUpgradeOpen(true)}
-              className="cielora-upgrade-btn mt-2 flex w-full items-center justify-center gap-1.5 rounded-full py-2 text-[11.5px] font-bold text-white transition"
+              className="cielora-upgrade-btn jelly-text-btn mt-2.5 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full py-2 text-[12px] text-white"
             >
               <span>
                 {user.planTier === "STARTER" ? "Upgrade Now" : "Manage Plan"}

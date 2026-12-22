@@ -296,17 +296,19 @@ export function DashboardClient({
         (performance.deltas.sentPct ?? 0) >= 0
           ? "text-emerald-600"
           : "text-rose-600",
-      cardBg: "from-[#F5F0FF]/90 to-white/90 border-white",
-      iconBg: "bg-gradient-to-br from-[#8B5CF6] to-[#6D28D9] text-white",
+      cardBg: "jelly-card-violet",
+      iconBg:
+        "bg-[radial-gradient(ellipse_70%_42%_at_26%_14%,rgba(255,255,255,0.55)_0%,transparent_70%),linear-gradient(135deg,#a78bfa,#7c3aed)] text-white border-2 border-white shadow-[inset_0_2px_2px_rgba(255,255,255,0.55),0_8px_16px_-6px_rgba(124,58,237,0.42)]",
       icon: Send,
     },
     {
       label: "Delivered",
       value: formatNumber(performance.totals.delivered, user.locale),
       sub: `${performance.totals.deliveryRate}%`,
-      subTone: "text-emerald-600",
-      cardBg: "from-[#E8FCF1]/90 to-white/90 border-white",
-      iconBg: "bg-gradient-to-br from-[#10B981] to-[#059669] text-white",
+      subTone: "text-emerald-700",
+      cardBg: "jelly-card-mint",
+      iconBg:
+        "bg-[radial-gradient(ellipse_70%_42%_at_26%_14%,rgba(255,255,255,0.55)_0%,transparent_70%),linear-gradient(135deg,#34d399,#059669)] text-white border-2 border-white shadow-[inset_0_2px_2px_rgba(255,255,255,0.55),0_8px_16px_-6px_rgba(16,185,129,0.42)]",
       icon: CheckCircle2,
     },
     {
@@ -315,10 +317,11 @@ export function DashboardClient({
       sub: formatDelta(performance.deltas.clicksPct),
       subTone:
         (performance.deltas.clicksPct ?? 0) >= 0
-          ? "text-emerald-600"
-          : "text-rose-600",
-      cardBg: "from-[#EAF3FF]/90 to-white/90 border-white",
-      iconBg: "bg-gradient-to-br from-[#0EA5E9] to-[#2563EB] text-white",
+          ? "text-emerald-700"
+          : "text-rose-700",
+      cardBg: "jelly-card-sky",
+      iconBg:
+        "bg-[radial-gradient(ellipse_70%_42%_at_26%_14%,rgba(255,255,255,0.55)_0%,transparent_70%),linear-gradient(135deg,#38bdf8,#2563eb)] text-white border-2 border-white shadow-[inset_0_2px_2px_rgba(255,255,255,0.55),0_8px_16px_-6px_rgba(37,99,235,0.42)]",
       icon: MousePointerClick,
     },
     {
@@ -327,10 +330,11 @@ export function DashboardClient({
       sub: formatDelta(performance.deltas.leadsPct),
       subTone:
         (performance.deltas.leadsPct ?? 0) >= 0
-          ? "text-emerald-600"
-          : "text-rose-600",
-      cardBg: "from-[#FFF6DB]/90 to-white/90 border-white",
-      iconBg: "bg-gradient-to-br from-[#F59E0B] to-[#EA580C] text-white",
+          ? "text-emerald-700"
+          : "text-rose-700",
+      cardBg: "jelly-card-amber",
+      iconBg:
+        "bg-[radial-gradient(ellipse_70%_42%_at_26%_14%,rgba(255,255,255,0.55)_0%,transparent_70%),linear-gradient(135deg,#fbbf24,#ea580c)] text-white border-2 border-white shadow-[inset_0_2px_2px_rgba(255,255,255,0.55),0_8px_16px_-6px_rgba(245,158,11,0.42)]",
       icon: Users,
     },
     {
@@ -343,10 +347,11 @@ export function DashboardClient({
       sub: formatDelta(performance.deltas.revenuePct),
       subTone:
         (performance.deltas.revenuePct ?? 0) >= 0
-          ? "text-emerald-600"
-          : "text-rose-600",
-      cardBg: "from-[#FFE8F2]/90 to-white/90 border-white",
-      iconBg: "bg-gradient-to-br from-[#FF3B8E] to-[#C026D3] text-white",
+          ? "text-emerald-700"
+          : "text-rose-700",
+      cardBg: "jelly-card-rose",
+      iconBg:
+        "bg-[radial-gradient(ellipse_70%_42%_at_26%_14%,rgba(255,255,255,0.55)_0%,transparent_70%),linear-gradient(135deg,#ff4ca6,#c026d3)] text-white border-2 border-white shadow-[inset_0_2px_2px_rgba(255,255,255,0.55),0_8px_16px_-6px_rgba(236,72,153,0.42)]",
       currencyBadge: currencyMeta.symbol,
     },
   ];
@@ -446,69 +451,88 @@ export function DashboardClient({
         </div>
       </GooSurface>
 
-      {/* 2. 6 Wet-Glass Quick Module Shortcut Cards */}
+      {/* 2. 6 Candy Jelly Quick Module Shortcut Cards */}
       <section aria-label="Quick module shortcuts">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-          {QUICK_MODULES.map((mod) => (
-            <Link
-              key={mod.id}
-              href={mod.href}
-              className="group relative overflow-hidden rounded-[24px] border border-white/90 bg-white/75 p-4 shadow-[0_10px_28px_-14px_rgba(31,15,66,0.14)] backdrop-blur-md transition-all duration-300 hover:-translate-y-1 hover:bg-white/90 hover:shadow-[0_18px_36px_-14px_rgba(31,15,66,0.2)]"
-            >
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full opacity-45 blur-xl transition-opacity group-hover:opacity-75"
-                style={{ backgroundColor: mod.palette.spot }}
-              />
-              <div className="relative flex items-center justify-between">
+          {QUICK_MODULES.map((mod) => {
+            const jellyCardClass =
+              mod.id === "campaigns"
+                ? "jelly-card-rose"
+                : mod.id === "social"
+                  ? "jelly-card-lime"
+                  : mod.id === "ads"
+                    ? "jelly-card-sky"
+                    : mod.id === "messaging"
+                      ? "jelly-card-mint"
+                      : mod.id === "leads"
+                        ? "jelly-card-amber"
+                        : "jelly-card-violet";
+            return (
+              <Link
+                key={mod.id}
+                href={mod.href}
+                className={`${jellyCardClass} group overflow-hidden rounded-[26px] p-4 transition-all duration-300 ease-[cubic-bezier(0.22,1.35,0.36,1)] hover:-translate-y-1.5 hover:scale-[1.015] active:scale-[0.98]`}
+              >
+                {/* Top-left glossy specular streak */}
                 <span
-                  className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/90 shadow-sm transition-transform duration-300 group-hover:scale-110"
-                  style={{
-                    background: `linear-gradient(145deg, ${mod.palette.wall}, ${mod.palette.spot})`,
-                  }}
-                >
-                  <BestIcon
-                    icon={mod.icon}
-                    className="h-6 w-6"
-                    accentA={mod.palette.jellyA}
-                    accentB={mod.palette.jellyB}
-                  />
-                </span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-full border border-white/90 bg-white/85 text-slate-500 transition-colors group-hover:bg-slate-900 group-hover:text-white">
-                  <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
-                </span>
-              </div>
-              <h3 className="relative mt-3 font-display text-sm font-black tracking-tight text-slate-900">
-                {mod.title}
-              </h3>
-              <p className="relative mt-0.5 text-[11px] leading-snug text-slate-600">
-                {mod.desc}
-              </p>
-            </Link>
-          ))}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-4 top-2 h-2 w-12 rounded-full bg-white/85 blur-[0.5px]"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full opacity-55 blur-xl transition-opacity group-hover:opacity-85"
+                  style={{ backgroundColor: mod.palette.spot }}
+                />
+                <div className="relative flex items-center justify-between">
+                  <span
+                    className="flex h-12 w-12 items-center justify-center rounded-[18px] border-2 border-white shadow-[inset_0_2.5px_2px_rgba(255,255,255,0.85),0_8px_16px_-6px_rgba(36,11,82,0.22)] transition-transform duration-300 ease-[cubic-bezier(0.22,1.4,0.36,1)] group-hover:scale-110 group-hover:-rotate-3"
+                    style={{
+                      background: `radial-gradient(ellipse 72% 45% at 24% 12%, rgba(255,255,255,0.92) 0%, transparent 68%), linear-gradient(145deg, ${mod.palette.wall}, ${mod.palette.spot})`,
+                    }}
+                  >
+                    <BestIcon
+                      icon={mod.icon}
+                      className="h-6 w-6"
+                      accentA={mod.palette.jellyA}
+                      accentB={mod.palette.jellyB}
+                    />
+                  </span>
+                  <span className="jelly-btn-icon flex h-7 w-7 items-center justify-center rounded-full text-[#3B2173] transition-transform duration-200 group-hover:scale-110">
+                    <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
+                  </span>
+                </div>
+                <h3 className="jelly-text-display relative mt-3 text-[15px] text-[#240B52]">
+                  {mod.title}
+                </h3>
+                <p className="relative mt-0.5 text-[11px] font-medium leading-snug text-[#4C2C82]">
+                  {mod.desc}
+                </p>
+              </Link>
+            );
+          })}
         </div>
       </section>
 
       {/* 3. Row 1: Marketing Performance (8 cols) + Campaign Overview (4 cols) */}
       <section className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-12">
-        {/* Marketing Performance Glass Card */}
-        <div className="xl:col-span-8 rounded-[28px] border border-white/90 bg-white/80 p-5 shadow-[0_14px_34px_-16px_rgba(31,15,66,0.14)] backdrop-blur-lg">
+        {/* Marketing Performance Jelly Card */}
+        <div className="jelly-surface xl:col-span-8 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <span
-                className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white shadow-xs"
+                className="flex h-11 w-11 items-center justify-center rounded-[18px] border-2 border-white shadow-[inset_0_2.5px_2px_rgba(255,255,255,0.85),0_8px_16px_-6px_rgba(124,58,237,0.28)]"
                 style={{
-                  background: `linear-gradient(145deg, ${palette.wall}, ${palette.spot})`,
+                  background: `radial-gradient(ellipse 72% 45% at 24% 12%, rgba(255,255,255,0.92) 0%, transparent 68%), linear-gradient(145deg, #f3e8ff, #e9d5ff)`,
                   color: palette.accent,
                 }}
               >
-                <BarChart2 className="h-5 w-5" strokeWidth={2} />
+                <BarChart2 className="h-5 w-5" strokeWidth={2.3} />
               </span>
-              <h2 className="font-display text-base font-black text-slate-900 sm:text-lg">
+              <h2 className="jelly-text-display text-[19px] text-[#240B52] sm:text-[21px]">
                 Marketing Performance
               </h2>
               {loadingPerf && (
-                <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-bold text-violet-600 shadow-2xs">
+                <span className="rounded-full border border-white bg-violet-100/90 px-2.5 py-0.5 text-[11px] font-bold text-violet-700 shadow-2xs">
                   Syncing...
                 </span>
               )}
@@ -520,9 +544,9 @@ export function DashboardClient({
                 aria-label="Analytics time range"
                 aria-expanded={rangeMenuOpen}
                 onClick={() => setRangeMenuOpen((v) => !v)}
-                className="inline-flex items-center gap-2 rounded-full border border-white/90 bg-white/90 px-4 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-white focus:outline-none"
+                className="jelly-pill inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs text-[#240B52] focus:outline-none"
               >
-                <Calendar className="h-4 w-4 text-slate-500" />
+                <Calendar className="h-4 w-4 text-violet-600" />
                 <span>
                   {range === "7d"
                     ? "Last 7 Days"
@@ -532,10 +556,10 @@ export function DashboardClient({
                         ? "This Year"
                         : "Last 30 Days"}
                 </span>
-                <ChevronDown className="h-4 w-4 text-slate-500" />
+                <ChevronDown className="h-4 w-4 text-violet-600" />
               </button>
               {rangeMenuOpen && (
-                <div className="absolute right-0 top-11 z-20 w-40 rounded-2xl border border-white/90 bg-white/95 p-1.5 shadow-xl backdrop-blur-md">
+                <div className="jelly-surface absolute right-0 top-12 z-20 w-44 rounded-[22px] p-1.5 backdrop-blur-md">
                   {[
                     { value: "7d", label: "Last 7 Days" },
                     { value: "30d", label: "Last 30 Days" },
@@ -549,10 +573,10 @@ export function DashboardClient({
                         setRange(opt.value);
                         setRangeMenuOpen(false);
                       }}
-                      className={`block w-full rounded-xl px-3 py-1.5 text-left text-xs font-bold ${
+                      className={`block w-full cursor-pointer rounded-full px-3.5 py-1.5 text-left text-xs transition ${
                         range === opt.value
-                          ? "bg-slate-900 text-white"
-                          : "text-slate-700 hover:bg-slate-100"
+                          ? "jelly-pill-active"
+                          : "font-bold text-[#3B2173] hover:bg-white/80"
                       }`}
                     >
                       {opt.label}
@@ -563,33 +587,35 @@ export function DashboardClient({
             </div>
           </div>
 
-          {/* 5 Wet-Glass KPI Capsules */}
-          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+          {/* 5 Candy Jelly KPI Pods */}
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {kpiCards.map((card) => {
               const Icon = card.icon;
               return (
                 <div
                   key={card.label}
-                  className={`flex flex-col justify-between rounded-2xl border bg-gradient-to-br ${card.cardBg} px-3 py-2.5 shadow-xs`}
+                  className={`${card.cardBg} flex flex-col justify-between rounded-[22px] px-3.5 py-3 transition-transform duration-200 hover:-translate-y-0.5`}
                 >
                   <div className="flex items-center justify-between gap-1.5">
                     <span
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black shadow-sm ${card.iconBg}`}
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-black ${card.iconBg}`}
                     >
                       {card.currencyBadge ? (
                         card.currencyBadge
                       ) : Icon ? (
-                        <Icon className="h-3.5 w-3.5" strokeWidth={2.3} />
+                        <Icon className="h-3.5 w-3.5" strokeWidth={2.4} />
                       ) : null}
                     </span>
-                    <span className={`text-[10.5px] font-extrabold ${card.subTone}`}>
+                    <span
+                      className={`rounded-full border border-white bg-white/85 px-2 py-0.5 text-[10px] font-extrabold shadow-2xs ${card.subTone}`}
+                    >
                       {card.sub}
                     </span>
                   </div>
-                  <div className="mt-2 font-display text-lg font-black leading-none tracking-tight text-slate-900 tabular-nums">
+                  <div className="mt-2.5 font-display text-[20px] leading-none tracking-tight text-[#240B52] tabular-nums">
                     {card.value}
                   </div>
-                  <div className="mt-1 text-[11px] font-bold leading-tight text-slate-600">
+                  <div className="mt-1 text-[11px] font-bold leading-tight text-[#4C2C82]">
                     {card.label}
                   </div>
                 </div>
@@ -607,19 +633,19 @@ export function DashboardClient({
           </div>
         </div>
 
-        {/* Campaign Overview Donut Glass Card */}
-        <div className="xl:col-span-4 flex flex-col justify-center rounded-[28px] border border-white/90 bg-white/80 p-5 shadow-[0_14px_34px_-16px_rgba(31,15,66,0.14)] backdrop-blur-lg">
+        {/* Campaign Overview Donut Jelly Card */}
+        <div className="jelly-surface xl:col-span-4 flex flex-col justify-center p-5">
           <div className="flex items-center gap-3">
             <span
-              className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white shadow-xs"
+              className="flex h-11 w-11 items-center justify-center rounded-[18px] border-2 border-white shadow-[inset_0_2.5px_2px_rgba(255,255,255,0.85),0_8px_16px_-6px_rgba(124,58,237,0.28)]"
               style={{
-                background: `linear-gradient(145deg, ${palette.wall}, ${palette.spot})`,
+                background: `radial-gradient(ellipse 72% 45% at 24% 12%, rgba(255,255,255,0.92) 0%, transparent 68%), linear-gradient(145deg, #f3e8ff, #e9d5ff)`,
                 color: palette.accent,
               }}
             >
-              <Target className="h-5 w-5" strokeWidth={2} />
+              <Target className="h-5 w-5" strokeWidth={2.3} />
             </span>
-            <h2 className="font-display text-base font-black text-slate-900 sm:text-lg">
+            <h2 className="jelly-text-display text-[19px] text-[#240B52] sm:text-[21px]">
               Campaign Overview
             </h2>
           </div>
@@ -632,14 +658,14 @@ export function DashboardClient({
 
       {/* 4. Row 2: Recent Campaigns (8 cols) + Cielora Jelly AI Assistant (4 cols) */}
       <section className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-12">
-        {/* Recent Campaigns Glass Table */}
-        <div className="xl:col-span-8 rounded-[28px] border border-white/90 bg-white/80 p-5 shadow-[0_14px_34px_-16px_rgba(31,15,66,0.14)] backdrop-blur-lg">
-          <div className="flex items-center justify-between">
+        {/* Recent Campaigns Jelly Table */}
+        <div className="jelly-surface xl:col-span-8 p-5">
+          <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <span
-                className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white shadow-xs"
+                className="flex h-11 w-11 items-center justify-center rounded-[18px] border-2 border-white shadow-[inset_0_2.5px_2px_rgba(255,255,255,0.85),0_8px_16px_-6px_rgba(236,72,153,0.26)]"
                 style={{
-                  background: `linear-gradient(145deg, ${palette.wall}, ${palette.spot})`,
+                  background: `radial-gradient(ellipse 72% 45% at 24% 12%, rgba(255,255,255,0.92) 0%, transparent 68%), linear-gradient(145deg, #fff1f7, #fce7f3)`,
                   color: palette.accent,
                 }}
               >
@@ -650,15 +676,14 @@ export function DashboardClient({
                   accentB={palette.jellyB}
                 />
               </span>
-              <h2 className="font-display text-base font-black text-slate-900 sm:text-lg">
+              <h2 className="jelly-text-display text-[19px] text-[#240B52] sm:text-[21px]">
                 Recent Campaigns
               </h2>
             </div>
 
             <Link
               href="/campaigns"
-              className="inline-flex items-center gap-1 rounded-full bg-white/90 px-3 py-1.5 text-xs font-extrabold shadow-2xs transition hover:bg-white"
-              style={{ color: palette.accent }}
+              className="jelly-pill inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs text-violet-800"
             >
               <span>View All</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -666,11 +691,11 @@ export function DashboardClient({
           </div>
 
           {campaigns.length === 0 ? (
-            <div className="mt-4 rounded-3xl border border-dashed border-slate-300/80 bg-white/60 px-6 py-7 text-center">
-              <p className="font-display text-base font-black text-slate-800">
+            <div className="jelly-card-violet mt-4 rounded-[24px] px-6 py-7 text-center">
+              <p className="jelly-text-display text-[17px] text-[#240B52]">
                 Your workspace has no campaigns yet
               </p>
-              <p className="mx-auto mt-1 max-w-md text-xs text-slate-600">
+              <p className="mx-auto mt-1 max-w-md text-xs font-medium text-[#4C2C82]">
                 No dummy data is preloaded into your account. Create your first
                 real campaign to track deliveries, clicks, leads, and revenue in{" "}
                 {user.currency}.
@@ -773,12 +798,12 @@ export function DashboardClient({
                           <StatusBadge status={camp.status} />
                         </td>
                         <td className="relative whitespace-nowrap py-2 pl-1 text-right">
-                          <div className="inline-flex items-center gap-1">
+                          <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
                               title="View campaign details"
                               onClick={() => setDetailCampaign(camp)}
-                              className="rounded-lg p-1.5 text-slate-500 hover:bg-white hover:text-slate-900"
+                              className="jelly-btn-icon cursor-pointer rounded-full p-1.5 text-violet-700"
                             >
                               <Eye className="h-4 w-4" />
                             </button>
@@ -790,13 +815,13 @@ export function DashboardClient({
                                   cur === camp.id ? null : camp.id
                                 )
                               }
-                              className="rounded-lg p-1.5 text-slate-500 hover:bg-white hover:text-slate-900"
+                              className="jelly-btn-icon cursor-pointer rounded-full p-1.5 text-violet-700"
                             >
                               <MoreHorizontal className="h-4 w-4" />
                             </button>
                           </div>
                           {openMenuId === camp.id && (
-                            <div className="absolute right-0 top-10 z-20 w-40 rounded-2xl border border-white/90 bg-white/95 p-1.5 text-left shadow-xl backdrop-blur-md">
+                            <div className="jelly-surface absolute right-0 top-10 z-20 w-44 rounded-[20px] p-1.5 text-left backdrop-blur-md">
                               <button
                                 type="button"
                                 onClick={() => {
