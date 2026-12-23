@@ -14,7 +14,7 @@
       "requestMethod": "POST"
     },
     "bulk-message-dispatcher": {
-      "schedule": "*/5 * * * *",
+      "schedule": "*/15 * * * *",
       "path": "/api/messaging/cron",
       "requestMethod": "POST"
     }
