@@ -10,7 +10,7 @@ type Config = {
   version: string;
 };
 type Facebook = {
-  init(options: { appId: string; version: string; xfbml: boolean }): void;
+  init(options: { appId: string; version: string; cookie: boolean; xfbml: boolean }): void;
   login(
     callback: (response: { authResponse?: { code?: string } }) => void,
     options: object
@@ -49,7 +49,13 @@ const SESSION_EVENTS = [
   "ERROR",
 ] as const;
 
-export default function WhatsAppSignup({ onConnected }: { onConnected: () => void }) {
+export default function WhatsAppSignup({
+  onConnected,
+  onNeedsSelection,
+}: {
+  onConnected: () => void;
+  onNeedsSelection?: () => void;
+}) {
   const [config, setConfig] = useState<Config>();
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [ready, setReady] = useState(false);
@@ -66,6 +72,8 @@ export default function WhatsAppSignup({ onConnected }: { onConnected: () => voi
   const active = useRef<Attempt | undefined>(undefined);
   const connected = useRef(onConnected);
   connected.current = onConnected;
+  const needsSelectionRef = useRef(onNeedsSelection);
+  needsSelectionRef.current = onNeedsSelection;
 
   const loadConfig = useCallback(async (signal?: AbortSignal) => {
     setLoadingConfig(true);
@@ -144,6 +152,7 @@ export default function WhatsAppSignup({ onConnected }: { onConnected: () => voi
       const trustedOrigins = [
         "https://www.facebook.com",
         "https://web.facebook.com",
+        "https://business.facebook.com",
       ];
       if (!attempt || !trustedOrigins.includes(event.origin)) return;
       let message: SignupSessionMessage;
@@ -205,8 +214,9 @@ export default function WhatsAppSignup({ onConnected }: { onConnected: () => voi
     setError(message);
   }
 
-  async function finish(attempt: Attempt) {
-    if (active.current !== attempt || !attempt.code || !attempt.wabaId) return;
+  async function finish(attempt: Attempt, allowMissingWaba = false) {
+    if (active.current !== attempt || !attempt.code) return;
+    if (!attempt.wabaId && !allowMissingWaba) return;
     clearTimeout(attempt.timer);
     active.current = undefined;
     setPhase("saving");
@@ -215,16 +225,28 @@ export default function WhatsAppSignup({ onConnected }: { onConnected: () => voi
       const res = await fetch("/api/integrations/whatsapp/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, wabaId, phoneNumberId }),
+        body: JSON.stringify({
+          code,
+          ...(wabaId ? { wabaId } : {}),
+          ...(phoneNumberId ? { phoneNumberId } : {}),
+        }),
         signal: AbortSignal.timeout(30000),
       });
+      const result = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const result = await res.json();
         throw new Error(result.error ?? "Unable to save the WhatsApp connection.");
       }
       setBusy(false);
       setPhase("signup");
       setError("");
+      if (result.needsSelection) {
+        if (needsSelectionRef.current) {
+          needsSelectionRef.current();
+        } else {
+          window.location.href = "/integrations?wa_oauth=select";
+        }
+        return;
+      }
       connected.current();
     } catch (err) {
       fail(err instanceof Error ? err.message : "Unable to save the connection.");
@@ -258,11 +280,14 @@ export default function WhatsAppSignup({ onConnected }: { onConnected: () => voi
             );
           }
           clearTimeout(attempt.timer);
-          attempt.timer = window.setTimeout(
-            () => fail("Facebook did not send the WhatsApp account ID back. Retry signup or use Enter credentials manually."),
-            20000
-          );
-          void finish(attempt);
+          if (attempt.wabaId) {
+            void finish(attempt);
+          } else {
+            // Wait briefly for postMessage; if the popup dropped postMessage, auto-discover via server
+            attempt.timer = window.setTimeout(() => {
+              void finish(attempt, true);
+            }, 3500);
+          }
         },
         {
           config_id: config.configId,
@@ -291,6 +316,7 @@ export default function WhatsAppSignup({ onConnected }: { onConnected: () => voi
             sdk.current?.init({
               appId: config.appId,
               version: config.version,
+              cookie: true,
               xfbml: false,
             });
             setReady(Boolean(sdk.current));
@@ -346,26 +372,48 @@ export default function WhatsAppSignup({ onConnected }: { onConnected: () => voi
           )}
         </div>
       )}
-      <button
-        type="button"
-        disabled={!ready || busy || loadingConfig || !originInfo.isHttps}
-        onClick={launch}
-        className="cielora-gradient-btn rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
-      >
-        {busy
-          ? phase === "saving"
-            ? "Saving connection…"
-            : "Waiting for Meta…"
-          : !originInfo.isHttps
-            ? "HTTPS required for Facebook Login"
-            : loadingConfig
-              ? "Loading Meta setup…"
-              : "Continue with Facebook"}
-      </button>
-      {originInfo.isHttps && config && (
-        <p className="text-[11px] text-slate-500">
-          Meta App ID <span className="font-mono font-semibold text-slate-700">{config.appId}</span>: ensure{" "}
-          <span className="font-mono">{originInfo.origin}</span> is listed under Allowed Domains for the JavaScript SDK, and disable ad/tracker blockers (e.g., Brave Shields) if the popup does not complete.
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        {originInfo.isHttps ? (
+          <a
+            href="/api/integrations/meta/oauth/start?flow=whatsapp"
+            className="inline-flex flex-1 items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+          >
+            Continue with Facebook
+          </a>
+        ) : (
+          <button
+            type="button"
+            disabled
+            className="inline-flex flex-1 items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+          >
+            HTTPS required for Facebook Login
+          </button>
+        )}
+        {originInfo.isHttps && config && (
+          <button
+            type="button"
+            disabled={!ready || busy || loadingConfig}
+            onClick={launch}
+            className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+          >
+            {busy
+              ? phase === "saving"
+                ? "Saving…"
+                : "Waiting…"
+              : loadingConfig
+                ? "Loading popup…"
+                : "Try Popup Instead"}
+          </button>
+        )}
+      </div>
+      {originInfo.isHttps && (
+        <p className="text-[11px] leading-relaxed text-slate-500">
+          {config ? (
+            <>
+              App ID <span className="font-mono font-semibold text-slate-700">{config.appId}</span> ·{" "}
+            </>
+          ) : null}
+          <strong>Continue with Facebook</strong> uses a full-page redirect back to your callback URL (no pop-ups required). Use <em>Try Popup Instead</em> only if you need the Coexistence popup window.
         </p>
       )}
       {loadingConfig && (

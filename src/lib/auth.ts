@@ -42,7 +42,7 @@ export class AuthRequiredError extends Error {
   }
 }
 
-function shouldSetSecureCookie(request?: NextRequest | Request): boolean {
+export function shouldSetSecureCookie(request?: NextRequest | Request): boolean {
   if (process.env.NODE_ENV !== "production") {
     return false;
   }

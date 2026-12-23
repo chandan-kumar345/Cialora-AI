@@ -33,6 +33,11 @@ const previewSchema = z.object({
     approvedReply: z.string().min(2).max(1024),
     isActive: z.boolean(),
   })).max(30).optional(),
+  conversationHistory: z.array(z.object({
+    role: z.enum(["customer", "business"]),
+    text: z.string().min(1).max(1000),
+    timestampMs: z.number().finite().optional(),
+  })).max(20).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -71,6 +76,7 @@ export async function POST(request: NextRequest) {
       examples: input.examples
         ? input.examples.filter((example) => example.isActive)
         : storedExamples,
+      conversationHistory: input.conversationHistory,
     });
     return apiOk(result);
   });

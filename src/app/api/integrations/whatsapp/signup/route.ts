@@ -3,12 +3,17 @@ import { z } from "zod";
 import { extractRequestMeta, withProtectedRoute, writeAuditLog } from "@/lib/auth";
 import { encryptSecret, maskSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
+import {
+  META_OAUTH_SESSION_TTL_MS,
+  discoverWhatsAppNumbers,
+  readMetaGraphError,
+} from "@/lib/meta-oauth";
 import { apiError, apiOk } from "@/lib/security";
 
 const id = z.string().regex(/^\d{1,32}$/);
 const signup = z.object({
   code: z.string().min(1).max(8192),
-  wabaId: id,
+  wabaId: id.optional(),
   phoneNumberId: id.optional(),
 });
 
@@ -41,36 +46,6 @@ export async function GET(request: NextRequest) {
   });
 }
 
-async function readMetaError(response: Response, secretToRedact?: string): Promise<string> {
-  try {
-    const json = (await response.json()) as {
-      error?: {
-        message?: unknown;
-        error_user_msg?: unknown;
-        code?: unknown;
-        error_subcode?: unknown;
-      };
-    };
-    const msg =
-      (typeof json?.error?.error_user_msg === "string" && json.error.error_user_msg.trim()) ||
-      (typeof json?.error?.message === "string" && json.error.message.trim()) ||
-      "";
-    const codes = [
-      json?.error?.code !== undefined ? `code ${json.error.code}` : "",
-      json?.error?.error_subcode !== undefined ? `subcode ${json.error.error_subcode}` : "",
-    ]
-      .filter(Boolean)
-      .join(", ");
-    const text = [codes, msg].filter(Boolean).join(": ");
-    if (!text) return "";
-    return (secretToRedact ? text.replaceAll(secretToRedact, "[redacted]") : text)
-      .replace(/\s+/g, " ")
-      .slice(0, 220);
-  } catch {
-    return "";
-  }
-}
-
 export async function POST(request: NextRequest) {
   return withProtectedRoute(request, async ({ user }) => {
     if (!request.headers.get("content-type")?.startsWith("application/json")) {
@@ -83,19 +58,29 @@ export async function POST(request: NextRequest) {
         503
       );
     }
-    const { code, wabaId, phoneNumberId: requestedPhoneNumberId } = signup.parse(await request.json());
+    const {
+      code,
+      wabaId: requestedWabaId,
+      phoneNumberId: requestedPhoneNumberId,
+    } = signup.parse(await request.json());
     const graph = "https://graph.facebook.com/" + config.version;
     let token: string;
+    let wabaId = requestedWabaId || "";
     let phoneNumberId = requestedPhoneNumberId;
     let displayLabel = "WhatsApp Cloud API";
     try {
       const exchange = await fetch(graph + "/oauth/access_token", {
         method: "POST",
-        body: new URLSearchParams({ client_id: config.appId, client_secret: process.env.META_APP_SECRET!, code }),
-        cache: "no-store", signal: AbortSignal.timeout(15000),
+        body: new URLSearchParams({
+          client_id: config.appId,
+          client_secret: process.env.META_APP_SECRET!,
+          code,
+        }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000),
       });
       if (!exchange.ok) {
-        const detail = await readMetaError(exchange, process.env.META_APP_SECRET);
+        const detail = await readMetaGraphError(exchange, process.env.META_APP_SECRET);
         return apiError(
           `Meta declined the signup code${detail ? ` (${detail})` : ""}. Restart Facebook signup.`,
           400
@@ -106,47 +91,50 @@ export async function POST(request: NextRequest) {
         return apiError("Meta did not return an access token.", 502);
       }
       token = result.access_token;
-      const numbers = new URL(graph + "/" + wabaId + "/phone_numbers");
-      numbers.searchParams.set("fields", "id,display_phone_number,verified_name");
-      numbers.searchParams.set("limit", "100");
-      const seen = new Set<string>();
-      for (;;) {
-        const response = await fetch(numbers, {
-          headers: { Authorization: "Bearer " + token }, cache: "no-store", signal: AbortSignal.timeout(15000),
-        });
-        if (!response.ok) {
-          const detail = await readMetaError(response, token);
-          return apiError(
-            `Meta could not verify access to this WhatsApp account${detail ? ` (${detail})` : ""}.`,
-            400
-          );
-        }
-        const page = await response.json();
-        if (Array.isArray(page.data)) {
-          const candidates = page.data as Array<{ id: string; display_phone_number?: string; verified_name?: string }>;
-          const selected = phoneNumberId
-            ? candidates.find((phone) => phone.id === phoneNumberId)
-            : candidates.length === 1 ? candidates[0] : undefined;
-          if (selected) {
-            phoneNumberId = selected.id;
-            const phoneLabel = [selected.verified_name, selected.display_phone_number]
-              .filter(Boolean)
-              .join(" · ");
-            if (phoneLabel) displayLabel = phoneLabel.slice(0, 100);
-            break;
-          }
-          if (!phoneNumberId && candidates.length > 1) {
-            return apiError("Select a WhatsApp phone number in Meta signup and try again.", 400);
-          }
-        }
-        const after = page.paging?.cursors?.after;
-        if (!page.paging?.next || typeof after !== "string" || seen.has(after)) {
-          return apiError("The selected phone number could not be verified for this WhatsApp account.", 400);
-        }
-        seen.add(after);
-        numbers.searchParams.set("after", after);
+
+      // Resolve WABA + phone number directly from postMessage IDs when present,
+      // or automatically via /debug_token + /me/businesses if the popup dropped postMessage.
+      const discovered = await discoverWhatsAppNumbers({
+        graphBase: graph,
+        appId: config.appId,
+        appSecret: process.env.META_APP_SECRET!,
+        accessToken: token,
+        preferredWabaId: requestedWabaId,
+        preferredPhoneNumberId: requestedPhoneNumberId,
+      });
+
+      if (discovered.numbers.length === 0) {
+        return apiError(
+          `Could not find a WhatsApp Business phone number on this login${
+            discovered.errorDetail ? ` (${discovered.errorDetail})` : ""
+          }. Ensure your Meta App has whatsapp_business_management & whatsapp_business_messaging access.`,
+          400
+        );
       }
-      if (!phoneNumberId) return apiError("The WhatsApp phone number could not be resolved.", 400);
+
+      if (discovered.numbers.length > 1) {
+        await prisma.metaOAuthSession.deleteMany({ where: { userId: user.id } });
+        const session = await prisma.metaOAuthSession.create({
+          data: {
+            userId: user.id,
+            encryptedPayload: encryptSecret(
+              JSON.stringify({
+                pages: [],
+                adAccounts: [],
+                whatsappNumbers: discovered.numbers,
+              })
+            ),
+            expiresAt: new Date(Date.now() + META_OAUTH_SESSION_TTL_MS),
+          },
+          select: { id: true },
+        });
+        return apiOk({ needsSelection: true, sessionId: session.id });
+      }
+
+      const selected = discovered.numbers[0];
+      wabaId = selected.wabaId;
+      phoneNumberId = selected.phoneNumberId;
+      displayLabel = selected.displayLabel;
 
       const subscribe = await fetch(graph + "/" + wabaId + "/subscribed_apps", {
         method: "POST",
@@ -155,7 +143,7 @@ export async function POST(request: NextRequest) {
         signal: AbortSignal.timeout(15000),
       });
       if (!subscribe.ok) {
-        const detail = await readMetaError(subscribe, token);
+        const detail = await readMetaGraphError(subscribe, token);
         return apiError(
           `Meta could not subscribe this WhatsApp account to webhooks${detail ? ` (${detail})` : ""}. Check the app’s webhook setup and permissions, then retry.`,
           502
@@ -181,8 +169,17 @@ export async function POST(request: NextRequest) {
     }
     const data = {
       providerAccountId: phoneNumberId,
-      encryptedConfig: encryptSecret(JSON.stringify({ apiKey: token, accountId: phoneNumberId, wabaId, solutionId: config.solutionId })),
-      configPreview: maskSecret(token), lastSyncedAt: new Date(), status: "CONNECTED",
+      encryptedConfig: encryptSecret(
+        JSON.stringify({
+          apiKey: token,
+          accountId: phoneNumberId,
+          wabaId,
+          solutionId: config.solutionId,
+        })
+      ),
+      configPreview: maskSecret(token),
+      lastSyncedAt: new Date(),
+      status: "CONNECTED",
     };
     try {
       await prisma.integrationConnection.upsert({
@@ -204,8 +201,14 @@ export async function POST(request: NextRequest) {
       }
       throw error;
     }
-    await writeAuditLog({ userId: user.id, actorEmail: user.email, action: "INTEGRATION_CONNECTED",
-      entityType: "IntegrationConnection", entityId: provider, ...extractRequestMeta(request) });
+    await writeAuditLog({
+      userId: user.id,
+      actorEmail: user.email,
+      action: "INTEGRATION_CONNECTED",
+      entityType: "IntegrationConnection",
+      entityId: provider,
+      ...extractRequestMeta(request),
+    });
     return apiOk({ connected: true });
   });
 }

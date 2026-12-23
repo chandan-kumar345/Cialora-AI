@@ -3,33 +3,37 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   BarChart2,
   Calendar,
   Check,
   CheckCircle2,
-  Flag,
+  ChevronDown,
+  Copy,
   HelpCircle,
-  Image as ImageIcon,
   KeyRound,
   Layers,
   LayoutGrid,
+  Link2,
   Lock,
+  Mail,
+  Megaphone,
+  MessageCircle,
   MoreHorizontal,
-  Pencil,
-  Play,
   Plus,
   RefreshCw,
   Rocket,
+  Search,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Trash2,
-  Users,
+  Webhook,
   X,
   Zap,
 } from "lucide-react";
-import { StatusBadge } from "@/components/ChannelBadge";
 import {
   FacebookBrandBadge,
   InstagramBrandBadge,
@@ -50,8 +54,7 @@ interface IntegrationItem {
   lastSyncedAt: string | null;
 }
 
-type IntegrationTab = "connected" | "add";
-type MetaFlowStep = 1 | 2 | 3;
+type FilterKey = "all" | "connected" | "social" | "messaging" | "ads" | "dev";
 
 interface MetaOAuthPageOption {
   id: string;
@@ -75,40 +78,304 @@ interface MetaOAuthAdAccountOption {
   spendCap: string | null;
 }
 
+interface MetaOAuthWhatsAppOption {
+  wabaId: string;
+  phoneNumberId: string;
+  displayPhoneNumber: string | null;
+  verifiedName: string | null;
+  displayLabel: string;
+}
+
+interface ProviderMeta {
+  group: "social" | "messaging" | "ads" | "dev";
+  methodLabel: string;
+  methodTone: "oauth" | "key" | "webhook";
+  highlights: string[];
+  setupHint: string;
+  labelPlaceholder: string;
+  keyLabel: string;
+  keyPlaceholder: string;
+  accountLabel: string;
+  accountPlaceholder: string;
+  accountOptional: boolean;
+  ctaLabel: string;
+}
+
+const PROVIDER_META: Record<string, ProviderMeta> = {
+  INSTAGRAM: {
+    group: "social",
+    methodLabel: "Meta OAuth",
+    methodTone: "oauth",
+    highlights: ["Schedule Posts, Reels & Stories", "Track reach, likes & engagement"],
+    setupHint: "Requires an Instagram Business or Creator account linked to a Facebook Page.",
+    labelPlaceholder: "@your_business",
+    keyLabel: "Page Access Token",
+    keyPlaceholder: "Paste long-lived Meta Page Access Token",
+    accountLabel: "Instagram Business Account ID",
+    accountPlaceholder: "17841400000000000",
+    accountOptional: false,
+    ctaLabel: "Connect Instagram",
+  },
+  FACEBOOK: {
+    group: "social",
+    methodLabel: "Meta OAuth",
+    methodTone: "oauth",
+    highlights: ["Auto-publish feed posts & Reels", "Sync page comments & insights"],
+    setupHint: "Sign in with a Facebook account that manages your business Page.",
+    labelPlaceholder: "Your Business Page",
+    keyLabel: "Page Access Token",
+    keyPlaceholder: "Paste long-lived Meta Page Access Token",
+    accountLabel: "Facebook Page ID",
+    accountPlaceholder: "100000000000000",
+    accountOptional: false,
+    ctaLabel: "Connect Facebook",
+  },
+  WHATSAPP_CLOUD: {
+    group: "messaging",
+    methodLabel: "Meta OAuth / Token",
+    methodTone: "oauth",
+    highlights: ["Official Cloud API & AI auto-replies", "Automatic webhook subscription"],
+    setupHint: "Prefer QR login instead of Meta Cloud API? Link your phone under Automation → Connect.",
+    labelPlaceholder: "Main Business Number",
+    keyLabel: "Permanent System User Token",
+    keyPlaceholder: "EAAG...",
+    accountLabel: "WhatsApp Phone Number ID",
+    accountPlaceholder: "105000000000000",
+    accountOptional: false,
+    ctaLabel: "Connect WhatsApp",
+  },
+  TWILIO_SMS: {
+    group: "messaging",
+    methodLabel: "API Key",
+    methodTone: "key",
+    highlights: ["Send SMS campaigns in 180+ countries", "Track delivery statuses globally"],
+    setupHint: "Find your Auth Token and Account SID in the Twilio Console dashboard.",
+    labelPlaceholder: "Twilio Production",
+    keyLabel: "Auth Token / API Key",
+    keyPlaceholder: "Enter Twilio Auth Token",
+    accountLabel: "Account SID",
+    accountPlaceholder: "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    accountOptional: true,
+    ctaLabel: "Connect Twilio",
+  },
+  META_MARKETING: {
+    group: "ads",
+    methodLabel: "Meta OAuth / Token",
+    methodTone: "oauth",
+    highlights: ["Sync live ad spend & conversions", "Manage FB & IG paid campaigns"],
+    setupHint: "Use Facebook OAuth to pick your Ad Account automatically, or paste a Marketing API token.",
+    labelPlaceholder: "Main Meta Ad Account",
+    keyLabel: "Marketing API Access Token",
+    keyPlaceholder: "Paste long-lived Meta user/system token",
+    accountLabel: "Meta Ad Account ID",
+    accountPlaceholder: "act_1234567890",
+    accountOptional: false,
+    ctaLabel: "Connect Meta Ads",
+  },
+  GOOGLE_ADS: {
+    group: "ads",
+    methodLabel: "API Key",
+    methodTone: "key",
+    highlights: ["Search, Display & PMax reporting", "Compare cross-channel ROAS"],
+    setupHint: "Enter your Google Ads API developer token and optional Customer ID.",
+    labelPlaceholder: "Google Ads Production",
+    keyLabel: "Developer Token / OAuth Key",
+    keyPlaceholder: "Enter Google Ads token",
+    accountLabel: "Customer ID (optional)",
+    accountPlaceholder: "123-456-7890",
+    accountOptional: true,
+    ctaLabel: "Connect Google Ads",
+  },
+  SENDGRID_SMTP: {
+    group: "dev",
+    methodLabel: "API Key",
+    methodTone: "key",
+    highlights: ["Deliver bulk & lifecycle emails", "Keep secrets encrypted at rest"],
+    setupHint: "Generate a restricted Mail Send API key in SendGrid or enter your SMTP credential.",
+    labelPlaceholder: "SendGrid Primary",
+    keyLabel: "SendGrid API Key / SMTP Password",
+    keyPlaceholder: "SG.xxxxxxxx",
+    accountLabel: "Verified Sender Email / ID (optional)",
+    accountPlaceholder: "hello@yourcompany.com",
+    accountOptional: true,
+    ctaLabel: "Connect Email",
+  },
+  WEBHOOK: {
+    group: "dev",
+    methodLabel: "HTTPS Webhook",
+    methodTone: "webhook",
+    highlights: ["Stream real-time lead & campaign events", "HMAC-signed HTTPS payloads"],
+    setupHint: "Provide a signing secret and the public HTTPS endpoint that receives Cielora events.",
+    labelPlaceholder: "CRM Event Webhook",
+    keyLabel: "Signing Secret",
+    keyPlaceholder: "whsec_xxxxxxxx",
+    accountLabel: "Endpoint Label / Account ID (optional)",
+    accountPlaceholder: "prod-crm-hook",
+    accountOptional: true,
+    ctaLabel: "Add Webhook",
+  },
+};
+
+const GROUPS: Array<{
+  id: "social" | "messaging" | "ads" | "dev";
+  title: string;
+  subtitle: string;
+  icon: React.ComponentType<{ className?: string }>;
+  accent: string;
+}> = [
+  {
+    id: "social",
+    title: "Social Media Publishing",
+    subtitle: "Connect Instagram & Facebook via 1-click Meta OAuth to schedule Posts, Reels & Stories.",
+    icon: Sparkles,
+    accent: "bg-violet-100 text-violet-700",
+  },
+  {
+    id: "messaging",
+    title: "Messaging & Customer Chat",
+    subtitle: "Reply to customers via Official WhatsApp Cloud API or global SMS delivery.",
+    icon: MessageCircle,
+    accent: "bg-emerald-100 text-emerald-700",
+  },
+  {
+    id: "ads",
+    title: "Paid Advertising",
+    subtitle: "Sync spend, impressions, clicks & conversions from your ad accounts.",
+    icon: Megaphone,
+    accent: "bg-sky-100 text-sky-700",
+  },
+  {
+    id: "dev",
+    title: "Email & Developer Tools",
+    subtitle: "Send outbound emails and forward real-time workspace events to external systems.",
+    icon: Webhook,
+    accent: "bg-slate-200/80 text-slate-700",
+  },
+];
+
+const FILTER_OPTIONS: Array<{ key: FilterKey; label: string }> = [
+  { key: "all", label: "All" },
+  { key: "connected", label: "Connected" },
+  { key: "social", label: "Social" },
+  { key: "messaging", label: "Messaging" },
+  { key: "ads", label: "Paid Ads" },
+  { key: "dev", label: "Email & Dev" },
+];
+
 const META_OAUTH_ERROR_MESSAGES: Record<string, string> = {
   meta_not_configured:
     "Meta OAuth is not configured on the server yet (META_APP_ID / META_APP_SECRET missing).",
+  whatsapp_config_missing:
+    "META_LOGIN_CONFIG_ID is missing on the server. Add your Facebook Login for Business Configuration ID in Vercel env vars.",
   invalid_oauth_state:
     "Meta login security check expired. Please click Continue with Facebook again.",
   token_exchange_failed:
-    "Meta rejected the login code. Confirm https://cielora-ai.vercel.app/api/integrations/meta/oauth/callback is listed in Valid OAuth Redirect URIs in your Meta App.",
+    "Meta rejected the login code. Confirm your exact callback URL is saved under Valid OAuth Redirect URIs in your Meta App.",
   pages_fetch_failed:
     "Could not load your Facebook Pages. Make sure you granted pages_show_list and pages_read_engagement permissions.",
   no_facebook_pages_found:
     "No Facebook Pages were returned. You must be an Admin of a Facebook Page (with an Instagram Business/Creator account linked for IG posting).",
+  no_whatsapp_account_found:
+    "No WhatsApp Business phone number was found on this Meta login. Ensure your Meta App has whatsapp_business_management & whatsapp_business_messaging access and a WABA with a phone number selected.",
+  webhook_subscribe_failed:
+    "Meta authenticated your WhatsApp account, but could not subscribe it to webhooks. Verify webhook settings and permissions in Meta.",
+  number_claimed_by_other_workspace:
+    "This WhatsApp phone number is already connected to another workspace.",
   meta_unreachable:
     "Could not reach Meta Graph API right now. Please try again in a moment.",
   access_denied:
     "Facebook login was cancelled before granting permissions.",
 };
 
+function ProviderIcon({ provider, size = "md" }: { provider: string; size?: "sm" | "md" | "lg" }) {
+  if (provider === "INSTAGRAM") return <InstagramBrandBadge size={size} />;
+  if (provider === "FACEBOOK") return <FacebookBrandBadge size={size} />;
+
+  const box =
+    size === "sm"
+      ? "h-8 w-8 rounded-xl"
+      : size === "lg"
+        ? "h-12 w-12 rounded-2xl"
+        : "h-10 w-10 rounded-xl";
+  const ico = size === "sm" ? "h-4 w-4" : size === "lg" ? "h-6 w-6" : "h-5 w-5";
+
+  switch (provider) {
+    case "WHATSAPP_CLOUD":
+      return (
+        <span className={`inline-flex shrink-0 items-center justify-center bg-emerald-600 text-white shadow-xs ${box}`}>
+          <MessageCircle className={ico} />
+        </span>
+      );
+    case "META_MARKETING":
+      return (
+        <span className={`inline-flex shrink-0 items-center justify-center bg-sky-50 text-sky-700 ring-1 ring-sky-200 ${box}`}>
+          <BarChart2 className={ico} />
+        </span>
+      );
+    case "GOOGLE_ADS":
+      return (
+        <span className={`inline-flex shrink-0 items-center justify-center bg-amber-50 text-amber-700 ring-1 ring-amber-200 ${box}`}>
+          <Megaphone className={ico} />
+        </span>
+      );
+    case "SENDGRID_SMTP":
+      return (
+        <span className={`inline-flex shrink-0 items-center justify-center bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200 ${box}`}>
+          <Mail className={ico} />
+        </span>
+      );
+    case "TWILIO_SMS":
+      return (
+        <span className={`inline-flex shrink-0 items-center justify-center bg-rose-50 text-rose-700 ring-1 ring-rose-200 ${box}`}>
+          <Smartphone className={ico} />
+        </span>
+      );
+    default:
+      return (
+        <span className={`inline-flex shrink-0 items-center justify-center bg-slate-100 text-slate-700 ring-1 ring-slate-200 ${box}`}>
+          <Webhook className={ico} />
+        </span>
+      );
+  }
+}
+
+function MethodBadge({ meta }: { meta?: ProviderMeta }) {
+  if (!meta) return null;
+  const styles =
+    meta.methodTone === "oauth"
+      ? "bg-violet-50 text-violet-700 ring-violet-200/80"
+      : meta.methodTone === "webhook"
+        ? "bg-slate-100 text-slate-700 ring-slate-200"
+        : "bg-amber-50 text-amber-800 ring-amber-200/80";
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ring-1 ${styles}`}>
+      {meta.methodTone === "oauth" ? (
+        <ShieldCheck className="h-3 w-3" />
+      ) : meta.methodTone === "webhook" ? (
+        <Link2 className="h-3 w-3" />
+      ) : (
+        <KeyRound className="h-3 w-3" />
+      )}
+      <span>{meta.methodLabel}</span>
+    </span>
+  );
+}
+
 export default function IntegrationsPage() {
   const { user } = useWorkspace();
   const [items, setItems] = useState<IntegrationItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [activeTab, setActiveTab] = useState<IntegrationTab>("add");
-  const [hasInitializedTab, setHasInitializedTab] = useState(false);
+  const [filter, setFilter] = useState<FilterKey>("all");
+  const [search, setSearch] = useState("");
+  const [origin, setOrigin] = useState("https://cielora-ai.vercel.app");
+  const [copiedCallback, setCopiedCallback] = useState(false);
 
-  // Interactive Meta Connection Flow (Steps 1 -> 2 -> 3 -> Detail Screen)
+  // Social Meta OAuth Connect View (Instagram / Facebook)
   const [metaFlowOpen, setMetaFlowOpen] = useState(false);
-  const [metaStep, setMetaStep] = useState<MetaFlowStep>(1);
-  const [metaEntryFocus, setMetaEntryFocus] = useState<"INSTAGRAM" | "FACEBOOK">(
-    "INSTAGRAM"
-  );
+  const [metaEntryFocus, setMetaEntryFocus] = useState<"INSTAGRAM" | "FACEBOOK">("INSTAGRAM");
   const [metaDetailOpen, setMetaDetailOpen] = useState(false);
 
-  // Select Accounts inputs in Meta Flow Step 3
   const defaultSlug = useMemo(
     () =>
       (user.workspaceName || "cielora")
@@ -127,25 +394,26 @@ export default function IntegrationsPage() {
   const [metaSaving, setMetaSaving] = useState(false);
   const [metaError, setMetaError] = useState<string | null>(null);
 
-  // Real Meta OAuth Page/IG Account Picker state
+  // Real Meta OAuth Account Picker (after callback redirect)
   const [oauthPickerOpen, setOauthPickerOpen] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(false);
   const [oauthSessionId, setOauthSessionId] = useState<string | null>(null);
   const [oauthPages, setOauthPages] = useState<MetaOAuthPageOption[]>([]);
   const [oauthAdAccounts, setOauthAdAccounts] = useState<MetaOAuthAdAccountOption[]>([]);
+  const [oauthWhatsAppNumbers, setOauthWhatsAppNumbers] = useState<MetaOAuthWhatsAppOption[]>([]);
   const [selectedFbPageId, setSelectedFbPageId] = useState<string>("");
   const [selectedIgPageId, setSelectedIgPageId] = useState<string>("");
   const [selectedAdAccountId, setSelectedAdAccountId] = useState<string>("");
+  const [selectedWhatsAppPhoneId, setSelectedWhatsAppPhoneId] = useState<string>("");
   const [oauthError, setOauthError] = useState<string | null>(null);
   const [oauthSubmitting, setOauthSubmitting] = useState(false);
 
-  // Sync / row menu / guide modal / vault modal
+  // Sync / row menu / help modal / credential modal
   const [syncingProvider, setSyncingProvider] = useState<string | null>(null);
   const [menuProvider, setMenuProvider] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Existing Credential Modal for WhatsApp Cloud / Google Ads / SMTP / Twilio / Webhook
   const [selected, setSelected] = useState<IntegrationItem | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -154,87 +422,152 @@ export default function IntegrationsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const callbackUrl = `${origin}/api/integrations/meta/oauth/callback`;
+
+  const showToast = useCallback((msg: string) => {
+    setNotice(msg);
+    window.setTimeout(() => {
+      setNotice((cur) => (cur === msg ? null : cur));
+    }, 4500);
+  }, []);
+
+  const copyCallbackUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(callbackUrl);
+      setCopiedCallback(true);
+      showToast("Meta OAuth Callback URL copied.");
+      window.setTimeout(() => setCopiedCallback(false), 2000);
+    } catch {
+      showToast("Copy failed — please select and copy the URL manually.");
+    }
+  };
+
   const loadIntegrations = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/integrations", { cache: "no-store" });
       if (res.ok) {
         const d = await res.json();
-        const list: IntegrationItem[] = d.integrations ?? [];
-        setItems(list);
-        if (!hasInitializedTab) {
-          const hasAnyConnected = list.some((i) => i.status === "CONNECTED");
-          setActiveTab(hasAnyConnected ? "connected" : "add");
-          setHasInitializedTab(true);
-        }
+        setItems((d.integrations ?? []) as IntegrationItem[]);
       }
     } finally {
       setLoading(false);
     }
-  }, [hasInitializedTab]);
+  }, []);
 
   useEffect(() => {
-    loadIntegrations();
+    if (typeof window !== "undefined") {
+      setOrigin(window.location.origin);
+    }
+    void loadIntegrations();
   }, [loadIntegrations]);
+
+  useEffect(() => {
+    if (!fbPageName) {
+      setFbPageName(`${user.workspaceName || "Workspace"} Page`);
+    }
+    if (!igHandle) {
+      setIgHandle(`@${defaultSlug}`);
+    }
+  }, [user.workspaceName, defaultSlug, fbPageName, igHandle]);
+
+  const openOAuthPicker = useCallback(() => {
+    setOauthPickerOpen(true);
+    setOauthLoading(true);
+    setOauthError(null);
+    fetch("/api/integrations/meta/oauth/accounts", { cache: "no-store" })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.sessionId) {
+          throw new Error(
+            "Your Meta login session expired. Click Continue with Facebook again."
+          );
+        }
+        const pages = (data.pages ?? []) as MetaOAuthPageOption[];
+        const adAccounts = (data.adAccounts ?? []) as MetaOAuthAdAccountOption[];
+        const waNums = (data.whatsappNumbers ?? []) as MetaOAuthWhatsAppOption[];
+        setOauthSessionId(data.sessionId);
+        setOauthPages(pages);
+        setOauthAdAccounts(adAccounts);
+        setOauthWhatsAppNumbers(waNums);
+        setSelectedFbPageId(pages[0]?.id || "");
+        const firstWithIg = pages.find((p) => Boolean(p.instagram?.id));
+        setSelectedIgPageId(firstWithIg?.id || "");
+        const activeAdAcc = adAccounts.find((a) => a.accountStatus === 1);
+        setSelectedAdAccountId(activeAdAcc?.id || adAccounts[0]?.id || "");
+        setSelectedWhatsAppPhoneId(waNums[0]?.phoneNumberId || "");
+      })
+      .catch((err) => {
+        setOauthError(
+          err instanceof Error
+            ? err.message
+            : "Could not load accounts from Meta."
+        );
+      })
+      .finally(() => setOauthLoading(false));
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const metaOauth = params.get("meta_oauth");
+    const waOauth = params.get("wa_oauth");
     const errCode = params.get("meta_error");
+    const waErrCode = params.get("wa_error");
+    const errDetail = params.get("detail");
 
     if (errCode) {
-      setMetaError(
+      const base =
         META_OAUTH_ERROR_MESSAGES[errCode] ||
-          `Meta login did not finish (${errCode}).`
-      );
-      setMetaStep(1);
+        `Meta login did not finish (${errCode}).`;
+      setMetaError(errDetail ? `${base} (${errDetail})` : base);
       setMetaFlowOpen(true);
       window.history.replaceState({}, "", "/integrations");
       return;
     }
 
-    if (metaOauth === "select") {
-      setOauthPickerOpen(true);
-      setOauthLoading(true);
-      setOauthError(null);
-      window.history.replaceState({}, "", "/integrations");
-      fetch("/api/integrations/meta/oauth/accounts", { cache: "no-store" })
-        .then(async (res) => {
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.sessionId || !Array.isArray(data.pages)) {
-            throw new Error(
-              "Your Meta login session expired. Click Continue with Facebook again."
-            );
-          }
-          const pages = (data.pages ?? []) as MetaOAuthPageOption[];
-          const adAccounts = (data.adAccounts ?? []) as MetaOAuthAdAccountOption[];
-          setOauthSessionId(data.sessionId);
-          setOauthPages(pages);
-          setOauthAdAccounts(adAccounts);
-          setSelectedFbPageId(pages[0]?.id || "");
-          const firstWithIg = pages.find((p) => Boolean(p.instagram?.id));
-          setSelectedIgPageId(firstWithIg?.id || "");
-          const activeAdAcc = adAccounts.find((a) => a.accountStatus === 1);
-          setSelectedAdAccountId(activeAdAcc?.id || adAccounts[0]?.id || "");
-        })
-        .catch((err) => {
-          setOauthError(
-            err instanceof Error
-              ? err.message
-              : "Could not load accounts from Meta."
-          );
-        })
-        .finally(() => setOauthLoading(false));
+    if (waErrCode) {
+      const base =
+        META_OAUTH_ERROR_MESSAGES[waErrCode] ||
+        `WhatsApp signup did not finish (${waErrCode}).`;
+      setError(errDetail ? `${base} (${errDetail})` : base);
+      const waItem = items.find((i) => i.provider === "WHATSAPP_CLOUD");
+      if (waItem) {
+        setSelected(waItem);
+        setDisplayName(waItem.displayName || waItem.name);
+        window.history.replaceState({}, "", "/integrations");
+      } else if (!loading) {
+        setMetaError(errDetail ? `${base} (${errDetail})` : base);
+        setMetaFlowOpen(true);
+        window.history.replaceState({}, "", "/integrations");
+      }
+      return;
     }
-  }, []);
+
+    if (waOauth === "connected") {
+      showToast("WhatsApp Cloud API connected successfully via Meta callback.");
+      window.history.replaceState({}, "", "/integrations");
+      void loadIntegrations();
+      return;
+    }
+
+    if (metaOauth === "select" || waOauth === "select") {
+      window.history.replaceState({}, "", "/integrations");
+      openOAuthPicker();
+    }
+  }, [items, loading, loadIntegrations, openOAuthPicker, showToast]);
 
   const handleCompleteMetaOAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!oauthSessionId) return;
-    if (!selectedFbPageId && !selectedIgPageId && !selectedAdAccountId) {
+    if (
+      !selectedFbPageId &&
+      !selectedIgPageId &&
+      !selectedAdAccountId &&
+      !selectedWhatsAppPhoneId
+    ) {
       setOauthError(
-        "Select at least one Facebook Page, Instagram account, or Meta Ad Account."
+        "Select at least one Facebook Page, Instagram account, Meta Ad Account, or WhatsApp number."
       );
       return;
     }
@@ -249,6 +582,7 @@ export default function IntegrationsPage() {
           facebookPageId: selectedFbPageId || null,
           instagramPageId: selectedIgPageId || null,
           metaAdAccountId: selectedAdAccountId || null,
+          whatsappPhoneNumberId: selectedWhatsAppPhoneId || null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -256,49 +590,30 @@ export default function IntegrationsPage() {
         setOauthError(data.error ?? "Unable to finish connecting Meta accounts.");
         return;
       }
+      const connectedWa = Boolean(selectedWhatsAppPhoneId);
       setOauthPickerOpen(false);
       setOauthSessionId(null);
       setOauthPages([]);
       setOauthAdAccounts([]);
+      setOauthWhatsAppNumbers([]);
       setSelectedAdAccountId("");
-      setMetaDetailOpen(true);
-      setActiveTab("connected");
+      setSelectedWhatsAppPhoneId("");
+      setMetaDetailOpen(!connectedWa);
       await loadIntegrations();
       showToast(
-        selectedAdAccountId
-          ? "Meta Page, Instagram & Ad Account connected with encrypted tokens."
-          : "Real Facebook & Instagram accounts connected with encrypted long-lived tokens."
+        connectedWa
+          ? "WhatsApp Cloud API connected with encrypted credentials."
+          : selectedAdAccountId
+            ? "Meta Page, Instagram & Ad Account connected with encrypted tokens."
+            : "Facebook & Instagram accounts connected with encrypted long-lived tokens."
       );
     } finally {
       setOauthSubmitting(false);
     }
   };
 
-  useEffect(() => {
-    if (!fbPageName) {
-      setFbPageName(`${user.workspaceName || "Workspace"} Page`);
-    }
-    if (!igHandle) {
-      setIgHandle(`@${defaultSlug}`);
-    }
-  }, [user.workspaceName, defaultSlug, fbPageName, igHandle]);
-
-  const showToast = (msg: string) => {
-    setNotice(msg);
-    window.setTimeout(() => {
-      setNotice((cur) => (cur === msg ? null : cur));
-    }, 4500);
-  };
-
   const connectedItems = useMemo(
     () => items.filter((i) => i.status === "CONNECTED"),
-    [items]
-  );
-  const otherProviders = useMemo(
-    () =>
-      items.filter(
-        (i) => i.provider !== "INSTAGRAM" && i.provider !== "FACEBOOK"
-      ),
     [items]
   );
   const instagramItem = items.find((i) => i.provider === "INSTAGRAM");
@@ -307,12 +622,56 @@ export default function IntegrationsPage() {
     (i) => i?.status === "CONNECTED"
   ).length;
 
+  const totalCount = items.length || 8;
+  const progressPct = Math.round((connectedItems.length / Math.max(totalCount, 1)) * 100);
+
+  const capabilitiesReady = useMemo(() => {
+    const connectedSet = new Set(connectedItems.map((i) => i.provider));
+    return [
+      {
+        label: "Social",
+        active: connectedSet.has("INSTAGRAM") || connectedSet.has("FACEBOOK"),
+      },
+      {
+        label: "WhatsApp",
+        active: connectedSet.has("WHATSAPP_CLOUD"),
+      },
+      {
+        label: "Ads",
+        active: connectedSet.has("META_MARKETING") || connectedSet.has("GOOGLE_ADS"),
+      },
+      {
+        label: "Email",
+        active: connectedSet.has("SENDGRID_SMTP"),
+      },
+    ];
+  }, [connectedItems]);
+
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((item) => {
+      const meta = PROVIDER_META[item.provider];
+      const matchesFilter =
+        filter === "all"
+          ? true
+          : filter === "connected"
+            ? item.status === "CONNECTED"
+            : meta?.group === filter;
+      const matchesSearch =
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        item.displayName.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q);
+      return matchesFilter && matchesSearch;
+    });
+  }, [items, filter, search]);
+
   const startMetaFlow = (focus: "INSTAGRAM" | "FACEBOOK") => {
     setMetaEntryFocus(focus);
     setConnectIg(focus === "INSTAGRAM" || instagramItem?.status !== "CONNECTED");
     setConnectFb(focus === "FACEBOOK" || facebookItem?.status !== "CONNECTED");
     setMetaError(null);
-    setMetaStep(1);
     setMetaDetailOpen(false);
     setMetaFlowOpen(true);
   };
@@ -326,16 +685,16 @@ export default function IntegrationsPage() {
     const tokenToStore = metaAccessToken.trim();
     if (tokenToStore.length < 20) {
       setMetaError(
-        "Paste a real Meta Page Access Token (never leave it blank), or go back and click Continue with Facebook."
+        "Paste a valid Meta Page Access Token, or click Continue with Facebook above."
       );
       return;
     }
     if (connectFb && !fbPageId.trim()) {
-      setMetaError("Enter your real numeric Facebook Page ID.");
+      setMetaError("Enter your numeric Facebook Page ID.");
       return;
     }
     if (connectIg && !igAccountId.trim()) {
-      setMetaError("Enter your real numeric Instagram Business Account ID.");
+      setMetaError("Enter your numeric Instagram Business Account ID.");
       return;
     }
     setMetaError(null);
@@ -383,7 +742,6 @@ export default function IntegrationsPage() {
       setMetaAccessToken("");
       setMetaFlowOpen(false);
       setMetaDetailOpen(true);
-      setActiveTab("connected");
       await loadIntegrations();
       showToast("Meta accounts connected and encrypted in your workspace vault.");
     } finally {
@@ -400,7 +758,7 @@ export default function IntegrationsPage() {
       });
       if (res.ok) {
         await loadIntegrations();
-        showToast("Account telemetry synced just now.");
+        showToast("Account synced just now.");
       }
     } finally {
       setSyncingProvider(null);
@@ -424,12 +782,12 @@ export default function IntegrationsPage() {
       )
     );
     setMetaDetailOpen(false);
-    setActiveTab("add");
     await loadIntegrations();
     showToast("Facebook & Instagram connections removed.");
   };
 
   const openModal = (item: IntegrationItem) => {
+    setMenuProvider(null);
     setSelected(item);
     setDisplayName(item.displayName || item.name);
     setApiKey("");
@@ -460,7 +818,6 @@ export default function IntegrationsPage() {
         return;
       }
       setSelected(null);
-      setActiveTab("connected");
       await loadIntegrations();
       showToast(`${selected.name} connected successfully.`);
     } finally {
@@ -468,18 +825,21 @@ export default function IntegrationsPage() {
     }
   };
 
-  const renderProviderBadge = (provider: string) => {
-    if (provider === "INSTAGRAM") return <InstagramBrandBadge size="md" />;
-    if (provider === "FACEBOOK") return <FacebookBrandBadge size="md" />;
-    return (
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700">
-        <LayoutGrid className="h-4.5 w-4.5" />
-      </span>
-    );
+  const handleCardAction = (item: IntegrationItem) => {
+    const isMetaSocial = item.provider === "INSTAGRAM" || item.provider === "FACEBOOK";
+    if (isMetaSocial) {
+      if (item.status === "CONNECTED") {
+        setMetaDetailOpen(true);
+      } else {
+        startMetaFlow(item.provider as "INSTAGRAM" | "FACEBOOK");
+      }
+      return;
+    }
+    openModal(item);
   };
 
   // ============================================================================
-  // VIEW 0: REAL META OAUTH ACCOUNT PICKER (AFTER FACEBOOK LOGIN REDIRECT)
+  // VIEW 0: ACCOUNT PICKER (AFTER META OAUTH CALLBACK REDIRECT)
   // ============================================================================
   if (oauthPickerOpen) {
     return (
@@ -487,172 +847,173 @@ export default function IntegrationsPage() {
         <button
           type="button"
           onClick={() => setOauthPickerOpen(false)}
-          className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 hover:text-violet-700"
+          className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-slate-800 hover:text-violet-700"
         >
           <ArrowLeft className="h-4 w-4" />
           <span>Back to Integrations</span>
         </button>
 
-        <div className="overflow-hidden rounded-[22px] border border-violet-100 bg-white p-4 shadow-[0_14px_40px_-14px_rgba(91,33,182,0.16)] sm:rounded-[26px] sm:p-8">
+        <div className="rounded-[26px] border border-violet-100 bg-white p-6 shadow-[0_14px_40px_-14px_rgba(91,33,182,0.16)] sm:p-8">
           <div className="text-center">
-            <div className="mx-auto inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700">
+            <div className="mx-auto inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3.5 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200/70">
               <CheckCircle2 className="h-4 w-4" />
-              <span>Facebook Login Verified</span>
+              <span>Meta Login Verified</span>
             </div>
             <h1 className="mt-3 text-xl font-extrabold tracking-tight text-slate-900">
-              Choose Page &amp; Instagram Account
+              Select the Accounts to Connect
             </h1>
             <p className="mt-1 text-xs text-slate-500">
-              Tokens are stored encrypted on the server with AES-256-GCM and never exposed to the browser.
+              Pick the exact accounts this workspace should manage. Tokens are encrypted with AES-256-GCM.
             </p>
           </div>
 
           {oauthLoading ? (
             <div className="mt-6 flex items-center justify-center gap-2 py-8 text-xs font-semibold text-violet-700">
               <RefreshCw className="h-4 w-4 animate-spin" />
-              <span>Loading your Facebook Pages &amp; linked Instagram accounts…</span>
+              <span>Loading your accounts from Meta…</span>
             </div>
           ) : (
             <form onSubmit={handleCompleteMetaOAuth} className="mt-5 space-y-4">
               {oauthError && (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                  {oauthError}
+                <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{oauthError}</span>
                 </div>
               )}
 
-              {oauthPages.length === 0 && oauthAdAccounts.length === 0 ? (
-                <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center text-xs text-amber-900">
-                  <p>No active Pages or Ad Accounts available from this login session.</p>
+              {oauthPages.length === 0 &&
+              oauthAdAccounts.length === 0 &&
+              oauthWhatsAppNumbers.length === 0 ? (
+                <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-center text-xs text-amber-900">
+                  <p className="font-semibold">No Pages, Ad Accounts, or WhatsApp numbers were returned.</p>
                   <a
                     href="/api/integrations/meta/oauth/start?include_ads=1"
                     className="cielora-ai-btn inline-flex items-center justify-center gap-2 rounded-full px-5 py-2 text-xs font-bold text-white"
                   >
-                    Continue with Facebook Again
+                    Try Facebook Login Again
                   </a>
                 </div>
               ) : (
                 <>
                   {oauthPages.length > 0 && (
-                    <div className="rounded-2xl border border-slate-200/90 bg-[#FAF9FE] p-4">
-                    <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-slate-900">
-                      <FacebookBrandBadge size="xs" />
-                      <span>Facebook Page (for Feed Posts &amp; Reels)</span>
-                    </div>
-                    <div className="space-y-2">
-                      {oauthPages.map((p) => (
-                        <label
-                          key={p.id}
-                          className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs ${
-                            selectedFbPageId === p.id
-                              ? "border-violet-400 bg-white ring-1 ring-violet-200"
-                              : "border-slate-200 bg-white/70"
-                          }`}
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <input
-                              type="radio"
-                              name="fbPage"
-                              checked={selectedFbPageId === p.id}
-                              onChange={() => setSelectedFbPageId(p.id)}
-                              className="accent-[#7C3AED]"
-                            />
-                            <span>
-                              <span className="block font-bold text-slate-900">
-                                {p.name}
-                              </span>
-                              <span className="block text-[11px] text-slate-500">
-                                ID: {p.id}
-                                {p.category ? ` · ${p.category}` : ""}
-                              </span>
-                            </span>
-                          </span>
-                        </label>
-                      ))}
-                      <label className="flex cursor-pointer items-center gap-2 px-2 pt-1 text-[11px] font-medium text-slate-500">
-                        <input
-                          type="radio"
-                          name="fbPage"
-                          checked={selectedFbPageId === ""}
-                          onChange={() => setSelectedFbPageId("")}
-                          className="accent-[#7C3AED]"
-                        />
-                        <span>Skip Facebook Page for now</span>
-                      </label>
-                    </div>
-                  </div>
-                  )}
-
-                  {oauthPages.length > 0 && (
-                    <div className="rounded-2xl border border-slate-200/90 bg-[#FAF9FE] p-4">
-                    <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-slate-900">
-                      <InstagramBrandBadge size="xs" />
-                      <span>Instagram Business Account (linked to Page)</span>
-                    </div>
-                    {oauthPages.some((p) => p.instagram?.id) ? (
+                    <div className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4">
+                      <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-slate-900">
+                        <FacebookBrandBadge size="xs" />
+                        <span>1. Facebook Page</span>
+                      </div>
                       <div className="space-y-2">
-                        {oauthPages
-                          .filter((p) => p.instagram?.id)
-                          .map((p) => (
-                            <label
-                              key={`ig-${p.id}`}
-                              className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs ${
-                                selectedIgPageId === p.id
-                                  ? "border-fuchsia-400 bg-white ring-1 ring-fuchsia-200"
-                                  : "border-slate-200 bg-white/70"
-                              }`}
-                            >
-                              <span className="flex items-center gap-2.5">
-                                <input
-                                  type="radio"
-                                  name="igPage"
-                                  checked={selectedIgPageId === p.id}
-                                  onChange={() => setSelectedIgPageId(p.id)}
-                                  className="accent-[#7C3AED]"
-                                />
-                                <span>
-                                  <span className="block font-bold text-slate-900">
-                                    @{p.instagram!.username?.replace(/^@/, "") || p.instagram!.name || p.instagram!.id}
-                                  </span>
-                                  <span className="block text-[11px] text-slate-500">
-                                    Linked to {p.name} · IG ID: {p.instagram!.id}
-                                  </span>
+                        {oauthPages.map((p) => (
+                          <label
+                            key={p.id}
+                            className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs transition ${
+                              selectedFbPageId === p.id
+                                ? "border-violet-400 bg-white ring-1 ring-violet-200"
+                                : "border-slate-200 bg-white/80 hover:border-slate-300"
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <input
+                                type="radio"
+                                name="fbPage"
+                                checked={selectedFbPageId === p.id}
+                                onChange={() => setSelectedFbPageId(p.id)}
+                                className="accent-[#7C3AED]"
+                              />
+                              <span>
+                                <span className="block font-bold text-slate-900">{p.name}</span>
+                                <span className="block text-[11px] text-slate-500">
+                                  ID: {p.id}
+                                  {p.category ? ` · ${p.category}` : ""}
                                 </span>
                               </span>
-                            </label>
-                          ))}
+                            </span>
+                          </label>
+                        ))}
                         <label className="flex cursor-pointer items-center gap-2 px-2 pt-1 text-[11px] font-medium text-slate-500">
                           <input
                             type="radio"
-                            name="igPage"
-                            checked={selectedIgPageId === ""}
-                            onChange={() => setSelectedIgPageId("")}
+                            name="fbPage"
+                            checked={selectedFbPageId === ""}
+                            onChange={() => setSelectedFbPageId("")}
                             className="accent-[#7C3AED]"
                           />
-                          <span>Skip Instagram for now</span>
+                          <span>Skip Facebook Page</span>
                         </label>
                       </div>
-                    ) : (
-                      <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-900">
-                        None of your returned Facebook Pages have a linked Instagram Business/Creator account yet. In Facebook Page Settings → Linked Accounts → Instagram, link your Professional Instagram account, then re-run Continue with Facebook.
-                      </p>
-                    )}
-                  </div>
+                    </div>
+                  )}
+
+                  {oauthPages.length > 0 && (
+                    <div className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4">
+                      <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-slate-900">
+                        <InstagramBrandBadge size="xs" />
+                        <span>2. Instagram Business Account</span>
+                      </div>
+                      {oauthPages.some((p) => p.instagram?.id) ? (
+                        <div className="space-y-2">
+                          {oauthPages
+                            .filter((p) => p.instagram?.id)
+                            .map((p) => (
+                              <label
+                                key={`ig-${p.id}`}
+                                className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs transition ${
+                                  selectedIgPageId === p.id
+                                    ? "border-fuchsia-400 bg-white ring-1 ring-fuchsia-200"
+                                    : "border-slate-200 bg-white/80 hover:border-slate-300"
+                                }`}
+                              >
+                                <span className="flex items-center gap-2.5">
+                                  <input
+                                    type="radio"
+                                    name="igPage"
+                                    checked={selectedIgPageId === p.id}
+                                    onChange={() => setSelectedIgPageId(p.id)}
+                                    className="accent-[#7C3AED]"
+                                  />
+                                  <span>
+                                    <span className="block font-bold text-slate-900">
+                                      @{p.instagram!.username?.replace(/^@/, "") || p.instagram!.name || p.instagram!.id}
+                                    </span>
+                                    <span className="block text-[11px] text-slate-500">
+                                      Linked to {p.name} · IG ID: {p.instagram!.id}
+                                    </span>
+                                  </span>
+                                </span>
+                              </label>
+                            ))}
+                          <label className="flex cursor-pointer items-center gap-2 px-2 pt-1 text-[11px] font-medium text-slate-500">
+                            <input
+                              type="radio"
+                              name="igPage"
+                              checked={selectedIgPageId === ""}
+                              onChange={() => setSelectedIgPageId("")}
+                              className="accent-[#7C3AED]"
+                            />
+                            <span>Skip Instagram</span>
+                          </label>
+                        </div>
+                      ) : (
+                        <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-900">
+                          No linked Instagram Business/Creator accounts were found on these Pages. Link Instagram under Facebook Page Settings → Linked Accounts, then reconnect.
+                        </p>
+                      )}
+                    </div>
                   )}
 
                   {oauthAdAccounts.length > 0 && (
-                    <div className="rounded-2xl border border-slate-200/90 bg-[#FAF9FE] p-4">
+                    <div className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4">
                       <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-slate-900">
                         <BarChart2 className="h-4 w-4 text-sky-600" />
-                        <span>Meta Ad Account (for Running Paid Ads)</span>
+                        <span>3. Meta Ad Account</span>
                       </div>
                       <div className="space-y-2">
                         {oauthAdAccounts.map((acc) => (
                           <label
                             key={acc.id}
-                            className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs ${
+                            className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs transition ${
                               selectedAdAccountId === acc.id
                                 ? "border-sky-400 bg-white ring-1 ring-sky-200"
-                                : "border-slate-200 bg-white/70"
+                                : "border-slate-200 bg-white/80 hover:border-slate-300"
                             }`}
                           >
                             <span className="flex items-center gap-2.5">
@@ -664,9 +1025,7 @@ export default function IntegrationsPage() {
                                 className="accent-sky-600"
                               />
                               <span>
-                                <span className="block font-bold text-slate-900">
-                                  {acc.name}
-                                </span>
+                                <span className="block font-bold text-slate-900">{acc.name}</span>
                                 <span className="block text-[11px] text-slate-500">
                                   {acc.id} · {acc.currency} ·{" "}
                                   {acc.accountStatus === 1 ? "Active" : `Status ${acc.accountStatus}`}
@@ -683,8 +1042,45 @@ export default function IntegrationsPage() {
                             onChange={() => setSelectedAdAccountId("")}
                             className="accent-sky-600"
                           />
-                          <span>Skip Ad Account for now</span>
+                          <span>Skip Ad Account</span>
                         </label>
+                      </div>
+                    </div>
+                  )}
+
+                  {oauthWhatsAppNumbers.length > 0 && (
+                    <div className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4">
+                      <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-slate-900">
+                        <MessageCircle className="h-4 w-4 text-emerald-600" />
+                        <span>WhatsApp Business Phone Number</span>
+                      </div>
+                      <div className="space-y-2">
+                        {oauthWhatsAppNumbers.map((num) => (
+                          <label
+                            key={num.phoneNumberId}
+                            className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs transition ${
+                              selectedWhatsAppPhoneId === num.phoneNumberId
+                                ? "border-emerald-400 bg-white ring-1 ring-emerald-200"
+                                : "border-slate-200 bg-white/80 hover:border-slate-300"
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <input
+                                type="radio"
+                                name="waNumber"
+                                checked={selectedWhatsAppPhoneId === num.phoneNumberId}
+                                onChange={() => setSelectedWhatsAppPhoneId(num.phoneNumberId)}
+                                className="accent-emerald-600"
+                              />
+                              <span>
+                                <span className="block font-bold text-slate-900">{num.displayLabel}</span>
+                                <span className="block text-[11px] text-slate-500">
+                                  Phone ID: {num.phoneNumberId} · WABA: {num.wabaId}
+                                </span>
+                              </span>
+                            </span>
+                          </label>
+                        ))}
                       </div>
                     </div>
                   )}
@@ -692,7 +1088,7 @@ export default function IntegrationsPage() {
                   <button
                     type="submit"
                     disabled={oauthSubmitting}
-                    className="cielora-ai-btn inline-flex w-full items-center justify-center gap-2 rounded-full py-3 text-sm font-bold text-white transition disabled:opacity-60"
+                    className="cielora-ai-btn inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full py-3 text-sm font-bold text-white transition disabled:opacity-60"
                   >
                     <span>
                       {oauthSubmitting
@@ -711,473 +1107,280 @@ export default function IntegrationsPage() {
   }
 
   // ============================================================================
-  // VIEW 1: INTERACTIVE META CONNECTION FLOW (REAL OAUTH + MANUAL FALLBACK)
+  // VIEW 1: META SOCIAL CONNECT (INSTAGRAM / FACEBOOK)
   // ============================================================================
   if (metaFlowOpen) {
     return (
       <div className="mx-auto max-w-xl space-y-4">
-        <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() =>
-              metaStep === 1 ? setMetaFlowOpen(false) : setMetaStep(1)
-            }
-            className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 hover:text-violet-700"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            <span>Connect Facebook &amp; Instagram</span>
-          </button>
+        <button
+          type="button"
+          onClick={() => setMetaFlowOpen(false)}
+          className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-slate-800 hover:text-violet-700"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span>Back to Integrations</span>
+        </button>
 
-          <div className="flex items-center gap-1.5">
-            {([1, 2, 3] as MetaFlowStep[]).map((s) => (
-              <span
-                key={s}
-                className={`h-2 rounded-full transition-all ${
-                  metaStep === s
-                    ? "w-6 bg-[#7C3AED]"
-                    : metaStep > s
-                      ? "w-2 bg-emerald-500"
-                      : "w-2 bg-violet-200"
-                }`}
-              />
+        <div className="rounded-[26px] border border-violet-100 bg-white p-6 shadow-[0_14px_40px_-14px_rgba(91,33,182,0.16)] sm:p-8">
+          <div className="text-center">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#EEF4FF] to-[#F5F0FF] ring-1 ring-violet-100">
+              <MetaBrandEmblem className="h-9 w-12" />
+            </div>
+            <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-slate-900">
+              Connect {metaEntryFocus === "INSTAGRAM" ? "Instagram" : "Facebook"} &amp; Meta
+            </h1>
+            <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-slate-500">
+              One quick Facebook login securely links both your Facebook Page and linked Instagram Business account.
+            </p>
+          </div>
+
+          {/* 3-step visual summary */}
+          <div className="mt-5 grid grid-cols-3 gap-2 rounded-2xl border border-slate-100 bg-slate-50/80 p-3 text-center text-[11px]">
+            {[
+              { step: "1", title: "Sign in", desc: "Redirect to Meta" },
+              { step: "2", title: "Select", desc: "Pick Page & IG" },
+              { step: "3", title: "Publish", desc: "Auto-post & sync" },
+            ].map((s) => (
+              <div key={s.step} className="space-y-0.5">
+                <span className="mx-auto inline-flex h-5 w-5 items-center justify-center rounded-full bg-violet-600 text-[10px] font-black text-white">
+                  {s.step}
+                </span>
+                <div className="font-bold text-slate-900">{s.title}</div>
+                <div className="text-[10.5px] text-slate-500">{s.desc}</div>
+              </div>
             ))}
           </div>
-        </div>
 
-        <div className="overflow-hidden rounded-[22px] border border-violet-100 bg-white p-4 shadow-[0_14px_40px_-14px_rgba(91,33,182,0.16)] sm:rounded-[26px] sm:p-8">
-          {/* STEP 1: Connect with Meta */}
-          {metaStep === 1 && (
-            <div className="text-center">
-              <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-b from-[#EEF4FF] to-[#F5F0FF] ring-1 ring-violet-100">
-                <MetaBrandEmblem className="h-12 w-16" />
-              </div>
+          {metaError && (
+            <div role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{metaError}</span>
+            </div>
+          )}
 
-              <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-slate-900">
-                Connect with Meta
-              </h1>
-              <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-slate-500">
-                Link your Facebook Page and Instagram Business Account to enable
-                posting and automation.
-              </p>
+          {/* Primary OAuth action */}
+          <div className="mt-5 rounded-2xl border border-violet-200/80 bg-violet-50/40 p-4">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-slate-900">Recommended · 1-Click OAuth Redirect</span>
+              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                Long-lived token
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
+              Redirects safely to Facebook and returns straight back to your callback URL below.
+            </p>
+            <a
+              href="/api/integrations/meta/oauth/start"
+              className="cielora-ai-btn mt-3.5 inline-flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-white transition"
+            >
+              <span>Continue with Facebook</span>
+              <ArrowRight className="h-4 w-4" />
+            </a>
 
-              <div className="mt-6 space-y-2.5 text-left">
-                {[
-                  {
-                    icon: Calendar,
-                    text: "Schedule & auto-publish posts",
-                  },
-                  {
-                    icon: Layers,
-                    text: "Use AI or ready-made templates",
-                  },
-                  {
-                    icon: BarChart2,
-                    text: "Track reach, likes and engagement",
-                  },
-                  {
-                    icon: Users,
-                    text: "Manage both accounts in one place",
-                  },
-                ].map((row) => {
-                  const Icon = row.icon;
-                  return (
-                    <div
-                      key={row.text}
-                      className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-[#FAF9FE] px-4 py-3 text-xs font-semibold text-slate-700"
-                    >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-600">
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      <span>{row.text}</span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {metaError && (
-                <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-left text-xs text-rose-700">
-                  {metaError}
-                </div>
-              )}
-
-              <div className="mt-5 inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
-                <ShieldCheck className="h-4 w-4 text-violet-600" />
-                <span>Secure OAuth connection by Meta (long-lived Page tokens)</span>
-              </div>
-
-              <a
-                href="/api/integrations/meta/oauth/start"
-                className="cielora-ai-btn mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full py-3 text-sm font-bold text-white transition"
-              >
-                <span>Continue with Facebook</span>
-                <ArrowRight className="h-4 w-4" />
-              </a>
-
+            <div className="mt-3 flex items-center gap-2 rounded-xl border border-violet-200/70 bg-white px-3 py-2 text-[11px]">
+              <code className="flex-1 truncate font-mono text-slate-600">{callbackUrl}</code>
               <button
                 type="button"
-                onClick={() => {
-                  setMetaError(null);
-                  setMetaStep(3);
-                }}
-                className="mt-2.5 inline-flex w-full items-center justify-center rounded-full border border-slate-200 bg-white py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                onClick={copyCallbackUrl}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-violet-50 px-2 py-1 font-bold text-violet-700 hover:bg-violet-100"
               >
-                Paste Page ID &amp; Token manually (Advanced)
+                {copiedCallback ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                <span>{copiedCallback ? "Copied" : "Copy"}</span>
               </button>
-
-              <p className="mt-3 text-[11px] text-slate-400">
-                Flow entry:{" "}
-                {metaEntryFocus === "INSTAGRAM"
-                  ? "Instagram Business"
-                  : "Facebook Page"}
-              </p>
             </div>
-          )}
+          </div>
 
-          {/* STEP 2: Permissions Consent */}
-          {metaStep === 2 && (
-            <div className="text-center">
-              <div className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3.5 py-1.5 text-sm font-bold text-slate-900">
-                <MetaBrandEmblem className="h-5 w-7" />
-                <span>Meta</span>
-              </div>
-
-              <h1 className="mt-4 text-xl font-extrabold tracking-tight text-slate-900">
-                Allow Cielora AI to access your accounts?
-              </h1>
-              <p className="mt-2 text-xs font-semibold text-slate-500">
-                Cielora AI will be able to:
-              </p>
-
-              <div className="mt-4 space-y-2.5 text-left">
-                <div className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-[#FAF9FE] px-4 py-3 text-xs font-semibold text-slate-800">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-600">
-                    <Flag className="h-4 w-4" />
-                  </span>
-                  <span>Manage your Facebook Pages</span>
-                </div>
-                <div className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-[#FAF9FE] px-4 py-3 text-xs font-semibold text-slate-800">
-                  <InstagramBrandBadge size="sm" />
-                  <span>Manage your Instagram Business Account</span>
-                </div>
-                <div className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-[#FAF9FE] px-4 py-3 text-xs font-semibold text-slate-800">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-600">
-                    <Pencil className="h-4 w-4" />
-                  </span>
-                  <span>Create, schedule and publish content</span>
-                </div>
-                <div className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-[#FAF9FE] px-4 py-3 text-xs font-semibold text-slate-800">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600">
-                    <BarChart2 className="h-4 w-4" />
-                  </span>
-                  <span>Read insights and performance data</span>
-                </div>
-              </div>
-
-              <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
-                <Lock className="h-3.5 w-3.5 text-slate-400" />
-                <span>
-                  You can remove access anytime from your Meta Business Settings.
-                </span>
-              </div>
-
-              <div className="mt-5 space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => setMetaStep(3)}
-                  className="cielora-ai-btn inline-flex w-full items-center justify-center rounded-full py-3 text-sm font-bold text-white transition"
-                >
-                  Allow &amp; Continue
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMetaFlowOpen(false)}
-                  className="inline-flex w-full items-center justify-center rounded-full border border-slate-200 bg-white py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 3: Select Accounts */}
-          {metaStep === 3 && (
-            <form onSubmit={handleCompleteMetaConnect}>
-              <div className="text-center">
-                <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
-                  Select Accounts
-                </h1>
-                <p className="mt-1 text-xs text-slate-500">
-                  Choose the Facebook Page(s) and Instagram Business Account(s)
-                  you want to connect.
-                </p>
-              </div>
-
-              {metaError && (
-                <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                  {metaError}
-                </div>
-              )}
-
-              <div className="mt-5 space-y-4">
-                {/* Facebook Pages Box */}
-                <div className="rounded-2xl border border-slate-200/90 bg-[#FAF9FE] p-4">
-                  <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-                    <FacebookBrandBadge size="xs" />
-                    <span>Facebook Pages</span>
-                  </div>
-                  <div className="mt-3 rounded-xl border border-violet-200/80 bg-white p-3">
-                    <label className="flex cursor-pointer items-start gap-3">
-                      <input
-                        type="checkbox"
-                        checked={connectFb}
-                        onChange={(e) => setConnectFb(e.target.checked)}
-                        className="mt-1 h-4 w-4 rounded accent-[#7C3AED]"
-                      />
-                      <div className="flex-1 space-y-2 text-xs">
-                        <div className="flex items-center gap-2.5">
-                          <FacebookBrandBadge size="sm" />
-                          <div className="flex-1">
-                            <input
-                              type="text"
-                              value={fbPageName}
-                              onChange={(e) => setFbPageName(e.target.value)}
-                              disabled={!connectFb}
-                              placeholder="Enter your Facebook Page name"
-                              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none disabled:opacity-60"
-                            />
-                          </div>
-                        </div>
-                        <input
-                          type="text"
-                          value={fbPageId}
-                          onChange={(e) => setFbPageId(e.target.value)}
-                          disabled={!connectFb}
-                          placeholder="Facebook Page ID (optional)"
-                          className="w-full rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600 focus:border-violet-400 focus:bg-white focus:outline-none disabled:opacity-60"
-                        />
-                      </div>
-                    </label>
-                  </div>
-                </div>
-
-                {/* Instagram Accounts Box */}
-                <div className="rounded-2xl border border-slate-200/90 bg-[#FAF9FE] p-4">
-                  <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-                    <InstagramBrandBadge size="xs" />
-                    <span>Instagram Accounts</span>
-                  </div>
-                  <div className="mt-3 rounded-xl border border-violet-200/80 bg-white p-3">
-                    <label className="flex cursor-pointer items-start gap-3">
-                      <input
-                        type="checkbox"
-                        checked={connectIg}
-                        onChange={(e) => setConnectIg(e.target.checked)}
-                        className="mt-1 h-4 w-4 rounded accent-[#7C3AED]"
-                      />
-                      <div className="flex-1 space-y-2 text-xs">
-                        <div className="flex items-center gap-2.5">
-                          <InstagramBrandBadge size="sm" />
-                          <div className="flex-1">
-                            <input
-                              type="text"
-                              value={igHandle}
-                              onChange={(e) => setIgHandle(e.target.value)}
-                              disabled={!connectIg}
-                              placeholder="@your_business_handle"
-                              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none disabled:opacity-60"
-                            />
-                          </div>
-                        </div>
-                        <input
-                          type="text"
-                          value={igAccountId}
-                          onChange={(e) => setIgAccountId(e.target.value)}
-                          disabled={!connectIg}
-                          placeholder="Instagram Business Account ID (optional)"
-                          className="w-full rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600 focus:border-violet-400 focus:bg-white focus:outline-none disabled:opacity-60"
-                        />
-                      </div>
-                    </label>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    Real Meta Page Access Token (required — encrypted with AES-256-GCM)
-                  </label>
+          {/* Collapsible manual fallback */}
+          <details className="group mt-4 rounded-2xl border border-slate-200 bg-white">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+              <span>Advanced: Paste Page ID &amp; Access Token manually</span>
+              <ChevronDown className="h-4 w-4 text-slate-400 transition group-open:rotate-180" />
+            </summary>
+            <form onSubmit={handleCompleteMetaConnect} className="space-y-3 border-t border-slate-100 p-4 text-xs">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <label className="flex cursor-pointer items-center gap-2 font-bold text-slate-900">
                   <input
-                    type="password"
-                    required
-                    value={metaAccessToken}
-                    onChange={(e) => setMetaAccessToken(e.target.value)}
-                    placeholder="Paste your long-lived Page Access Token or System User Token"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:border-violet-400 focus:bg-white focus:outline-none"
+                    type="checkbox"
+                    checked={connectFb}
+                    onChange={(e) => setConnectFb(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[#7C3AED]"
                   />
-                  <p className="mt-1 text-[10.5px] text-slate-500">
-                    Tip: Prefer{" "}
-                    <a
-                      href="/api/integrations/meta/oauth/start"
-                      className="font-semibold text-violet-700 underline"
-                    >
-                      Continue with Facebook
-                    </a>{" "}
-                    to fetch your Page IDs, IG Business ID, and long-lived token automatically.
-                  </p>
-                </div>
+                  <FacebookBrandBadge size="xs" />
+                  <span>Facebook Page</span>
+                </label>
+                {connectFb && (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={fbPageName}
+                      onChange={(e) => setFbPageName(e.target.value)}
+                      placeholder="Page Name"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-violet-400 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={fbPageId}
+                      onChange={(e) => setFbPageId(e.target.value)}
+                      placeholder="Numeric Page ID"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-mono text-slate-900 focus:border-violet-400 focus:outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <label className="flex cursor-pointer items-center gap-2 font-bold text-slate-900">
+                  <input
+                    type="checkbox"
+                    checked={connectIg}
+                    onChange={(e) => setConnectIg(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[#7C3AED]"
+                  />
+                  <InstagramBrandBadge size="xs" />
+                  <span>Instagram Business Account</span>
+                </label>
+                {connectIg && (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={igHandle}
+                      onChange={(e) => setIgHandle(e.target.value)}
+                      placeholder="@your_handle"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-violet-400 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={igAccountId}
+                      onChange={(e) => setIgAccountId(e.target.value)}
+                      placeholder="Numeric IG Account ID"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-mono text-slate-900 focus:border-violet-400 focus:outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">
+                  Meta Page Access Token
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={metaAccessToken}
+                  onChange={(e) => setMetaAccessToken(e.target.value)}
+                  placeholder="Paste your long-lived Page Access Token"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-violet-400 focus:outline-none"
+                />
               </div>
 
               <button
                 type="submit"
                 disabled={metaSaving}
-                className="cielora-ai-btn mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full py-3 text-sm font-bold text-white transition disabled:opacity-60"
+                className="cielora-gradient-btn w-full cursor-pointer rounded-xl py-2.5 text-xs font-bold text-white disabled:opacity-60"
               >
-                <span>
-                  {metaSaving
-                    ? "Connecting Accounts..."
-                    : "Connect Selected Accounts"}
-                </span>
-                <ArrowRight className="h-4 w-4" />
+                {metaSaving ? "Saving Encrypted…" : "Save Manual Connection"}
               </button>
             </form>
-          )}
+          </details>
         </div>
       </div>
     );
   }
 
   // ============================================================================
-  // VIEW 2: FACEBOOK & INSTAGRAM INTEGRATION DETAIL & QUICK START (MOCKUP BOTTOM-RIGHT)
+  // VIEW 2: META CONNECTED ACCOUNT DETAILS
   // ============================================================================
   if (metaDetailOpen) {
-    const connectedOn =
-      facebookItem?.lastSyncedAt || instagramItem?.lastSyncedAt;
+    const connectedOn = facebookItem?.lastSyncedAt || instagramItem?.lastSyncedAt;
 
     return (
       <div className="space-y-4">
         <button
           type="button"
           onClick={() => setMetaDetailOpen(false)}
-          className="inline-flex items-center gap-2 text-base font-extrabold text-slate-900 hover:text-violet-700"
+          className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-slate-900 hover:text-violet-700"
         >
           <ArrowLeft className="h-4 w-4" />
-          <span>Facebook &amp; Instagram Integration</span>
+          <span>Back to Integrations</span>
         </button>
 
-        {/* Top Meta Status Bar Card */}
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[24px] border border-violet-100/90 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)]">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[24px] border border-violet-100 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)]">
           <div className="flex items-center gap-3.5">
-            <div className="flex items-center gap-1.5">
-              <FacebookBrandBadge size="md" />
-              <InstagramBrandBadge size="md" />
+            <div className="flex items-center -space-x-2">
+              <FacebookBrandBadge size="md" className="ring-2 ring-white" />
+              <InstagramBrandBadge size="md" className="ring-2 ring-white" />
             </div>
             <div>
-              <div className="text-base font-extrabold text-slate-900">
-                Meta Accounts
-              </div>
-              <div className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                <span>
-                  {metaConnectedCount > 0 ? "Connected" : "Disconnected"}
+              <h1 className="text-base font-extrabold text-slate-900">
+                Facebook &amp; Instagram Connected
+              </h1>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200/70">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                  <span>{metaConnectedCount}/2 active</span>
                 </span>
+                {connectedOn && (
+                  <span>
+                    Synced {formatDate(connectedOn, user.timezone, user.locale)}
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-6 text-xs">
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">
-                Connected On
-              </div>
-              <div className="mt-0.5 font-bold text-slate-900">
-                {connectedOn
-                  ? formatDate(connectedOn, user.timezone, user.locale)
-                  : "Not connected"}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">
-                Sync Status
-              </div>
-              <div className="mt-0.5 inline-flex items-center gap-1.5 font-bold text-emerald-600">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                <span>{metaConnectedCount > 0 ? "Active" : "Inactive"}</span>
-              </div>
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="/api/integrations/meta/oauth/start"
+              className="rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2 text-xs font-bold text-violet-700 hover:bg-violet-100"
+            >
+              Reconnect / Switch Accounts
+            </a>
             <button
               type="button"
               onClick={handleDisconnectMetaAll}
-              className="rounded-full border border-rose-200 bg-rose-50/70 px-4 py-1.5 text-xs font-bold text-rose-600 transition hover:bg-rose-100"
+              className="cursor-pointer rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-600 hover:bg-rose-100"
             >
-              Disconnect
+              Disconnect Both
             </button>
           </div>
         </div>
 
-        {/* Bottom Split: Automation Quick Start (8 cols) + Permissions (4 cols) */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-8 flex flex-col justify-between rounded-[24px] border border-violet-100/90 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div className="lg:col-span-8 flex flex-col justify-between rounded-[24px] border border-violet-100 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)]">
             <div>
               <div className="flex items-center gap-2">
                 <Zap className="h-4.5 w-4.5 text-[#7C3AED]" />
-                <h2 className="text-[15.5px] font-bold text-slate-900">
-                  Automation Quick Start
-                </h2>
+                <h2 className="text-[15px] font-bold text-slate-900">What you can do next</h2>
               </div>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Create a posting automation in few steps.
-              </p>
-
-              <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {[
                   {
-                    step: "1. Create Workflow",
-                    desc: "Choose a trigger (e.g. schedule)",
+                    step: "1. Draft Post",
+                    desc: "Write copy or generate images with AI.",
                     icon: Plus,
-                    bg: "bg-violet-50 text-violet-600",
-                    solid: true,
+                    bg: "bg-violet-600 text-white",
                   },
                   {
-                    step: "2. Set Schedule",
-                    desc: "Pick date & time or recurring",
+                    step: "2. Schedule",
+                    desc: "Pick date & time for FB and IG together.",
                     icon: Calendar,
-                    bg: "bg-purple-50 text-purple-600",
+                    bg: "bg-purple-50 text-purple-700",
                   },
                   {
-                    step: "3. Add Content",
-                    desc: "Upload or select from library",
-                    icon: ImageIcon,
-                    bg: "bg-sky-50 text-sky-600",
-                  },
-                  {
-                    step: "4. Automate",
-                    desc: "Posts will be published automatically",
+                    step: "3. Track Results",
+                    desc: "Review real likes, comments & reach.",
                     icon: Rocket,
-                    bg: "bg-pink-50 text-pink-600",
+                    bg: "bg-emerald-50 text-emerald-700",
                   },
-                ].map((item, idx) => {
-                  const Icon = item.icon;
+                ].map((s) => {
+                  const Icon = s.icon;
                   return (
-                    <div key={item.step} className="relative flex items-center">
-                      <div className="flex-1 rounded-2xl border border-slate-100 bg-[#FAF9FE] p-3.5 text-center">
-                        <span
-                          className={`mx-auto flex h-10 w-10 items-center justify-center rounded-xl ${
-                            item.solid
-                              ? "bg-[#7C3AED] text-white shadow-xs"
-                              : item.bg
-                          }`}
-                        >
-                          <Icon className="h-5 w-5" />
-                        </span>
-                        <div className="mt-2.5 text-xs font-bold text-slate-900">
-                          {item.step}
-                        </div>
-                        <div className="mt-0.5 text-[10.5px] leading-snug text-slate-500">
-                          {item.desc}
-                        </div>
-                      </div>
-                      {idx < 3 && (
-                        <ArrowRight className="hidden xl:block -mr-2.5 ml-0.5 h-4 w-4 shrink-0 text-violet-400" />
-                      )}
+                    <div key={s.step} className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
+                      <span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${s.bg}`}>
+                        <Icon className="h-4.5 w-4.5" />
+                      </span>
+                      <div className="mt-2.5 text-xs font-bold text-slate-900">{s.step}</div>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">{s.desc}</p>
                     </div>
                   );
                 })}
@@ -1186,34 +1389,35 @@ export default function IntegrationsPage() {
 
             <Link
               href="/automation"
-              className="cielora-ai-btn mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full py-3 text-xs font-bold text-white transition"
+              className="cielora-ai-btn mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full py-3 text-xs font-bold text-white"
             >
-              <span>Create Automation Workflow</span>
+              <span>Open Social Post Scheduler</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
 
-          <div className="lg:col-span-4 rounded-[24px] border border-violet-100/90 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)]">
+          <div className="lg:col-span-4 rounded-[24px] border border-violet-100 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)]">
             <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4.5 w-4.5 text-[#7C3AED]" />
-              <h2 className="text-[15.5px] font-bold text-slate-900">
-                Permissions
-              </h2>
+              <Lock className="h-4.5 w-4.5 text-[#7C3AED]" />
+              <h2 className="text-[15px] font-bold text-slate-900">Active Permissions</h2>
             </div>
-
-            <ul className="mt-4 space-y-3 text-xs font-semibold text-slate-700">
+            <ul className="mt-4 space-y-2.5 text-xs font-semibold text-slate-700">
               {[
-                "Manage Page & Account",
-                "Create & Publish Posts",
-                "Read Insights & Performance",
-                "Access Media & Content Library",
+                { label: "Manage Facebook Page", active: facebookItem?.status === "CONNECTED" },
+                { label: "Publish Instagram Posts", active: instagramItem?.status === "CONNECTED" },
+                { label: "Read Engagement & Reach", active: metaConnectedCount > 0 },
+                { label: "AES-256-GCM Token Storage", active: true },
               ].map((perm) => (
                 <li
-                  key={perm}
-                  className="flex items-center gap-2.5 rounded-xl border border-slate-100 bg-[#FAF9FE] px-3 py-2.5"
+                  key={perm.label}
+                  className="flex items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5"
                 >
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A]" />
-                  <span>{perm}</span>
+                  <CheckCircle2
+                    className={`h-4 w-4 shrink-0 ${perm.active ? "text-emerald-600" : "text-slate-300"}`}
+                  />
+                  <span className={perm.active ? "text-slate-800" : "text-slate-400"}>
+                    {perm.label}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -1224,14 +1428,20 @@ export default function IntegrationsPage() {
   }
 
   // ============================================================================
-  // VIEW 3: MAIN INTEGRATIONS HUB (CONNECTED ACCOUNTS TAB + ADD INTEGRATION TAB)
+  // VIEW 3: MAIN UNDERSTANDABLE INTEGRATIONS HUB
   // ============================================================================
+  const activeGroups = GROUPS.filter((group) =>
+    filteredItems.some((item) => (PROVIDER_META[item.provider]?.group ?? "dev") === group.id)
+  );
+
+  const selectedMeta = selected ? PROVIDER_META[selected.provider] : undefined;
+
   return (
     <div className="space-y-5">
-      {/* Top Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-violet-200/80 bg-[#F3EEFF] text-[#6D28D9]">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-violet-200/80 bg-[#F3EEFF] text-[#6D28D9]">
             <LayoutGrid className="h-5 w-5" />
           </span>
           <div>
@@ -1239,518 +1449,421 @@ export default function IntegrationsPage() {
               Integrations
             </h1>
             <p className="text-xs text-slate-500">
-              Connect your favorite platforms to automate marketing, posting and
-              campaigns.
+              Connect social accounts, WhatsApp, ad platforms, and developer tools in one place.
             </p>
           </div>
         </div>
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-[11px] font-semibold text-emerald-700">
-          <ShieldCheck className="h-4 w-4" />
-          <span>AES-256-GCM Encrypted Vault</span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setGuideOpen(true)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-violet-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-50"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+            <span>Setup Guide</span>
+          </button>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-[11px] font-semibold text-emerald-700">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>AES-256-GCM Encrypted</span>
+          </span>
         </div>
       </div>
 
-      {/* Top Pill Tabs: Connected Accounts vs Add Integration */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-violet-100 bg-white p-1 shadow-2xs">
-          <button
-            type="button"
-            onClick={() => setActiveTab("connected")}
-            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition ${
-              activeTab === "connected"
-                ? "bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white shadow-sm"
-                : "text-slate-600 hover:bg-violet-50"
-            }`}
-          >
-            <Check className="h-3.5 w-3.5" />
-            <span>Connected Accounts ({connectedItems.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("add")}
-            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition ${
-              activeTab === "add"
-                ? "bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white shadow-sm"
-                : "text-slate-600 hover:bg-violet-50"
-            }`}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Add Integration</span>
-          </button>
+      {/* Clear 3-card Summary Strip */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+        {/* Progress card */}
+        <div className="md:col-span-3 rounded-[20px] border border-violet-100 bg-white p-4 shadow-[0_4px_20px_rgba(91,33,182,0.04)]">
+          <div className="flex items-baseline justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Connected
+            </span>
+            <span className="text-xs font-bold text-violet-700 tabular-nums">
+              {progressPct}%
+            </span>
+          </div>
+          <div className="mt-1 flex items-baseline gap-1.5">
+            <span className="text-2xl font-extrabold text-slate-900 tabular-nums">
+              {connectedItems.length}
+            </span>
+            <span className="text-xs font-medium text-slate-400">of {totalCount} apps</span>
+          </div>
+          <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-violet-100">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#7C3AED] to-[#EC4899] transition-all duration-500"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setGuideOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-full border border-violet-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-50"
-        >
-          <HelpCircle className="h-3.5 w-3.5" />
-          <span>See Connection Flow</span>
-        </button>
+        {/* Ready capabilities card */}
+        <div className="md:col-span-4 rounded-[20px] border border-violet-100 bg-white p-4 shadow-[0_4px_20px_rgba(91,33,182,0.04)]">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Channels Ready
+          </div>
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            {capabilitiesReady.map((cap) => (
+              <div
+                key={cap.label}
+                className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold ${
+                  cap.active
+                    ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70"
+                    : "bg-slate-50 text-slate-400 ring-1 ring-slate-200/60"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${cap.active ? "bg-emerald-600" : "bg-slate-300"}`}
+                />
+                <span>{cap.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Meta OAuth Callback URL card */}
+        <div className="md:col-span-5 flex flex-col justify-between rounded-[20px] border border-violet-100 bg-white p-4 shadow-[0_4px_20px_rgba(91,33,182,0.04)]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Meta OAuth Callback URL
+            </span>
+            <span className="text-[10.5px] font-medium text-slate-400">
+              Add in Meta App Settings
+            </span>
+          </div>
+          <div className="mt-2 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+            <code className="flex-1 truncate font-mono text-[11px] text-slate-700">
+              {callbackUrl}
+            </code>
+            <button
+              type="button"
+              onClick={copyCallbackUrl}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-violet-700 ring-1 ring-violet-200 hover:bg-violet-50"
+            >
+              {copiedCallback ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+              <span>{copiedCallback ? "Copied" : "Copy"}</span>
+            </button>
+          </div>
+        </div>
       </div>
 
+      {/* Toast Notice */}
       {notice && (
         <div
           role="status"
-          className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800"
         >
-          <span>{notice}</span>
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>{notice}</span>
+          </span>
           <button
             type="button"
+            aria-label="Dismiss notification"
             onClick={() => setNotice(null)}
-            className="rounded-lg p-1 opacity-70 hover:opacity-100"
+            className="cursor-pointer rounded-lg p-1 opacity-70 hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {loading ? (
-        <div className="rounded-[24px] border border-violet-100 bg-white p-10 text-center text-xs text-slate-400">
-          Loading integrations...
-        </div>
-      ) : activeTab === "connected" ? (
-        /* ================= CONNECTED ACCOUNTS TAB ================= */
-        <div className="space-y-4">
-          <div className="rounded-[24px] border border-violet-100/90 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)]">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-[#7C3AED]" />
-                <h2 className="text-[15.5px] font-bold text-slate-900">
-                  Connected Accounts
-                </h2>
-              </div>
-              {connectedItems.length > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700">
-                  <span>All systems connected</span>
-                  <Check className="h-3.5 w-3.5" />
+      {/* Filter Pills & Search */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-violet-100 bg-white p-1 shadow-2xs">
+          {FILTER_OPTIONS.map((opt) => {
+            const count =
+              opt.key === "all"
+                ? items.length
+                : opt.key === "connected"
+                  ? connectedItems.length
+                  : items.filter((i) => PROVIDER_META[i.provider]?.group === opt.key).length;
+            const active = filter === opt.key;
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => setFilter(opt.key)}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                  active
+                    ? "bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white shadow-xs"
+                    : "text-slate-600 hover:bg-violet-50 hover:text-violet-700"
+                }`}
+              >
+                <span>{opt.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums ${
+                    active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"
+                  }`}
+                >
+                  {count}
                 </span>
-              )}
-            </div>
+              </button>
+            );
+          })}
+        </div>
 
-            {connectedItems.length === 0 ? (
-              <div className="mt-4 rounded-2xl border border-dashed border-slate-200 bg-[#FAF9FE] px-6 py-10 text-center">
-                <p className="text-sm font-bold text-slate-800">
-                  No accounts connected yet
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Connect Instagram, Facebook, WhatsApp Cloud, or paid ad
-                  platforms to automate your workflows.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("add")}
-                  className="cielora-ai-btn mt-4 inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold text-white"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Add Integration</span>
-                </button>
-              </div>
-            ) : (
-              <div className="mt-4 space-y-3">
-                {connectedItems.map((item) => {
-                  const isMetaSocial =
-                    item.provider === "FACEBOOK" ||
-                    item.provider === "INSTAGRAM";
-                  return (
-                    <div
-                      key={item.provider}
-                      className="relative flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-100 bg-[#FAF9FE] px-4 py-3.5"
-                    >
-                      <div className="flex items-center gap-3.5">
-                        {renderProviderBadge(item.provider)}
-                        <div>
-                          <div className="text-xs font-bold text-slate-900">
-                            {item.provider === "FACEBOOK"
-                              ? "Facebook Page"
-                              : item.provider === "INSTAGRAM"
-                                ? "Instagram Business"
-                                : item.name}
-                          </div>
-                          <div className="text-xs font-medium text-slate-600">
-                            {item.displayName}
-                          </div>
-                        </div>
-                      </div>
+        <label className="relative flex w-full items-center sm:w-64">
+          <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-slate-400" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search apps (e.g. WhatsApp)..."
+            className="w-full rounded-xl border border-violet-100 bg-white py-2 pr-3 pl-9 text-xs text-slate-800 placeholder:text-slate-400 shadow-2xs focus:border-violet-400 focus:outline-none"
+          />
+        </label>
+      </div>
 
-                      <div className="flex flex-wrap items-center gap-4">
-                        <div>
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                            <span>Connected</span>
-                          </span>
-                          <div className="mt-1 text-[11px] text-slate-500">
-                            Last Sync:{" "}
-                            {item.lastSyncedAt
-                              ? formatDate(
-                                  item.lastSyncedAt,
-                                  user.timezone,
-                                  user.locale
-                                )
-                              : "Just now"}
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          disabled={syncingProvider === item.provider}
-                          onClick={() => handleSyncNow(item.provider)}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-violet-200 bg-white px-4 py-1.5 text-xs font-semibold text-violet-700 transition hover:bg-violet-50 disabled:opacity-50"
-                        >
-                          <RefreshCw
-                            className={`h-3.5 w-3.5 ${
-                              syncingProvider === item.provider
-                                ? "animate-spin"
-                                : ""
-                            }`}
-                          />
-                          <span>
-                            {syncingProvider === item.provider
-                              ? "Syncing..."
-                              : "Sync Now"}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          aria-label="Account actions"
-                          onClick={() =>
-                            setMenuProvider((cur) =>
-                              cur === item.provider ? null : item.provider
-                            )
-                          }
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-700"
-                        >
-                          <MoreHorizontal className="h-4 w-4" />
-                        </button>
-                      </div>
-
-                      {menuProvider === item.provider && (
-                        <div className="absolute right-4 top-14 z-20 w-48 rounded-xl border border-slate-200 bg-white p-1.5 text-xs shadow-lg">
-                          {isMetaSocial ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMenuProvider(null);
-                                setMetaDetailOpen(true);
-                              }}
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 hover:bg-violet-50 hover:text-violet-700"
-                            >
-                              <Sparkles className="h-3.5 w-3.5" />
-                              <span>Integration Details</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMenuProvider(null);
-                                openModal(item);
-                              }}
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 hover:bg-violet-50 hover:text-violet-700"
-                            >
-                              <KeyRound className="h-3.5 w-3.5" />
-                              <span>Rotate Key</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleDisconnect(item.provider)}
-                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-rose-600 hover:bg-rose-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>Disconnect</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {metaConnectedCount > 0 && (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-100 bg-gradient-to-r from-[#F6F2FF] to-[#FAF5FF] px-4 py-3">
-                <div className="flex items-center gap-2.5 text-xs font-semibold text-slate-700">
-                  <Zap className="h-4 w-4 text-[#7C3AED]" />
-                  <span>
-                    Meta accounts ready — view permissions &amp; quick-start
-                    automation steps.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMetaDetailOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-bold text-[#6D28D9] ring-1 ring-violet-200 hover:bg-violet-50"
-                >
-                  <span>Open Meta Integration</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-          </div>
+      {/* Grouped Clear Cards */}
+      {loading ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {[1, 2, 3, 4].map((n) => (
+            <div
+              key={n}
+              className="h-44 animate-pulse rounded-[22px] border border-violet-100 bg-white/80 p-5"
+            />
+          ))}
+        </div>
+      ) : activeGroups.length === 0 ? (
+        <div className="rounded-[24px] border border-dashed border-slate-200 bg-white px-6 py-12 text-center">
+          <p className="text-sm font-bold text-slate-800">No matching integrations found</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Try clearing your search or switching back to All apps.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setFilter("all");
+              setSearch("");
+            }}
+            className="mt-4 cursor-pointer rounded-full border border-violet-200 bg-violet-50 px-4 py-1.5 text-xs font-bold text-violet-700 hover:bg-violet-100"
+          >
+            Show All Integrations
+          </button>
         </div>
       ) : (
-        /* ================= ADD INTEGRATION TAB ================= */
-        <div className="space-y-5">
-          {/* Cosmic Hero Banner */}
-          <section
-            className="relative overflow-hidden rounded-[22px] px-4 py-5 text-white shadow-[0_14px_38px_-14px_rgba(91,33,182,0.45)] sm:rounded-[24px] sm:px-8 sm:py-6"
-            style={{
-              background:
-                "radial-gradient(circle at 80% 35%, rgba(192, 38, 211, 0.38) 0%, transparent 55%), radial-gradient(circle at 20% 90%, rgba(109, 40, 217, 0.45) 0%, transparent 50%), linear-gradient(125deg, #160731 0%, #2B0D5C 52%, #47167B 100%)",
-            }}
-          >
-            <div className="relative z-10 flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
-              <div className="max-w-lg">
-                <h2 className="text-2xl font-extrabold tracking-tight sm:text-[30px] sm:leading-[1.15]">
-                  Connect &amp; Automate
-                  <span className="block text-purple-200">Your Social Media</span>
-                </h2>
-                <p className="mt-2.5 text-xs leading-relaxed text-purple-100/85 sm:text-[13px]">
-                  Link your Instagram and Facebook accounts to schedule posts,
-                  run automated campaigns and track performance — all from one
-                  place.
-                </p>
-              </div>
-
-              {/* Stylized Laptop & Floating Meta Icons Illustration */}
-              <div className="relative hidden md:flex items-center justify-center pr-2">
-                <div className="relative flex h-36 w-60 items-center justify-center rounded-2xl border border-white/20 bg-white/10 p-3 backdrop-blur-md shadow-2xl">
-                  <div className="flex h-full w-full items-center justify-center rounded-xl bg-gradient-to-br from-[#1E1042] to-[#3B1775] border border-white/15">
-                    <MetaBrandEmblem className="h-12 w-16" />
-                  </div>
-                  <InstagramBrandBadge
-                    size="md"
-                    className="absolute -top-3 -left-4 ring-2 ring-white/80"
-                  />
-                  <FacebookBrandBadge
-                    size="md"
-                    className="absolute -bottom-3 -left-3 ring-2 ring-white/80"
-                  />
-                  <span className="absolute -bottom-2 -right-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-white/95 text-violet-700 shadow-lg">
-                    <BarChart2 className="h-5 w-5" />
-                  </span>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Available Integrations Section */}
-          <div className="rounded-[24px] border border-violet-100/90 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)] sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <LayoutGrid className="h-4.5 w-4.5 text-[#7C3AED]" />
-                <h2 className="text-[16px] font-bold text-slate-900">
-                  Available Integrations
-                </h2>
-              </div>
-              <div className="flex items-center gap-4 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setGuideOpen(true)}
-                  className="text-slate-600 hover:text-violet-700"
-                >
-                  How it works?
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setGuideOpen(true)}
-                  className="inline-flex items-center gap-1.5 text-[#6D28D9] hover:text-violet-900"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  <span>Watch Guide</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Featured Instagram & Facebook Cards */}
-            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-              {/* Instagram Card */}
-              <div className="flex flex-col justify-between rounded-[22px] border border-violet-100 bg-gradient-to-b from-white to-[#FAF8FF] p-5 shadow-2xs">
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3.5">
-                      <InstagramBrandBadge size="lg" />
-                      <div>
-                        <h3 className="text-base font-extrabold text-slate-900">
-                          Instagram
-                        </h3>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          Connect your Instagram Business account to schedule and
-                          automate posts.
-                        </p>
-                      </div>
-                    </div>
-                    {instagramItem?.status === "CONNECTED" && (
-                      <StatusBadge status="CONNECTED" />
-                    )}
-                  </div>
-
-                  <ul className="mt-4 space-y-2 text-xs font-medium text-slate-700">
-                    {[
-                      "Schedule single or recurring posts",
-                      "Use from content library",
-                      "Track post performance",
-                    ].map((bullet) => (
-                      <li key={bullet} className="flex items-center gap-2">
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-[#7C3AED]" />
-                        <span>{bullet}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    instagramItem?.status === "CONNECTED"
-                      ? setMetaDetailOpen(true)
-                      : startMetaFlow("INSTAGRAM")
-                  }
-                  className="cielora-ai-btn mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full py-2.5 text-xs font-bold text-white transition"
-                >
-                  <span>
-                    {instagramItem?.status === "CONNECTED"
-                      ? "Manage Instagram"
-                      : "Connect Instagram"}
-                  </span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-              </div>
-
-              {/* Facebook Card */}
-              <div className="flex flex-col justify-between rounded-[22px] border border-violet-100 bg-gradient-to-b from-white to-[#FAF8FF] p-5 shadow-2xs">
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3.5">
-                      <FacebookBrandBadge size="lg" />
-                      <div>
-                        <h3 className="text-base font-extrabold text-slate-900">
-                          Facebook
-                        </h3>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          Connect your Facebook Page to manage and automate your
-                          posts.
-                        </p>
-                      </div>
-                    </div>
-                    {facebookItem?.status === "CONNECTED" && (
-                      <StatusBadge status="CONNECTED" />
-                    )}
-                  </div>
-
-                  <ul className="mt-4 space-y-2 text-xs font-medium text-slate-700">
-                    {[
-                      "Schedule posts & announcements",
-                      "Auto-post offers and updates",
-                      "Get reach & engagement reports",
-                    ].map((bullet) => (
-                      <li key={bullet} className="flex items-center gap-2">
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-[#7C3AED]" />
-                        <span>{bullet}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    facebookItem?.status === "CONNECTED"
-                      ? setMetaDetailOpen(true)
-                      : startMetaFlow("FACEBOOK")
-                  }
-                  className="cielora-ai-btn mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full py-2.5 text-xs font-bold text-white transition"
-                >
-                  <span>
-                    {facebookItem?.status === "CONNECTED"
-                      ? "Manage Facebook"
-                      : "Connect Facebook"}
-                  </span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Additional Workspace Channels & API Vault Providers */}
-            <div className="mt-6 border-t border-slate-100 pt-5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Messaging, Paid Ads &amp; Developer Channels
-              </h3>
-              <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {otherProviders.map((item) => (
-                  <div
-                    key={item.provider}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-[#FAF9FE] p-4"
-                  >
+        <div className="space-y-6">
+          {activeGroups.map((group) => {
+            const GroupIcon = group.icon;
+            const groupItems = filteredItems.filter(
+              (item) => (PROVIDER_META[item.provider]?.group ?? "dev") === group.id
+            );
+            return (
+              <section key={group.id} className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className={`flex h-8 w-8 items-center justify-center rounded-xl ${group.accent}`}>
+                      <GroupIcon className="h-4 w-4" />
+                    </span>
                     <div>
-                      <div className="flex items-center justify-between">
-                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase text-slate-600 ring-1 ring-slate-200">
-                          {item.category}
-                        </span>
-                        <StatusBadge status={item.status} />
-                      </div>
-                      <h4 className="mt-3 text-sm font-bold text-slate-900">
-                        {item.name}
-                      </h4>
-                      <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                        {item.description}
-                      </p>
-                      {item.configPreview && (
-                        <div className="mt-3 flex items-center gap-2 rounded-xl border border-slate-200/70 bg-white px-3 py-2 text-[11px] text-slate-600">
-                          <KeyRound className="h-3.5 w-3.5 text-violet-600 shrink-0" />
-                          <span>Stored key: {item.configPreview}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-between border-t border-slate-200/70 pt-3">
-                      <span className="text-[11px] text-slate-400">
-                        {item.lastSyncedAt
-                          ? `Updated ${formatDate(item.lastSyncedAt, user.timezone, user.locale)}`
-                          : "Not connected"}
-                      </span>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {item.provider === "META_MARKETING" && (
-                          <a
-                            href="/api/integrations/meta/oauth/start?include_ads=1"
-                            className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-[11px] font-bold text-sky-700 hover:bg-sky-100"
-                          >
-                            Connect via Facebook OAuth (Ads)
-                          </a>
-                        )}
-                        {item.status === "CONNECTED" && (
-                          <button
-                            type="button"
-                            onClick={() => handleDisconnect(item.provider)}
-                            title="Disconnect integration"
-                            className="rounded-xl border border-slate-200 bg-white p-2 text-slate-400 hover:border-rose-200 hover:text-rose-600"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => openModal(item)}
-                          className="cielora-gradient-btn rounded-xl px-4 py-1.5 text-xs font-semibold text-white"
-                        >
-                          {item.status === "CONNECTED"
-                            ? item.provider === "WHATSAPP_CLOUD"
-                              ? "Reconnect"
-                              : "Rotate Key"
-                            : "Connect"}
-                        </button>
-                      </div>
+                      <h2 className="text-[15px] font-extrabold text-slate-900">
+                        {group.title}
+                      </h2>
+                      <p className="text-xs text-slate-500">{group.subtitle}</p>
                     </div>
                   </div>
-                ))}
-              </div>
-            </div>
-          </div>
+                  {group.id === "messaging" && (
+                    <Link
+                      href="/automation"
+                      className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200/80 hover:bg-emerald-100"
+                    >
+                      <span>Prefer QR Phone Link? Open Automation</span>
+                      <ArrowRight className="h-3 w-3" />
+                    </Link>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {groupItems.map((item) => {
+                    const meta = PROVIDER_META[item.provider];
+                    const isConnected = item.status === "CONNECTED";
+                    const isMetaSocial =
+                      item.provider === "INSTAGRAM" || item.provider === "FACEBOOK";
+
+                    return (
+                      <article
+                        key={item.provider}
+                        className={`relative flex flex-col justify-between rounded-[22px] border bg-white p-5 transition hover:shadow-[0_10px_28px_rgba(91,33,182,0.08)] ${
+                          isConnected
+                            ? "border-emerald-200/90 shadow-[0_4px_20px_rgba(5,150,105,0.06)]"
+                            : "border-violet-100 shadow-[0_4px_18px_rgba(91,33,182,0.04)]"
+                        }`}
+                      >
+                        <div>
+                          {/* Top row: Icon + Name + Status */}
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                              <ProviderIcon provider={item.provider} size="md" />
+                              <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <h3 className="text-sm font-extrabold text-slate-900">
+                                    {item.name}
+                                  </h3>
+                                  <MethodBadge meta={meta} />
+                                </div>
+                                <p className="mt-0.5 text-xs leading-snug text-slate-500">
+                                  {item.description}
+                                </p>
+                              </div>
+                            </div>
+
+                            <span
+                              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-bold ${
+                                isConnected
+                                  ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
+                                  : "bg-slate-100 text-slate-500"
+                              }`}
+                            >
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  isConnected ? "bg-emerald-600" : "bg-slate-400"
+                                }`}
+                              />
+                              <span>{isConnected ? "Connected" : "Not connected"}</span>
+                            </span>
+                          </div>
+
+                          {/* Connected details OR Clear highlights */}
+                          {isConnected ? (
+                            <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/45 px-3.5 py-2.5 text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <span className="block text-[10.5px] font-semibold uppercase tracking-wide text-emerald-700">
+                                    Active Account
+                                  </span>
+                                  <span className="block truncate font-bold text-slate-900">
+                                    {item.displayName}
+                                  </span>
+                                </div>
+                                {item.configPreview && (
+                                  <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 font-mono text-[10.5px] text-slate-600 ring-1 ring-emerald-100">
+                                    <KeyRound className="h-3 w-3 text-emerald-600" />
+                                    {item.configPreview}
+                                  </span>
+                                )}
+                              </div>
+                              {item.lastSyncedAt && (
+                                <p className="mt-1.5 text-[10.5px] text-slate-500">
+                                  Last synced {formatDate(item.lastSyncedAt, user.timezone, user.locale)}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <ul className="mt-4 space-y-1.5 text-xs text-slate-600">
+                              {(meta?.highlights ?? []).map((line) => (
+                                <li key={line} className="flex items-center gap-2">
+                                  <Check className="h-3.5 w-3.5 shrink-0 text-violet-600" />
+                                  <span>{line}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+
+                        {/* Footer action bar */}
+                        <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3.5">
+                          {isConnected ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={syncingProvider === item.provider}
+                                onClick={() => handleSyncNow(item.provider)}
+                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                              >
+                                <RefreshCw
+                                  className={`h-3.5 w-3.5 ${
+                                    syncingProvider === item.provider ? "animate-spin" : ""
+                                  }`}
+                                />
+                                <span>
+                                  {syncingProvider === item.provider ? "Syncing…" : "Sync"}
+                                </span>
+                              </button>
+
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCardAction(item)}
+                                  className="cursor-pointer rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-1.5 text-xs font-bold text-violet-700 hover:bg-violet-100"
+                                >
+                                  {isMetaSocial ? "Manage" : "Reconnect"}
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`More actions for ${item.name}`}
+                                  onClick={() =>
+                                    setMenuProvider((cur) =>
+                                      cur === item.provider ? null : item.provider
+                                    )
+                                  }
+                                  className="cursor-pointer rounded-xl border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                                >
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <span className="truncate text-[11px] text-slate-400">
+                                {item.category}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleCardAction(item)}
+                                className="cielora-gradient-btn inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white"
+                              >
+                                <span>{meta?.ctaLabel || `Connect ${item.name}`}</span>
+                                <ArrowRight className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+
+                        {menuProvider === item.provider && (
+                          <div className="absolute right-5 bottom-14 z-20 w-44 rounded-xl border border-slate-200 bg-white p-1.5 text-xs shadow-xl">
+                            {isMetaSocial ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMenuProvider(null);
+                                  setMetaDetailOpen(true);
+                                }}
+                                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 hover:bg-violet-50 hover:text-violet-700"
+                              >
+                                <Layers className="h-3.5 w-3.5" />
+                                <span>View Details</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => openModal(item)}
+                                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 hover:bg-violet-50 hover:text-violet-700"
+                              >
+                                <KeyRound className="h-3.5 w-3.5" />
+                                <span>Update Credentials</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleDisconnect(item.provider)}
+                              className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Disconnect</span>
+                            </button>
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
 
-      {/* How the Meta Integration Flow Works Modal */}
+      {/* Setup Guide Modal */}
       {guideOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
@@ -1758,63 +1871,81 @@ export default function IntegrationsPage() {
             onClick={() => setGuideOpen(false)}
           />
           <div className="relative z-10 w-full max-w-2xl rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between">
+            <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  How the Integration &amp; Automation Flow Works
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  How Integrations Work
                 </h2>
-                <p className="text-xs text-slate-500">
-                  End-to-end flow from connecting Meta accounts to automated
-                  publishing.
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Every token is encrypted with AES-256-GCM before saving. Choose the method that matches your channel:
                 </p>
               </div>
               <button
                 type="button"
+                aria-label="Close setup guide"
                 onClick={() => setGuideOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+                className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
               {[
                 {
-                  step: "1. Connect with Meta",
-                  desc: "Select Connect Instagram or Connect Facebook to open the Meta secure handshake.",
+                  title: "1. Meta OAuth",
+                  desc: "Best for Instagram, Facebook, Meta Ads & WhatsApp Cloud. Click Continue with Facebook to sign in and return here.",
+                  icon: ShieldCheck,
+                  tone: "bg-violet-50 text-violet-700",
                 },
                 {
-                  step: "2. Grant Permissions",
-                  desc: "Approve Facebook Pages, Instagram Business, scheduling, and insights access.",
+                  title: "2. API Keys",
+                  desc: "Best for Google Ads, SendGrid/SMTP & Twilio SMS. Paste your provider key once and rotate anytime.",
+                  icon: KeyRound,
+                  tone: "bg-amber-50 text-amber-700",
                 },
                 {
-                  step: "3. Select Accounts",
-                  desc: "Choose the exact Facebook Page and Instagram handle for your workspace.",
+                  title: "3. WhatsApp QR",
+                  desc: "No Meta developer setup needed. Link your phone directly via QR code inside Automation → Connect.",
+                  icon: Smartphone,
+                  tone: "bg-emerald-50 text-emerald-700",
                 },
-                {
-                  step: "4. Launch Automation",
-                  desc: "Jump directly into the Social Post Automation Pipeline to auto-publish posts.",
-                },
-              ].map((s) => (
-                <div
-                  key={s.step}
-                  className="rounded-2xl border border-violet-100 bg-[#FAF8FF] p-4"
-                >
-                  <div className="text-xs font-bold text-[#6D28D9]">
-                    {s.step}
+              ].map((card) => {
+                const Icon = card.icon;
+                return (
+                  <div key={card.title} className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
+                    <span className={`inline-flex h-8 w-8 items-center justify-center rounded-xl ${card.tone}`}>
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <div className="mt-2.5 text-xs font-bold text-slate-900">{card.title}</div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-600">{card.desc}</p>
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                    {s.desc}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
+            </div>
+
+            <div className="mt-4 rounded-2xl border border-violet-100 bg-violet-50/50 p-3.5 text-xs">
+              <div className="font-bold text-slate-900">Required Meta Valid OAuth Redirect URI</div>
+              <div className="mt-1.5 flex items-center gap-2 rounded-xl border border-violet-200/70 bg-white px-3 py-2">
+                <code className="flex-1 truncate font-mono text-[11px] text-slate-700">
+                  {callbackUrl}
+                </code>
+                <button
+                  type="button"
+                  onClick={copyCallbackUrl}
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-violet-50 px-2.5 py-1 text-[11px] font-bold text-violet-700 hover:bg-violet-100"
+                >
+                  {copiedCallback ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  <span>{copiedCallback ? "Copied" : "Copy"}</span>
+                </button>
+              </div>
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setGuideOpen(false)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
+                className="cursor-pointer rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
               >
                 Close
               </button>
@@ -1824,9 +1955,9 @@ export default function IntegrationsPage() {
                   setGuideOpen(false);
                   startMetaFlow("INSTAGRAM");
                 }}
-                className="cielora-ai-btn inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold text-white"
+                className="cielora-ai-btn inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold text-white"
               >
-                <span>Start Connection Flow</span>
+                <span>Connect Meta Accounts</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -1834,56 +1965,158 @@ export default function IntegrationsPage() {
         </div>
       )}
 
-      {/* Existing Vault Credentials Modal for WhatsApp Cloud / Paid Ads / Email / SMS / Webhook */}
+      {/* Clear Connect Modal (WhatsApp Cloud API / Paid Ads / Email / SMS / Webhook) */}
       {selected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
             onClick={() => setSelected(null)}
           />
-          <div className="relative z-10 w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900">
-                Connect {selected.name}
-              </h2>
+          <div className="relative z-10 max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <ProviderIcon provider={selected.provider} size="md" />
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    Connect {selected.name}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Encrypted before storage — never shown again in plaintext.
+                  </p>
+                </div>
+              </div>
               <button
                 type="button"
+                aria-label="Close modal"
                 onClick={() => setSelected(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="mt-1 text-xs text-slate-500">
-              Secrets are encrypted before storage and never exposed back in
-              plaintext.
-            </p>
+
+            {selectedMeta?.setupHint && (
+              <p className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-slate-600">
+                {selectedMeta.setupHint}
+              </p>
+            )}
+
             {error && (
-              <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                {error}
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{error}</span>
               </div>
             )}
+
+            {/* Recommended Meta OAuth section for WhatsApp Cloud API */}
             {selected.provider === "WHATSAPP_CLOUD" && (
-              <WhatsAppSignup
-                onConnected={() => {
-                  setSelected(null);
-                  void loadIntegrations();
-                }}
-              />
+              <div className="mt-4 space-y-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-slate-900">
+                    Recommended · Official Meta Redirect Login
+                  </span>
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                    Auto-subscribes webhook
+                  </span>
+                </div>
+
+                {/* 3 quick visual steps */}
+                <div className="grid grid-cols-3 gap-2 rounded-xl bg-white/80 p-2.5 text-center text-[10.5px] ring-1 ring-emerald-100">
+                  <div>
+                    <span className="font-extrabold text-emerald-700">1.</span> Sign in
+                  </div>
+                  <div>
+                    <span className="font-extrabold text-emerald-700">2.</span> Pick Number
+                  </div>
+                  <div>
+                    <span className="font-extrabold text-emerald-700">3.</span> Ready
+                  </div>
+                </div>
+
+                <WhatsAppSignup
+                  onConnected={() => {
+                    setSelected(null);
+                    void loadIntegrations();
+                    showToast("WhatsApp Cloud API connected successfully.");
+                  }}
+                  onNeedsSelection={() => {
+                    setSelected(null);
+                    openOAuthPicker();
+                  }}
+                />
+
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-200/70 bg-white px-3 py-2 text-[11px]">
+                  <code className="flex-1 truncate font-mono text-slate-600">{callbackUrl}</code>
+                  <button
+                    type="button"
+                    onClick={copyCallbackUrl}
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 font-bold text-emerald-700 hover:bg-emerald-100"
+                  >
+                    {copiedCallback ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    <span>{copiedCallback ? "Copied" : "Copy"}</span>
+                  </button>
+                </div>
+              </div>
             )}
-            <details open={selected.provider !== "WHATSAPP_CLOUD"}>
+
+            {/* Recommended OAuth shortcut for Meta Ads Manager */}
+            {selected.provider === "META_MARKETING" && (
+              <div className="mt-4 rounded-2xl border border-sky-200 bg-sky-50/50 p-4">
+                <div className="text-xs font-bold text-slate-900">
+                  Recommended · Connect via Facebook OAuth
+                </div>
+                <p className="mt-0.5 text-[11px] text-slate-600">
+                  Automatically discovers your Ad Accounts, Page ID &amp; Instagram ID with zero manual token copy-paste.
+                </p>
+                <a
+                  href="/api/integrations/meta/oauth/start?include_ads=1"
+                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 py-2.5 text-xs font-bold text-white transition hover:bg-sky-700"
+                >
+                  <span>Continue with Facebook (Ads)</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            )}
+
+            {/* Credentials Form (collapsible when OAuth is recommended) */}
+            <details
+              open={
+                selected.provider !== "WHATSAPP_CLOUD" &&
+                selected.provider !== "META_MARKETING"
+              }
+              className={
+                selected.provider === "WHATSAPP_CLOUD" ||
+                selected.provider === "META_MARKETING"
+                  ? "group mt-4 rounded-2xl border border-slate-200"
+                  : "mt-4"
+              }
+            >
               <summary
                 className={
-                  selected.provider === "WHATSAPP_CLOUD"
-                    ? "mt-4 cursor-pointer text-xs"
+                  selected.provider === "WHATSAPP_CLOUD" ||
+                  selected.provider === "META_MARKETING"
+                    ? "flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                     : "hidden"
                 }
               >
-                Enter credentials manually
+                <span>Or enter credentials manually</span>
+                <ChevronDown className="h-4 w-4 text-slate-400 transition group-open:rotate-180" />
               </summary>
-              <form onSubmit={handleSave} className="mt-4 space-y-3 text-xs">
+
+              <form
+                onSubmit={handleSave}
+                className={`space-y-3.5 text-xs ${
+                  selected.provider === "WHATSAPP_CLOUD" ||
+                  selected.provider === "META_MARKETING"
+                    ? "border-t border-slate-100 p-4"
+                    : ""
+                }`}
+              >
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
+                  <label className="mb-1 block font-bold text-slate-700">
                     Connection Label
                   </label>
                   <input
@@ -1891,43 +2124,38 @@ export default function IntegrationsPage() {
                     required
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                    placeholder={selectedMeta?.labelPlaceholder || selected.name}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
-                    API Token / Secret Key
+                  <label className="mb-1 block font-bold text-slate-700">
+                    {selectedMeta?.keyLabel || "API Token / Secret Key"}
                   </label>
                   <input
                     type="password"
                     required
                     value={apiKey}
                     onChange={(e) => setApiKey(e.target.value)}
-                    placeholder="Enter provider API token"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                    placeholder={selectedMeta?.keyPlaceholder || "Enter provider secret"}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
-                    {selected.provider === "META_MARKETING"
-                      ? "Meta Ad Account ID (e.g. act_1234567890)"
-                      : "Account / Phone Number ID (optional)"}
+                  <label className="mb-1 block font-bold text-slate-700">
+                    {selectedMeta?.accountLabel || "Account / Phone Number ID (optional)"}
                   </label>
                   <input
                     type="text"
                     value={accountId}
                     onChange={(e) => setAccountId(e.target.value)}
-                    placeholder={
-                      selected.provider === "META_MARKETING"
-                        ? "act_1234567890"
-                        : undefined
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                    placeholder={selectedMeta?.accountPlaceholder}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none"
                   />
                 </div>
                 {selected.provider === "WEBHOOK" && (
                   <div>
-                    <label className="mb-1 block font-semibold text-slate-700">
+                    <label className="mb-1 block font-bold text-slate-700">
                       Webhook HTTPS URL
                     </label>
                     <input
@@ -1935,7 +2163,7 @@ export default function IntegrationsPage() {
                       value={webhookUrl}
                       onChange={(e) => setWebhookUrl(e.target.value)}
                       placeholder="https://example.com/webhooks/cielora"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none"
                     />
                   </div>
                 )}
@@ -1943,16 +2171,16 @@ export default function IntegrationsPage() {
                   <button
                     type="button"
                     onClick={() => setSelected(null)}
-                    className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600"
+                    className="cursor-pointer rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600 hover:bg-slate-50"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="cielora-gradient-btn rounded-xl px-5 py-2 font-semibold text-white"
+                    className="cielora-gradient-btn cursor-pointer rounded-xl px-5 py-2 font-bold text-white disabled:opacity-60"
                   >
-                    {saving ? "Encrypting..." : "Save Encrypted"}
+                    {saving ? "Encrypting…" : "Save Encrypted"}
                   </button>
                 </div>
               </form>

@@ -15,7 +15,7 @@ export async function sendLinkedReplyDecision(input: {
   customerMessageAt: Date;
   sendText?: (targetJid: string, replyText: string) => Promise<boolean>;
   deferSend?: boolean;
-}): Promise<{ eventId: string | null; sendReply: string | null }> {
+}): Promise<{ eventId: string | null; sendReply: string | null; skipped?: boolean }> {
   const {
     userId,
     remoteJid,
@@ -27,14 +27,13 @@ export async function sendLinkedReplyDecision(input: {
   } = input;
   const now = new Date();
 
-  await prisma.whatsAppLinkSession
-    .updateMany({
-      where: { userId, status: "CONNECTED", revokedAt: null },
-      data: { lastActiveAt: now },
-    })
-    .catch(() => undefined);
-
-  const [settings, rules, examples, recentMessages] = await Promise.all([
+  const [, settings, rules, examples, recentMessages] = await Promise.all([
+    prisma.whatsAppLinkSession
+      .updateMany({
+        where: { userId, status: "CONNECTED", revokedAt: null },
+        data: { lastActiveAt: now },
+      })
+      .catch(() => undefined),
     prisma.aiReplySettings.findUnique({ where: { userId } }),
     prisma.aiReplyRule.findMany({
       where: { userId, isActive: true },
@@ -53,7 +52,7 @@ export async function sendLinkedReplyDecision(input: {
         timestamp: { lte: customerMessageAt },
       },
       orderBy: { timestamp: "desc" },
-      take: 12,
+      take: 10,
       select: { direction: true, sender: true, text: true, timestamp: true },
     }),
   ]);
@@ -79,13 +78,44 @@ export async function sendLinkedReplyDecision(input: {
     conversationHistory,
   });
 
+  const uniqueMsgId = `wa_link:${userId}:${messageId}`;
+
+  if (suggestion.shouldReply === false) {
+    try {
+      const created = await prisma.aiReplyEvent.create({
+        data: {
+          userId,
+          metaMessageId: uniqueMsgId,
+          phoneNumberId: LINKED_DEVICES_PHONE_ID,
+          contactWaId: remoteJid,
+          customerMessage: body,
+          customerMessageAt,
+          suggestedReply: null,
+          sentReply: null,
+          source: suggestion.source,
+          status: "SKIPPED",
+          confidence: suggestion.confidence,
+          errorCode:
+            suggestion.reason?.slice(0, 120) ??
+            "Conversation closed / acknowledgement — no reply sent.",
+        },
+        select: { id: true },
+      });
+      return { eventId: created.id, sendReply: null, skipped: true };
+    } catch (err) {
+      if (err && typeof err === "object" && "code" in err && err.code === "P2002") {
+        return { eventId: null, sendReply: null, skipped: true };
+      }
+      throw err;
+    }
+  }
+
   const sendAutomatically =
     settings.mode === "AUTO" &&
     !suggestion.needsReview &&
     Boolean(suggestion.reply.trim()) &&
     suggestion.confidence >= settings.confidenceThreshold;
 
-  const uniqueMsgId = `wa_link:${userId}:${messageId}`;
   let eventId: string | null = null;
 
   try {

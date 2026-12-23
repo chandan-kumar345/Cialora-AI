@@ -7,9 +7,11 @@ import {
 } from "@/lib/auth";
 import { decryptSecret, encryptSecret, maskSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
-import type {
-  MetaDiscoveredAdAccount,
-  MetaDiscoveredPage,
+import {
+  readMetaGraphError,
+  type MetaDiscoveredAdAccount,
+  type MetaDiscoveredPage,
+  type MetaDiscoveredWhatsAppNumber,
 } from "@/lib/meta-oauth";
 import { apiError, apiOk } from "@/lib/security";
 
@@ -20,14 +22,20 @@ const completeSchema = z.object({
   facebookPageId: z.string().trim().min(1).max(64).optional().nullable(),
   instagramPageId: z.string().trim().min(1).max(64).optional().nullable(),
   metaAdAccountId: z.string().trim().min(1).max(64).optional().nullable(),
+  whatsappPhoneNumberId: z.string().trim().min(1).max(64).optional().nullable(),
 });
 
 export async function POST(request: NextRequest) {
   return withProtectedRoute(request, async ({ user }) => {
     const body = completeSchema.parse(await request.json());
-    if (!body.facebookPageId && !body.instagramPageId && !body.metaAdAccountId) {
+    if (
+      !body.facebookPageId &&
+      !body.instagramPageId &&
+      !body.metaAdAccountId &&
+      !body.whatsappPhoneNumberId
+    ) {
       return apiError(
-        "Select at least one Facebook Page, Instagram Business account, or Meta Ad Account.",
+        "Select at least one Facebook Page, Instagram Business account, Meta Ad Account, or WhatsApp number.",
         400
       );
     }
@@ -48,13 +56,18 @@ export async function POST(request: NextRequest) {
 
     let pages: MetaDiscoveredPage[] = [];
     let adAccounts: MetaDiscoveredAdAccount[] = [];
+    let whatsappNumbers: MetaDiscoveredWhatsAppNumber[] = [];
     try {
       const parsed = JSON.parse(decryptSecret(session.encryptedPayload)) as {
         pages?: MetaDiscoveredPage[];
         adAccounts?: MetaDiscoveredAdAccount[];
+        whatsappNumbers?: MetaDiscoveredWhatsAppNumber[];
       };
       pages = Array.isArray(parsed.pages) ? parsed.pages : [];
       adAccounts = Array.isArray(parsed.adAccounts) ? parsed.adAccounts : [];
+      whatsappNumbers = Array.isArray(parsed.whatsappNumbers)
+        ? parsed.whatsappNumbers
+        : [];
     } catch {
       await prisma.metaOAuthSession.deleteMany({ where: { id: session.id } });
       return apiError("Invalid Meta OAuth session. Please sign in again.", 400);
@@ -286,6 +299,80 @@ export async function POST(request: NextRequest) {
         },
       });
       connectedProviders.push("META_MARKETING");
+    }
+
+    if (body.whatsappPhoneNumberId) {
+      const waNum = whatsappNumbers.find(
+        (n) => n.phoneNumberId === body.whatsappPhoneNumberId
+      );
+      if (!waNum) {
+        return apiError(
+          "Selected WhatsApp phone number was not returned by Meta.",
+          400
+        );
+      }
+
+      const claimedByOther = await prisma.integrationConnection.findFirst({
+        where: {
+          provider: "WHATSAPP_CLOUD",
+          providerAccountId: waNum.phoneNumberId,
+          NOT: { userId: user.id },
+        },
+        select: { id: true },
+      });
+      if (claimedByOther) {
+        return apiError(
+          "This WhatsApp phone number is already connected to another workspace.",
+          409
+        );
+      }
+
+      const versionRaw = process.env.META_GRAPH_VERSION?.trim() || "v27.0";
+      const version = /^v\d+\.\d+$/.test(versionRaw) ? versionRaw : "v27.0";
+      const subscribe = await fetch(
+        `https://graph.facebook.com/${version}/${waNum.wabaId}/subscribed_apps`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${waNum.accessToken}` },
+          cache: "no-store",
+          signal: AbortSignal.timeout(15_000),
+        }
+      );
+      if (!subscribe.ok) {
+        const detail = await readMetaGraphError(subscribe, waNum.accessToken);
+        return apiError(
+          `Meta could not subscribe this WhatsApp account to webhooks${detail ? ` (${detail})` : ""}.`,
+          502
+        );
+      }
+
+      const waData = {
+        providerAccountId: waNum.phoneNumberId,
+        encryptedConfig: encryptSecret(
+          JSON.stringify({
+            apiKey: waNum.accessToken,
+            accountId: waNum.phoneNumberId,
+            wabaId: waNum.wabaId,
+            source: "META_OAUTH_REDIRECT",
+          })
+        ),
+        configPreview: maskSecret(waNum.accessToken),
+        lastSyncedAt: now,
+        status: "CONNECTED",
+      };
+      await prisma.integrationConnection.upsert({
+        where: {
+          userId_provider: { userId: user.id, provider: "WHATSAPP_CLOUD" },
+        },
+        update: { ...waData, displayName: waNum.displayLabel },
+        create: {
+          userId: user.id,
+          provider: "WHATSAPP_CLOUD",
+          displayName: waNum.displayLabel,
+          ...waData,
+        },
+      });
+      connectedProviders.push("WHATSAPP_CLOUD");
     }
 
     await prisma.metaOAuthSession.deleteMany({ where: { id: session.id } });

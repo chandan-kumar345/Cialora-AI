@@ -186,31 +186,113 @@ async function handleCustomerMessage(
   });
   if (!integration) return;
 
-  await captureLeadFromCloudWebhook({
-    userId: integration.userId,
-    contactWaId,
-    contactName,
-    messageText: body || "",
-    referral: message.referral,
-  }).catch((err) => {
-    console.error("[WHATSAPP_LEAD_CAPTURE_FAILED]", err);
-  });
-
-  if (!body || body.length > 4000) return;
-
-  const [settings, rules, examples] = await Promise.all([
-    prisma.aiReplySettings.findUnique({ where: { userId: integration.userId } }),
-    prisma.aiReplyRule.findMany({ where: { userId: integration.userId, isActive: true }, orderBy: { priority: "asc" } }),
-    prisma.aiReplyExample.findMany({ where: { userId: integration.userId, isActive: true }, orderBy: { createdAt: "desc" }, take: 12 }),
+  const [, settings, rules, examples, recentEvents] = await Promise.all([
+    captureLeadFromCloudWebhook({
+      userId: integration.userId,
+      contactWaId,
+      contactName,
+      messageText: body || "",
+      referral: message.referral,
+    }).catch((err) => {
+      console.error("[WHATSAPP_LEAD_CAPTURE_FAILED]", err);
+    }),
+    body && body.length <= 4000
+      ? prisma.aiReplySettings.findUnique({ where: { userId: integration.userId } })
+      : Promise.resolve(null),
+    body && body.length <= 4000
+      ? prisma.aiReplyRule.findMany({
+          where: { userId: integration.userId, isActive: true },
+          orderBy: { priority: "asc" },
+        })
+      : Promise.resolve([]),
+    body && body.length <= 4000
+      ? prisma.aiReplyExample.findMany({
+          where: { userId: integration.userId, isActive: true },
+          orderBy: { createdAt: "desc" },
+          take: 12,
+        })
+      : Promise.resolve([]),
+    body && body.length <= 4000
+      ? prisma.aiReplyEvent.findMany({
+          where: {
+            userId: integration.userId,
+            phoneNumberId,
+            contactWaId,
+            metaMessageId: { not: messageId },
+            customerMessageAt: { lte: customerMessageAt },
+          },
+          orderBy: { customerMessageAt: "desc" },
+          take: 8,
+          select: {
+            customerMessage: true,
+            customerMessageAt: true,
+            sentReply: true,
+            status: true,
+            updatedAt: true,
+          },
+        })
+      : Promise.resolve([]),
   ]);
-  if (!settings?.enabled) return;
+
+  if (!body || body.length > 4000 || !settings?.enabled) return;
+
+  const conversationHistory = recentEvents
+    .reverse()
+    .flatMap((evt) => {
+      const turns: Array<{ role: "customer" | "business"; text: string; timestampMs: number }> = [
+        {
+          role: "customer",
+          text: evt.customerMessage,
+          timestampMs: evt.customerMessageAt.getTime(),
+        },
+      ];
+      if (evt.status === "SENT" && evt.sentReply) {
+        turns.push({
+          role: "business",
+          text: evt.sentReply,
+          timestampMs: evt.updatedAt.getTime(),
+        });
+      }
+      return turns;
+    })
+    .slice(-10);
 
   const suggestion: ReplySuggestion = await suggestReply({
     customerMessage: body,
     settings,
     rules,
     examples,
+    conversationHistory,
+    contactName,
   });
+
+  if (suggestion.shouldReply === false) {
+    try {
+      await prisma.aiReplyEvent.create({
+        data: {
+          userId: integration.userId,
+          metaMessageId: messageId,
+          phoneNumberId,
+          contactWaId,
+          customerMessage: body,
+          customerMessageAt,
+          suggestedReply: null,
+          sentReply: null,
+          source: suggestion.source,
+          status: "SKIPPED",
+          confidence: suggestion.confidence,
+          errorCode:
+            suggestion.reason?.slice(0, 120) ??
+            "Conversation closed / acknowledgement — no reply sent.",
+        },
+      });
+    } catch (error) {
+      if (isDuplicateError(error)) return;
+      throw error;
+    }
+    return;
+  }
+
   const sendAutomatically =
     settings.mode === "AUTO" &&
     !suggestion.needsReview &&

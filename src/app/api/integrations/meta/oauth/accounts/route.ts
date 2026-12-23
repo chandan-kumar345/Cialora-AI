@@ -6,8 +6,10 @@ import {
   getMetaOAuthConfig,
   toSafeAdAccountView,
   toSafePageView,
+  toSafeWhatsAppNumberView,
   type MetaDiscoveredAdAccount,
   type MetaDiscoveredPage,
+  type MetaDiscoveredWhatsAppNumber,
 } from "@/lib/meta-oauth";
 import { apiOk } from "@/lib/security";
 
@@ -15,7 +17,7 @@ export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   return withProtectedRoute(request, async ({ user }) => {
-    const config = getMetaOAuthConfig(request.url);
+    const config = getMetaOAuthConfig(request.url, request.headers);
     const session = await prisma.metaOAuthSession.findFirst({
       where: {
         userId: user.id,
@@ -30,6 +32,7 @@ export async function GET(request: NextRequest) {
         sessionId: null,
         pages: [],
         adAccounts: [],
+        whatsappNumbers: [],
       });
     }
 
@@ -37,6 +40,7 @@ export async function GET(request: NextRequest) {
       const parsed = JSON.parse(decryptSecret(session.encryptedPayload)) as {
         pages?: MetaDiscoveredPage[];
         adAccounts?: MetaDiscoveredAdAccount[];
+        whatsappNumbers?: MetaDiscoveredWhatsAppNumber[];
       };
       const pages = Array.isArray(parsed.pages)
         ? parsed.pages.map(toSafePageView)
@@ -44,12 +48,16 @@ export async function GET(request: NextRequest) {
       const adAccounts = Array.isArray(parsed.adAccounts)
         ? parsed.adAccounts.map(toSafeAdAccountView)
         : [];
+      const whatsappNumbers = Array.isArray(parsed.whatsappNumbers)
+        ? parsed.whatsappNumbers.map(toSafeWhatsAppNumberView)
+        : [];
       return apiOk({
         oauthConfigured: Boolean(config),
         sessionId: session.id,
         expiresAt: session.expiresAt.toISOString(),
         pages,
         adAccounts,
+        whatsappNumbers,
       });
     } catch {
       await prisma.metaOAuthSession.deleteMany({ where: { id: session.id } });
@@ -58,6 +66,7 @@ export async function GET(request: NextRequest) {
         sessionId: null,
         pages: [],
         adAccounts: [],
+        whatsappNumbers: [],
       });
     }
   });

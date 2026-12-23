@@ -42,6 +42,7 @@ interface PreviewResult {
   reply: string;
   confidence: number;
   source: "FAQ" | "AI" | "HANDOFF";
+  shouldReply?: boolean;
   needsReview: boolean;
   reason?: string;
   mediaType?: RuleMediaType;
@@ -1526,10 +1527,12 @@ export default function WhatsAppAiStudio({
                     </span>
                   </div>
                   <p className="leading-relaxed text-white">
-                    {simResult.reply ||
-                      (simResult.mediaType && simResult.mediaType !== "NONE"
-                        ? `(Sends ${simResult.mediaType.toLowerCase()} attachment)`
-                        : "(No reply drafted — review required)")}
+                    {simResult.shouldReply === false
+                      ? "(No reply sent — user acknowledged/closed the conversation)"
+                      : simResult.reply ||
+                        (simResult.mediaType && simResult.mediaType !== "NONE"
+                          ? `(Sends ${simResult.mediaType.toLowerCase()} attachment)`
+                          : "(No reply drafted — review required)")}
                   </p>
                   {simResult.mediaType === "IMAGE" && simResult.mediaUrl && (
                     /* eslint-disable-next-line @next/next/no-img-element */
@@ -1562,9 +1565,11 @@ export default function WhatsAppAiStudio({
                     <p className="text-[11px] text-violet-200/90">{simResult.reason}</p>
                   )}
                   <p className="pt-1 text-[10.5px] font-bold text-emerald-200">
-                    {simResult.needsReview || settings.mode === "REVIEW"
-                      ? "→ Would enter Logs & Review queue"
-                      : "→ Would auto-send live via WhatsApp"}
+                    {simResult.shouldReply === false
+                      ? "→ Would stay silent (no duplicate/loop reply)"
+                      : simResult.needsReview || settings.mode === "REVIEW"
+                        ? "→ Would enter Logs & Review queue"
+                        : "→ Would auto-send live via WhatsApp"}
                   </p>
                 </div>
               )}
@@ -1648,7 +1653,7 @@ export default function WhatsAppAiStudio({
                                 : "bg-slate-600 text-white"
                           }`}
                         >
-                          {ev.status}
+                          {ev.status === "SKIPPED" ? "SKIPPED (DONE)" : ev.status}
                         </span>
                       </div>
                       {typeof ev.confidence === "number" && (
