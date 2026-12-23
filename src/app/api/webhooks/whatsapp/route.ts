@@ -3,10 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import {
   getWhatsAppCredentials,
-  sendWhatsAppText,
+  sendWhatsAppSuggestion,
   suggestReply,
   type ReplySuggestion,
 } from "@/lib/ai-reply-engine";
+import { makeCloudScopedJid } from "@/lib/whatsapp-link";
 
 export const runtime = "nodejs";
 
@@ -24,8 +25,125 @@ type WhatsAppMessage = {
   timestamp?: string;
   type?: string;
   text?: { body?: string };
+  button?: { text?: string };
+  interactive?: {
+    button_reply?: { title?: string };
+    list_reply?: { title?: string };
+  };
+  image?: { caption?: string };
+  video?: { caption?: string };
+  document?: { caption?: string };
   referral?: WhatsAppReferral;
 };
+
+function hasChatDelegates(): boolean {
+  const delegates = prisma as unknown as Record<string, unknown>;
+  return (
+    typeof delegates.whatsAppChat === "object" &&
+    delegates.whatsAppChat !== null &&
+    typeof delegates.whatsAppChatMessage === "object" &&
+    delegates.whatsAppChatMessage !== null
+  );
+}
+
+function extractMessageText(message: WhatsAppMessage): string {
+  switch (message.type) {
+    case "text":
+      return message.text?.body?.trim() || "";
+    case "button":
+      return message.button?.text?.trim() || "";
+    case "interactive":
+      return (
+        message.interactive?.button_reply?.title?.trim() ||
+        message.interactive?.list_reply?.title?.trim() ||
+        ""
+      );
+    case "image":
+      return message.image?.caption?.trim() || "";
+    case "video":
+      return message.video?.caption?.trim() || "";
+    case "document":
+      return message.document?.caption?.trim() || "";
+    default:
+      return message.text?.body?.trim() || "";
+  }
+}
+
+function formatCloudPhone(waId: string): string | null {
+  const digits = waId.replace(/\D/g, "");
+  if (digits.length < 7 || digits.length > 15) return null;
+  return `+${digits}`;
+}
+
+async function persistCloudChatMessage(input: {
+  userId: string;
+  remoteJid: string;
+  contactWaId: string;
+  contactName?: string | null;
+  waMessageKey: string;
+  direction: "INBOUND" | "OUTBOUND";
+  sender: string;
+  text: string;
+  timestamp: Date;
+  status: string;
+  incrementUnread?: boolean;
+  mediaType?: string;
+  mediaMetaJson?: string | null;
+}): Promise<void> {
+  if (!hasChatDelegates()) return;
+  try {
+    const contactPhone = formatCloudPhone(input.contactWaId);
+    const chat = await prisma.whatsAppChat.upsert({
+      where: {
+        userId_remoteJid: { userId: input.userId, remoteJid: input.remoteJid },
+      },
+      update: {
+        ...(input.contactName ? { contactName: input.contactName.slice(0, 120) } : {}),
+        ...(contactPhone ? { contactPhone } : {}),
+        lastMessageText: input.text.slice(0, 280),
+        lastMessageAt: input.timestamp,
+        lastDirection: input.direction,
+        ...(input.incrementUnread ? { unreadCount: { increment: 1 } } : {}),
+      },
+      create: {
+        userId: input.userId,
+        remoteJid: input.remoteJid,
+        contactPhone,
+        contactName: input.contactName ? input.contactName.slice(0, 120) : null,
+        lastMessageText: input.text.slice(0, 280),
+        lastMessageAt: input.timestamp,
+        lastDirection: input.direction,
+        unreadCount: input.incrementUnread ? 1 : 0,
+      },
+      select: { id: true },
+    });
+
+    const existing = await prisma.whatsAppChatMessage.findUnique({
+      where: { waMessageKey: input.waMessageKey },
+      select: { id: true },
+    });
+    if (existing) return;
+
+    await prisma.whatsAppChatMessage.create({
+      data: {
+        userId: input.userId,
+        chatId: chat.id,
+        remoteJid: input.remoteJid,
+        waMessageKey: input.waMessageKey,
+        direction: input.direction,
+        sender: input.sender,
+        text: input.text.slice(0, 4000),
+        mediaType: input.mediaType || "NONE",
+        mediaMetaJson: input.mediaMetaJson ?? null,
+        timestamp: input.timestamp,
+        status: input.status,
+      },
+    });
+  } catch (err) {
+    if (isDuplicateError(err)) return;
+    console.error("[WHATSAPP_CLOUD_CHAT_PERSIST_FAILED]", err);
+  }
+}
 
 type WebhookContact = {
   wa_id?: string;
@@ -173,7 +291,7 @@ async function handleCustomerMessage(
 ): Promise<void> {
   const messageId = message.id;
   const contactWaId = message.from;
-  const body = message.type === "text" ? message.text?.body?.trim() : "";
+  const body = extractMessageText(message);
   if (!messageId || !contactWaId) return;
   const messageTimestamp = Number(message.timestamp);
   const customerMessageAt = Number.isFinite(messageTimestamp) && messageTimestamp > 0
@@ -186,7 +304,12 @@ async function handleCustomerMessage(
   });
   if (!integration) return;
 
-  const [, settings, rules, examples, recentEvents] = await Promise.all([
+  const scopedRemoteJid = makeCloudScopedJid(phoneNumberId, contactWaId);
+  const inboundKey = `${integration.userId}:${messageId}`;
+  const canProcessAi = Boolean(body && body.length <= 4000);
+  const chatReady = hasChatDelegates();
+
+  const [, , settings, rules, examples, recentChatMessages, recentEvents] = await Promise.all([
     captureLeadFromCloudWebhook({
       userId: integration.userId,
       contactWaId,
@@ -196,23 +319,53 @@ async function handleCustomerMessage(
     }).catch((err) => {
       console.error("[WHATSAPP_LEAD_CAPTURE_FAILED]", err);
     }),
-    body && body.length <= 4000
+    body
+      ? persistCloudChatMessage({
+          userId: integration.userId,
+          remoteJid: scopedRemoteJid,
+          contactWaId,
+          contactName,
+          waMessageKey: inboundKey,
+          direction: "INBOUND",
+          sender: "CUSTOMER",
+          text: body,
+          timestamp: customerMessageAt,
+          status: "RECEIVED",
+          incrementUnread: true,
+        })
+      : Promise.resolve(),
+    canProcessAi
       ? prisma.aiReplySettings.findUnique({ where: { userId: integration.userId } })
       : Promise.resolve(null),
-    body && body.length <= 4000
+    canProcessAi
       ? prisma.aiReplyRule.findMany({
           where: { userId: integration.userId, isActive: true },
           orderBy: { priority: "asc" },
         })
       : Promise.resolve([]),
-    body && body.length <= 4000
+    canProcessAi
       ? prisma.aiReplyExample.findMany({
           where: { userId: integration.userId, isActive: true },
           orderBy: { createdAt: "desc" },
           take: 12,
         })
       : Promise.resolve([]),
-    body && body.length <= 4000
+    canProcessAi && chatReady
+      ? prisma.whatsAppChatMessage
+          .findMany({
+            where: {
+              userId: integration.userId,
+              remoteJid: scopedRemoteJid,
+              waMessageKey: { notIn: [messageId, inboundKey] },
+              timestamp: { lte: customerMessageAt },
+            },
+            orderBy: { timestamp: "desc" },
+            take: 10,
+            select: { direction: true, sender: true, text: true, timestamp: true },
+          })
+          .catch(() => [])
+      : Promise.resolve([]),
+    canProcessAi
       ? prisma.aiReplyEvent.findMany({
           where: {
             userId: integration.userId,
@@ -234,28 +387,38 @@ async function handleCustomerMessage(
       : Promise.resolve([]),
   ]);
 
-  if (!body || body.length > 4000 || !settings?.enabled) return;
+  if (!canProcessAi || !settings?.enabled) return;
 
-  const conversationHistory = recentEvents
-    .reverse()
-    .flatMap((evt) => {
-      const turns: Array<{ role: "customer" | "business"; text: string; timestampMs: number }> = [
-        {
-          role: "customer",
-          text: evt.customerMessage,
-          timestampMs: evt.customerMessageAt.getTime(),
-        },
-      ];
-      if (evt.status === "SENT" && evt.sentReply) {
-        turns.push({
-          role: "business",
-          text: evt.sentReply,
-          timestampMs: evt.updatedAt.getTime(),
-        });
-      }
-      return turns;
-    })
-    .slice(-10);
+  const conversationHistory =
+    recentChatMessages.length > 0
+      ? recentChatMessages.reverse().map((m) => ({
+          role: (m.direction === "OUTBOUND" ? "business" : "customer") as
+            | "customer"
+            | "business",
+          sender: m.sender,
+          text: m.text,
+          timestampMs: m.timestamp.getTime(),
+        }))
+      : recentEvents
+          .reverse()
+          .flatMap((evt) => {
+            const turns: Array<{ role: "customer" | "business"; text: string; timestampMs: number }> = [
+              {
+                role: "customer",
+                text: evt.customerMessage,
+                timestampMs: evt.customerMessageAt.getTime(),
+              },
+            ];
+            if (evt.status === "SENT" && evt.sentReply) {
+              turns.push({
+                role: "business",
+                text: evt.sentReply,
+                timestampMs: evt.updatedAt.getTime(),
+              });
+            }
+            return turns;
+          })
+          .slice(-10);
 
   const suggestion: ReplySuggestion = await suggestReply({
     customerMessage: body,
@@ -293,10 +456,19 @@ async function handleCustomerMessage(
     return;
   }
 
+  const hasSendablePayload = Boolean(
+    suggestion.reply.trim() ||
+      (suggestion.mediaType === "IMAGE" && suggestion.mediaUrl) ||
+      (suggestion.mediaType === "VOICE" && suggestion.mediaUrl) ||
+      (suggestion.mediaType === "LOCATION" &&
+        typeof suggestion.locationLat === "number" &&
+        typeof suggestion.locationLng === "number")
+  );
+
   const sendAutomatically =
     settings.mode === "AUTO" &&
     !suggestion.needsReview &&
-    Boolean(suggestion.reply.trim()) &&
+    hasSendablePayload &&
     suggestion.confidence >= settings.confidenceThreshold;
   const withinCustomerServiceWindow = Date.now() - customerMessageAt.getTime() < 24 * 60 * 60 * 1000;
   const shouldSend = sendAutomatically && withinCustomerServiceWindow;
@@ -328,20 +500,56 @@ async function handleCustomerMessage(
   if (!shouldSend) return;
 
   const credentials = await getWhatsAppCredentials(integration.userId, phoneNumberId);
-  const sent = credentials && await sendWhatsAppText({
-    phoneNumberId,
-    recipient: contactWaId,
-    accessToken: credentials.accessToken,
-    text: suggestion.reply,
-  });
-  await prisma.aiReplyEvent.update({
-    where: { id: event.id },
-    data: {
-      status: sent ? "SENT" : "SEND_FAILED",
-      sentReply: sent ? suggestion.reply : null,
-      errorCode: sent ? null : "PROVIDER_SEND_FAILED",
-    },
-  });
+  const sentResult = credentials
+    ? await sendWhatsAppSuggestion({
+        phoneNumberId,
+        recipient: contactWaId,
+        accessToken: credentials.accessToken,
+        suggestion,
+      })
+    : { ok: false, displayText: suggestion.reply, error: "MISSING_CREDENTIALS" };
+
+  const outboundText = sentResult.displayText || suggestion.reply;
+  const mediaMetaJson =
+    suggestion.mediaType === "LOCATION" &&
+    typeof suggestion.locationLat === "number" &&
+    typeof suggestion.locationLng === "number"
+      ? JSON.stringify({
+          locationLat: suggestion.locationLat,
+          locationLng: suggestion.locationLng,
+          locationName: suggestion.locationName ?? null,
+          locationAddress: suggestion.locationAddress ?? null,
+        })
+      : null;
+
+  await Promise.all([
+    prisma.aiReplyEvent.update({
+      where: { id: event.id },
+      data: {
+        status: sentResult.ok ? "SENT" : "SEND_FAILED",
+        sentReply: sentResult.ok ? outboundText : null,
+        errorCode: sentResult.ok
+          ? null
+          : sentResult.error?.slice(0, 120) || "PROVIDER_SEND_FAILED",
+      },
+    }),
+    sentResult.ok && outboundText
+      ? persistCloudChatMessage({
+          userId: integration.userId,
+          remoteJid: scopedRemoteJid,
+          contactWaId,
+          contactName,
+          waMessageKey: `${integration.userId}:${sentResult.messageId || `cloud:${event.id}`}`,
+          direction: "OUTBOUND",
+          sender: suggestion.source,
+          text: outboundText,
+          timestamp: new Date(),
+          status: "SENT",
+          mediaType: suggestion.mediaType || "NONE",
+          mediaMetaJson,
+        })
+      : Promise.resolve(),
+  ]);
 }
 
 export async function GET(request: NextRequest) {

@@ -38,7 +38,52 @@ const WA_QR_LIFETIME_MS = 60_000;
 const IDLE_POLL_MS = 1200;
 const BUSY_POLL_MS = 250;
 const LINKED_DEVICES_PHONE_ID = "LINKED_DEVICES";
+const LINKED_DEVICE_PREFIX = "LINKED_DEVICE:";
+const MAX_LINKED_DEVICES = 5;
 const USER_ID_RE = /^[A-Za-z0-9_-]{4,80}$/;
+
+function makeDeviceScopedJid(sessionId, rawJid) {
+  return `wa_dev:${sessionId}:${rawJid}`;
+}
+
+function parseScopedJid(scopedJid) {
+  const s = String(scopedJid || "");
+  if (s.startsWith("wa_cloud:")) {
+    const rest = s.slice("wa_cloud:".length);
+    const sep = rest.indexOf(":");
+    if (sep > 0) {
+      return {
+        kind: "cloud",
+        phoneNumberId: rest.slice(0, sep),
+        rawJid: rest.slice(sep + 1),
+      };
+    }
+  }
+  if (s.startsWith("wa_dev:")) {
+    const rest = s.slice("wa_dev:".length);
+    const sep = rest.indexOf(":");
+    if (sep > 0) {
+      return {
+        kind: "device",
+        sessionId: rest.slice(0, sep),
+        rawJid: rest.slice(sep + 1),
+      };
+    }
+  }
+  return { kind: "legacy", rawJid: s };
+}
+
+function makeLinkedDevicePhoneId(sessionId, isLegacyAuth = false) {
+  return isLegacyAuth || !sessionId
+    ? LINKED_DEVICES_PHONE_ID
+    : `${LINKED_DEVICE_PREFIX}${sessionId}`;
+}
+
+function authScopeHash(userId, sessionId, isLegacyAuth = false) {
+  return isLegacyAuth || !sessionId
+    ? sha256Hex(userId)
+    : sha256Hex(`${userId}:${sessionId}`);
+}
 
 const logger = pino({ level: process.env.LOG_LEVEL || "info" });
 const baileysLogger = pino({ level: "silent" });
@@ -102,9 +147,10 @@ function newId() {
 }
 
 function formatPhoneFromJid(jid) {
-  if (!jid || String(jid).endsWith("@lid")) return null;
+  const raw = parseScopedJid(jid).rawJid;
+  if (!raw || raw.endsWith("@lid")) return null;
   const digits =
-    String(jid).split("@")[0]?.split(":")[0]?.replace(/\D/g, "") ?? "";
+    raw.split("@")[0]?.split(":")[0]?.replace(/\D/g, "") ?? "";
   if (digits.length < 7 || digits.length > 15) return null;
   return `+${digits}`;
 }
@@ -1222,15 +1268,30 @@ async function suggestReply({
   return suggestion;
 }
 
-async function clearMongoAuth(userId) {
-  const userHash = sha256Hex(userId);
-  await db.collection("WhatsAppBridgeAuth").deleteMany({ userHash });
+async function clearMongoAuth(userId, sessionId = null, isLegacyAuth = false) {
+  const col = db.collection("WhatsAppBridgeAuth");
+  if (!sessionId) {
+    await col.deleteMany({ userId });
+    return;
+  }
+  const scopedHash = sha256Hex(`${userId}:${sessionId}`);
+  await col.deleteMany({ userHash: scopedHash });
+  if (isLegacyAuth) {
+    await col.deleteMany({
+      userHash: sha256Hex(userId),
+      sessionId: { $in: [null, undefined] },
+    });
+  }
 }
 
-async function useMongoAuthState(userId) {
+async function useMongoAuthState(userId, sessionId = null, isLegacyAuth = false) {
   const col = db.collection("WhatsAppBridgeAuth");
-  const userHash = sha256Hex(userId);
-  const docs = await col.find({ userHash }).toArray();
+  const userHash = authScopeHash(userId, sessionId, isLegacyAuth);
+  const query =
+    isLegacyAuth || !sessionId
+      ? { userHash, sessionId: { $in: [null, undefined] } }
+      : { userHash };
+  const docs = await col.find(query).toArray();
   const cache = new Map();
 
   for (const doc of docs) {
@@ -1245,6 +1306,11 @@ async function useMongoAuthState(userId) {
   const creds = cache.get("creds") ?? initAuthCreds();
   cache.set("creds", creds);
 
+  const authMeta =
+    isLegacyAuth || !sessionId
+      ? { userHash, userId }
+      : { userHash, userId, sessionId };
+
   const persist = async (keyId, value) => {
     const docId = `${userHash}:${keyId}`;
     if (value === null || value === undefined) {
@@ -1258,8 +1324,7 @@ async function useMongoAuthState(userId) {
       { _id: docId },
       {
         $set: {
-          userHash,
-          userId,
+          ...authMeta,
           keyId,
           ciphertext,
           updatedAt: new Date(),
@@ -1304,7 +1369,7 @@ async function useMongoAuthState(userId) {
                   updateOne: {
                     filter: { _id: docId },
                     update: {
-                      $set: { userHash, userId, keyId, ciphertext, updatedAt: now },
+                      $set: { ...authMeta, keyId, ciphertext, updatedAt: now },
                     },
                     upsert: true,
                   },
@@ -1343,7 +1408,7 @@ async function resolveBaileysVersion() {
 
 async function teardownEntry(entry) {
   entry.closingByUser = true;
-  clearUserChatQueues(entry.userId);
+  clearUserChatQueues(entry.userId, entry.sessionId);
   if (entry.reconnectTimer) {
     clearTimeout(entry.reconnectTimer);
     entry.reconnectTimer = null;
@@ -1358,24 +1423,32 @@ async function teardownEntry(entry) {
   }
 }
 
-async function markDisconnectedInDb(userId) {
+async function markDisconnectedInDb(userId, sessionId = null) {
   const now = new Date();
   await db.collection("WhatsAppLinkSession").updateMany(
     {
       userId,
+      ...(sessionId ? { _id: sessionId } : {}),
       status: { $in: ["CONNECTED", "QR_READY", "PAIRING"] },
       revokedAt: null,
     },
     { $set: { status: "DISCONNECTED", qrPayload: null, revokedAt: now, updatedAt: now } }
   );
 
-  const cloud = await db.collection("IntegrationConnection").findOne({
-    userId,
-    provider: "WHATSAPP_CLOUD",
-    status: "CONNECTED",
-    providerAccountId: { $ne: null },
-  });
-  if (!cloud) {
+  const [remainingQr, cloud] = await Promise.all([
+    db.collection("WhatsAppLinkSession").findOne({
+      userId,
+      status: "CONNECTED",
+      revokedAt: null,
+    }),
+    db.collection("IntegrationConnection").findOne({
+      userId,
+      provider: "WHATSAPP_CLOUD",
+      status: "CONNECTED",
+      providerAccountId: { $ne: null },
+    }),
+  ]);
+  if (!remainingQr && !cloud) {
     await db
       .collection("AiReplySettings")
       .updateMany(
@@ -1622,10 +1695,10 @@ async function upsertLeadFromWhatsAppInbound({
 const CHAT_BURST_COALESCE_MS = 250;
 const chatQueues = new Map();
 
-function clearUserChatQueues(userId) {
+function clearUserChatQueues(userId, sessionId = null) {
   const prefix = `${userId}:`;
   for (const [key, state] of chatQueues.entries()) {
-    if (key.startsWith(prefix)) {
+    if (key.startsWith(prefix) && (!sessionId || state.sessionId === sessionId)) {
       if (state.timer) clearTimeout(state.timer);
       state.pending = [];
       chatQueues.delete(key);
@@ -1660,7 +1733,12 @@ async function processInboundReplyBatch(entry, sock, remoteJid, items) {
   void db
     .collection("WhatsAppLinkSession")
     .updateMany(
-      { userId: entry.userId, status: "CONNECTED", revokedAt: null },
+      {
+        userId: entry.userId,
+        ...(entry.sessionId ? { _id: entry.sessionId } : {}),
+        status: "CONNECTED",
+        revokedAt: null,
+      },
       { $set: { lastActiveAt: now, updatedAt: now } }
     )
     .catch(() => undefined);
@@ -1720,7 +1798,11 @@ async function processInboundReplyBatch(entry, sock, remoteJid, items) {
     referenceTimeMs: maxCustomerAt.getTime(),
   });
 
-  const uniqueMsgId = `wa_link:${entry.userId}:${latest.messageId}`;
+  const phoneNumberId = makeLinkedDevicePhoneId(entry.sessionId, entry.isLegacyAuth);
+  const uniqueMsgId =
+    entry.isLegacyAuth || !entry.sessionId
+      ? `wa_link:${entry.userId}:${latest.messageId}`
+      : `wa_link:${entry.userId}:${entry.sessionId}:${latest.messageId}`;
   const formattedError = suggestion.errorCode
     ? `${suggestion.errorCode}: ${suggestion.reason || ""}`.slice(0, 160)
     : suggestion.reason?.slice(0, 160) ?? null;
@@ -1731,7 +1813,7 @@ async function processInboundReplyBatch(entry, sock, remoteJid, items) {
         _id: newId(),
         userId: entry.userId,
         metaMessageId: uniqueMsgId,
-        phoneNumberId: LINKED_DEVICES_PHONE_ID,
+        phoneNumberId,
         contactWaId: remoteJid,
         customerMessage: combinedText,
         customerMessageAt: maxCustomerAt,
@@ -1751,6 +1833,7 @@ async function processInboundReplyBatch(entry, sock, remoteJid, items) {
     logger.info(
       {
         userHash,
+        sessionId: entry.sessionId,
         batchSize: items.length,
         reason: formattedError || "closing_ack",
         skipped: true,
@@ -1785,7 +1868,7 @@ async function processInboundReplyBatch(entry, sock, remoteJid, items) {
       _id: eventId,
       userId: entry.userId,
       metaMessageId: uniqueMsgId,
-      phoneNumberId: LINKED_DEVICES_PHONE_ID,
+      phoneNumberId,
       contactWaId: remoteJid,
       customerMessage: combinedText,
       customerMessageAt: maxCustomerAt,
@@ -1807,6 +1890,7 @@ async function processInboundReplyBatch(entry, sock, remoteJid, items) {
     logger.info(
       {
         userHash,
+        sessionId: entry.sessionId,
         mode: settings.mode,
         source: suggestion.source,
         confidence: suggestion.confidence,
@@ -1821,15 +1905,16 @@ async function processInboundReplyBatch(entry, sock, remoteJid, items) {
   let sent = false;
   let sentMsgId = `auto:${eventId}`;
   let sentMeta = { displayText: previewLabel || "", mediaType: "NONE", mediaMetaJson: null };
+  const rawTargetJid = parseScopedJid(remoteJid).rawJid;
   try {
     if (entry.sock === sock && entry.status === "CONNECTED") {
-      const delivery = await sendSuggestionOverBaileys(sock, remoteJid, suggestion);
+      const delivery = await sendSuggestionOverBaileys(sock, rawTargetJid, suggestion);
       sent = true;
       if (delivery.sentMsgId) sentMsgId = delivery.sentMsgId;
       sentMeta = delivery;
     }
   } catch (err) {
-    logger.warn({ err: String(err), userHash, mediaType: suggestion.mediaType }, "Auto-reply send failed");
+    logger.warn({ err: String(err), userHash, sessionId: entry.sessionId, mediaType: suggestion.mediaType }, "Auto-reply send failed");
   }
 
   const finishedAt = new Date();
@@ -1881,7 +1966,7 @@ function enqueueInboundForReply(entry, sock, remoteJid, item) {
   const key = `${entry.userId}:${remoteJid}`;
   let state = chatQueues.get(key);
   if (!state) {
-    state = { pending: [], running: false, timer: null };
+    state = { sessionId: entry.sessionId, pending: [], running: false, timer: null };
     chatQueues.set(key, state);
   }
   state.pending.push(item);
@@ -1929,6 +2014,11 @@ async function handleInboundMessage(entry, sock, msg, isHistorySync = false) {
   const messageId = msg.key?.id;
   if ((!trimmed && !mediaSummary) || !messageId || trimmed.length > 4000) return;
 
+  const scopedRemoteJid =
+    entry.isLegacyAuth || !entry.sessionId
+      ? remoteJid
+      : makeDeviceScopedJid(entry.sessionId, remoteJid);
+
   const now = new Date();
   const customerMessageAt = messageTimestampToDate(msg.messageTimestamp, now);
   const fromMe = Boolean(msg.key?.fromMe);
@@ -1940,7 +2030,7 @@ async function handleInboundMessage(entry, sock, msg, isHistorySync = false) {
 
   const persistPromise = upsertChatAndMessage({
     userId: entry.userId,
-    remoteJid,
+    remoteJid: scopedRemoteJid,
     waMessageId: messageId,
     direction: fromMe ? "OUTBOUND" : "INBOUND",
     sender: fromMe ? "HUMAN" : "CUSTOMER",
@@ -1977,7 +2067,7 @@ async function handleInboundMessage(entry, sock, msg, isHistorySync = false) {
     return;
   }
 
-  enqueueInboundForReply(entry, sock, remoteJid, {
+  enqueueInboundForReply(entry, sock, scopedRemoteJid, {
     messageId,
     trimmed,
     customerMessageAt,
@@ -1989,15 +2079,21 @@ async function handleInboundMessage(entry, sock, msg, isHistorySync = false) {
 
 async function spawnSocket(entry, freshRegistration, onFirstQr, onQrError) {
   if (freshRegistration) {
-    await clearMongoAuth(entry.userId);
+    await clearMongoAuth(entry.userId, entry.sessionId, entry.isLegacyAuth);
   }
-  const { state, saveCreds } = await useMongoAuthState(entry.userId);
+  const { state, saveCreds } = await useMongoAuthState(
+    entry.userId,
+    entry.sessionId,
+    entry.isLegacyAuth
+  );
   const { version, fallback: usedFallbackVersion } = await resolveBaileysVersion();
   const userHash = sha256Hex(entry.userId).slice(0, 10);
   entry.closingByUser = false;
   logger.info(
     {
       userHash,
+      sessionId: entry.sessionId,
+      isLegacyAuth: Boolean(entry.isLegacyAuth),
       version,
       usedFallbackVersion,
       registered: Boolean(state.creds?.registered),
@@ -2099,6 +2195,7 @@ async function spawnSocket(entry, freshRegistration, onFirstQr, onQrError) {
       const target = await db.collection("WhatsAppLinkSession").findOne(
         {
           userId: entry.userId,
+          ...(entry.sessionId ? { _id: entry.sessionId } : {}),
           status: { $in: ["QR_READY", "PAIRING", "CONNECTED"] },
           revokedAt: null,
         },
@@ -2198,14 +2295,14 @@ async function spawnSocket(entry, freshRegistration, onFirstQr, onQrError) {
       entry.sock = null;
       if (statusCode === DisconnectReason.loggedOut) {
         logger.warn(
-          { userHash: sha256Hex(entry.userId).slice(0, 10) },
+          { userHash: sha256Hex(entry.userId).slice(0, 10), sessionId: entry.sessionId },
           "WhatsApp logged out; clearing auth and marking DISCONNECTED"
         );
         entry.status = "DISCONNECTED";
-        clearUserChatQueues(entry.userId);
-        await clearMongoAuth(entry.userId);
-        await markDisconnectedInDb(entry.userId);
-        sessions.delete(entry.userId);
+        clearUserChatQueues(entry.userId, entry.sessionId);
+        await clearMongoAuth(entry.userId, entry.sessionId, entry.isLegacyAuth);
+        await markDisconnectedInDb(entry.userId, entry.sessionId);
+        sessions.delete(entry.sessionKey);
         return;
       }
 
@@ -2228,9 +2325,9 @@ async function spawnSocket(entry, freshRegistration, onFirstQr, onQrError) {
         { $set: { status: "EXPIRED", qrPayload: null, updatedAt: new Date() } }
       );
       if (updated.modifiedCount > 0) {
-        await clearMongoAuth(entry.userId);
+        await clearMongoAuth(entry.userId, entry.sessionId, entry.isLegacyAuth);
       }
-      sessions.delete(entry.userId);
+      sessions.delete(entry.sessionKey);
     }
   });
 }
@@ -2257,29 +2354,44 @@ async function processCommand(cmd) {
   }
 
   if (cmd.type === "START_QR") {
-    const prev = sessions.get(userId);
-    if (prev && prev.status === "CONNECTED" && prev.sock?.authState?.creds?.registered) {
+    const targetSessionId = cmd.sessionId || randomUUID().replace(/-/g, "").slice(0, 25);
+    const activeForUser = Array.from(sessions.values()).filter(
+      (s) =>
+        s.userId === userId &&
+        s.sessionId !== targetSessionId &&
+        (s.status === "CONNECTED" || s.status === "PAIRING")
+    );
+    if (activeForUser.length >= MAX_LINKED_DEVICES) {
       await finishCommand(
         cmd._id,
         "FAILED",
-        "Disconnect the current WhatsApp device before generating a new QR code."
+        `Maximum of ${MAX_LINKED_DEVICES} WhatsApp devices can be linked per workspace.`
       );
       return;
     }
-    if (prev) {
-      await teardownEntry(prev);
-      sessions.delete(userId);
+
+    // Only replace stale QR entries with the same sessionId or un-scanned QR_READY slots
+    for (const [k, existing] of sessions.entries()) {
+      if (
+        existing.userId === userId &&
+        (existing.sessionId === targetSessionId || existing.status === "QR_READY")
+      ) {
+        await teardownEntry(existing);
+        sessions.delete(k);
+      }
     }
 
     const entry = {
+      sessionKey: targetSessionId,
       userId,
-      sessionId: cmd.sessionId || null,
+      sessionId: targetSessionId,
+      isLegacyAuth: false,
       sock: null,
       status: "CONNECTING",
       reconnectTimer: null,
       closingByUser: false,
     };
-    sessions.set(userId, entry);
+    sessions.set(entry.sessionKey, entry);
 
     let done = false;
     await new Promise((resolve) => {
@@ -2327,9 +2439,18 @@ async function processCommand(cmd) {
   }
 
   if (cmd.type === "DISCONNECT") {
-    clearUserChatQueues(userId);
-    const entry = sessions.get(userId);
-    if (entry) {
+    const targetSessionId = cmd.sessionId || null;
+    clearUserChatQueues(userId, targetSessionId);
+
+    const targets = [];
+    for (const [k, entry] of sessions.entries()) {
+      if (entry.userId === userId && (!targetSessionId || entry.sessionId === targetSessionId)) {
+        targets.push([k, entry]);
+      }
+    }
+
+    let clearedLegacy = false;
+    for (const [k, entry] of targets) {
       entry.closingByUser = true;
       if (entry.reconnectTimer) {
         clearTimeout(entry.reconnectTimer);
@@ -2350,15 +2471,33 @@ async function processCommand(cmd) {
         }
         entry.sock = null;
       }
-      sessions.delete(userId);
+      if (entry.isLegacyAuth) clearedLegacy = true;
+      sessions.delete(k);
     }
-    await clearMongoAuth(userId);
+
+    if (targetSessionId) {
+      await clearMongoAuth(userId, targetSessionId, clearedLegacy);
+    } else {
+      await clearMongoAuth(userId, null, true);
+    }
     await finishCommand(cmd._id, "DONE");
     return;
   }
 
   if (cmd.type === "SEND_TEXT") {
-    const entry = sessions.get(userId);
+    const targetSessionId = cmd.sessionId || null;
+    let entry = targetSessionId ? sessions.get(targetSessionId) : null;
+    if (entry && entry.userId !== userId) entry = null;
+    if (!entry) {
+      entry =
+        Array.from(sessions.values()).find(
+          (s) =>
+            s.userId === userId &&
+            (!targetSessionId || s.sessionId === targetSessionId) &&
+            s.status === "CONNECTED" &&
+            s.sock
+        ) || null;
+    }
     if (!entry?.sock || entry.status !== "CONNECTED") {
       await finishCommand(cmd._id, "FAILED", "WhatsApp session is not connected.");
       return;
@@ -2370,17 +2509,24 @@ async function processCommand(cmd) {
       await finishCommand(cmd._id, "FAILED", "Invalid message payload.");
       return;
     }
-    const recipientJid = String(payload.recipientJid || "").trim();
+    const inputRecipientJid = String(payload.recipientJid || "").trim();
     const text = String(payload.text || "").trim();
-    if (!recipientJid || !text) {
+    if (!inputRecipientJid || !text) {
       await finishCommand(cmd._id, "FAILED", "Missing recipient or text.");
       return;
     }
-    const normalizedJid = recipientJid.includes("@")
-      ? recipientJid
-      : `${recipientJid.replace(/\D/g, "")}@s.whatsapp.net`;
+    const parsedRecipient = parseScopedJid(inputRecipientJid);
+    const rawTargetJid = parsedRecipient.rawJid.includes("@")
+      ? parsedRecipient.rawJid
+      : `${parsedRecipient.rawJid.replace(/\D/g, "")}@s.whatsapp.net`;
+    const storageRemoteJid =
+      parsedRecipient.kind === "device"
+        ? inputRecipientJid
+        : entry.isLegacyAuth || !entry.sessionId
+          ? rawTargetJid
+          : makeDeviceScopedJid(entry.sessionId, rawTargetJid);
     try {
-      const sentRes = await entry.sock.sendMessage(normalizedJid, { text });
+      const sentRes = await entry.sock.sendMessage(rawTargetJid, { text });
       const clientMsgId =
         typeof payload.clientMsgId === "string" && payload.clientMsgId.trim()
           ? payload.clientMsgId.trim().slice(0, 80)
@@ -2388,14 +2534,14 @@ async function processCommand(cmd) {
       const sentMsgId = clientMsgId || sentRes?.key?.id || `cmd:${cmd._id}`;
       await upsertChatAndMessage({
         userId,
-        remoteJid: normalizedJid,
+        remoteJid: storageRemoteJid,
         waMessageId: sentMsgId,
         direction: "OUTBOUND",
         sender: "HUMAN",
         text,
         timestamp: new Date(),
         status: "SENT",
-        contactPhone: formatPhoneFromJid(normalizedJid),
+        contactPhone: formatPhoneFromJid(rawTargetJid),
       }).catch(() => undefined);
       await finishCommand(cmd._id, "DONE");
     } catch (err) {
@@ -2416,67 +2562,105 @@ async function resumeRegisteredSessions() {
     db
       .collection("WhatsAppBridgeAuth")
       .find({ keyId: "creds" })
-      .project({ userId: 1 })
+      .project({ userId: 1, sessionId: 1 })
       .toArray(),
     db
       .collection("WhatsAppLinkSession")
       .find({ status: "CONNECTED", revokedAt: null })
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: 1 })
       .toArray(),
   ]);
 
-  const credUserIds = new Set(credDocs.map((d) => String(d.userId || "")));
+  const scopedCredSessionIds = new Set();
+  const legacyCredUserIds = new Set();
+  for (const d of credDocs) {
+    const uid = String(d.userId || "");
+    if (d.sessionId) {
+      scopedCredSessionIds.add(String(d.sessionId));
+    } else if (uid) {
+      legacyCredUserIds.add(uid);
+    }
+  }
+
   let resumedCount = 0;
   let staleConnectedCount = 0;
-  const seenUsers = new Set();
+  const resumedPerUser = new Map();
+  const legacyClaimedUsers = new Set();
+  const matchedSessionIds = new Set();
 
-  for (const active of connectedSessions) {
+  const launchResume = (active, isLegacyAuth) => {
     const userId = String(active.userId || "");
-    if (!USER_ID_RE.test(userId) || seenUsers.has(userId) || sessions.has(userId)) continue;
-    seenUsers.add(userId);
     const userHash = sha256Hex(userId).slice(0, 10);
-
-    if (!credUserIds.has(userId)) {
-      staleConnectedCount += 1;
-      const now = new Date();
-      await db.collection("WhatsAppLinkSession").updateMany(
-        {
-          userId,
-          status: "CONNECTED",
-          revokedAt: null,
-        },
-        {
-          $set: {
-            status: "DISCONNECTED",
-            qrPayload: null,
-            revokedAt: now,
-            updatedAt: now,
-          },
-        }
-      );
-      logger.warn(
-        { userHash, sessionId: active._id, reason: "missing_creds" },
-        "Stale CONNECTED WhatsAppLinkSession had no auth creds; marked DISCONNECTED so user can re-scan QR"
-      );
-      continue;
-    }
-
+    const sessionId = String(active._id);
     const entry = {
+      sessionKey: sessionId,
       userId,
-      sessionId: active._id,
+      sessionId,
+      isLegacyAuth,
       sock: null,
       status: "CONNECTING",
       retries: 0,
       reconnectTimer: null,
       closingByUser: false,
     };
-    sessions.set(userId, entry);
+    sessions.set(entry.sessionKey, entry);
+    matchedSessionIds.add(sessionId);
+    resumedPerUser.set(userId, (resumedPerUser.get(userId) || 0) + 1);
     resumedCount += 1;
-    logger.info({ userHash, sessionId: active._id }, "Resuming saved WhatsApp session");
+    logger.info({ userHash, sessionId, isLegacyAuth }, "Resuming saved WhatsApp session");
     void spawnSocket(entry, false).catch((err) => {
-      logger.warn({ err: String(err), userHash }, "Failed to resume saved session");
-      sessions.delete(userId);
+      logger.warn({ err: String(err), userHash, sessionId }, "Failed to resume saved session");
+      sessions.delete(entry.sessionKey);
     });
+  };
+
+  // Pass 1: resume sessions with scoped per-device credentials
+  for (const active of connectedSessions) {
+    const userId = String(active.userId || "");
+    const sessionId = String(active._id);
+    if (!USER_ID_RE.test(userId) || sessions.has(sessionId)) continue;
+    if ((resumedPerUser.get(userId) || 0) >= MAX_LINKED_DEVICES) continue;
+    if (scopedCredSessionIds.has(sessionId)) {
+      launchResume(active, false);
+    }
+  }
+
+  // Pass 2: seamlessly resume legacy auth docs (without sessionId) on the oldest unmatched connected session
+  for (const active of connectedSessions) {
+    const userId = String(active.userId || "");
+    const sessionId = String(active._id);
+    if (!USER_ID_RE.test(userId) || matchedSessionIds.has(sessionId) || sessions.has(sessionId)) continue;
+    if ((resumedPerUser.get(userId) || 0) >= MAX_LINKED_DEVICES) continue;
+    if (legacyCredUserIds.has(userId) && !legacyClaimedUsers.has(userId)) {
+      legacyClaimedUsers.add(userId);
+      launchResume(active, true);
+    }
+  }
+
+  // Pass 3: mark only genuinely orphaned connected sessions as DISCONNECTED
+  for (const active of connectedSessions) {
+    const userId = String(active.userId || "");
+    const sessionId = String(active._id);
+    if (!USER_ID_RE.test(userId) || matchedSessionIds.has(sessionId)) continue;
+    if ((resumedPerUser.get(userId) || 0) >= MAX_LINKED_DEVICES) continue;
+    const userHash = sha256Hex(userId).slice(0, 10);
+    staleConnectedCount += 1;
+    const now = new Date();
+    await db.collection("WhatsAppLinkSession").updateOne(
+      { _id: active._id, status: "CONNECTED", revokedAt: null },
+      {
+        $set: {
+          status: "DISCONNECTED",
+          qrPayload: null,
+          revokedAt: now,
+          updatedAt: now,
+        },
+      }
+    );
+    logger.warn(
+      { userHash, sessionId, reason: "missing_creds" },
+      "Stale CONNECTED WhatsAppLinkSession had no auth creds; marked DISCONNECTED so user can re-scan QR"
+    );
   }
 
   logger.info(

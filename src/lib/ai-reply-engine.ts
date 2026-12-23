@@ -950,6 +950,16 @@ export async function sendWhatsAppText(input: {
   accessToken: string;
   text: string;
 }): Promise<boolean> {
+  const result = await sendWhatsAppTextDetailed(input);
+  return result.ok;
+}
+
+export async function sendWhatsAppTextDetailed(input: {
+  phoneNumberId: string;
+  recipient: string;
+  accessToken: string;
+  text: string;
+}): Promise<{ ok: boolean; messageId?: string; error?: string }> {
   const version = process.env.META_GRAPH_VERSION?.trim() || "v27.0";
   try {
     const response = await fetch(
@@ -963,7 +973,7 @@ export async function sendWhatsAppText(input: {
         body: JSON.stringify({
           messaging_product: "whatsapp",
           recipient_type: "individual",
-          to: input.recipient,
+          to: input.recipient.replace(/\D/g, "") || input.recipient,
           type: "text",
           text: { body: input.text, preview_url: false },
         }),
@@ -971,8 +981,128 @@ export async function sendWhatsAppText(input: {
         signal: AbortSignal.timeout(10000),
       }
     );
-    return response.ok;
+    const body = (await response.json().catch(() => ({}))) as {
+      messages?: Array<{ id?: string }>;
+      error?: { message?: string };
+    };
+    if (!response.ok) {
+      return {
+        ok: false,
+        error: body.error?.message || `Meta Cloud API HTTP ${response.status}`,
+      };
+    }
+    return { ok: true, messageId: body.messages?.[0]?.id };
   } catch {
-    return false;
+    return { ok: false, error: "Could not reach Meta Cloud API." };
+  }
+}
+
+export async function sendWhatsAppSuggestion(input: {
+  phoneNumberId: string;
+  recipient: string;
+  accessToken: string;
+  suggestion: ReplySuggestion;
+}): Promise<{ ok: boolean; messageId?: string; displayText: string; error?: string }> {
+  const version = process.env.META_GRAPH_VERSION?.trim() || "v27.0";
+  const to = input.recipient.replace(/\D/g, "") || input.recipient;
+  const s = input.suggestion;
+  const caption = (s.reply || "").trim();
+  const isHttps = (u?: string | null) => Boolean(u && /^https:\/\//i.test(u.trim()));
+
+  let payload: Record<string, unknown> | null = null;
+  let displayText = caption;
+
+  if (s.mediaType === "IMAGE" && isHttps(s.mediaUrl)) {
+    payload = {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: "image",
+      image: { link: s.mediaUrl!.trim(), ...(caption ? { caption } : {}) },
+    };
+    displayText = caption || "Image";
+  } else if (
+    s.mediaType === "LOCATION" &&
+    typeof s.locationLat === "number" &&
+    typeof s.locationLng === "number"
+  ) {
+    payload = {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: "location",
+      location: {
+        latitude: s.locationLat,
+        longitude: s.locationLng,
+        ...(s.locationName ? { name: s.locationName } : {}),
+        ...(s.locationAddress ? { address: s.locationAddress } : {}),
+      },
+    };
+    const label =
+      s.locationName ||
+      s.locationAddress ||
+      `${s.locationLat.toFixed(5)}, ${s.locationLng.toFixed(5)}`;
+    displayText = caption ? `Location: ${label} — ${caption}` : `Location: ${label}`;
+  } else if (s.mediaType === "VOICE" && isHttps(s.mediaUrl)) {
+    payload = {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: "audio",
+      audio: { link: s.mediaUrl!.trim() },
+    };
+    displayText = caption ? `Voice note — ${caption}` : "Voice note";
+  }
+
+  if (!payload) {
+    if (!caption) {
+      return { ok: false, displayText: "", error: "Empty reply content." };
+    }
+    const textRes = await sendWhatsAppTextDetailed({
+      phoneNumberId: input.phoneNumberId,
+      recipient: to,
+      accessToken: input.accessToken,
+      text: caption,
+    });
+    return { ...textRes, displayText: caption };
+  }
+
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/${version}/${input.phoneNumberId}/messages`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${input.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+        signal: AbortSignal.timeout(12000),
+      }
+    );
+    const body = (await res.json().catch(() => ({}))) as {
+      messages?: Array<{ id?: string }>;
+      error?: { message?: string };
+    };
+    if (!res.ok) {
+      return {
+        ok: false,
+        displayText,
+        error: body.error?.message || `Meta Cloud API HTTP ${res.status}`,
+      };
+    }
+    // For location/voice rules that also have text instructions, send the companion text message
+    if ((s.mediaType === "LOCATION" || s.mediaType === "VOICE") && caption) {
+      await sendWhatsAppTextDetailed({
+        phoneNumberId: input.phoneNumberId,
+        recipient: to,
+        accessToken: input.accessToken,
+        text: caption,
+      }).catch(() => undefined);
+    }
+    return { ok: true, messageId: body.messages?.[0]?.id, displayText };
+  } catch {
+    return { ok: false, displayText, error: "Could not reach Meta Cloud API." };
   }
 }

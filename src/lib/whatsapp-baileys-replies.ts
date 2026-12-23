@@ -2,6 +2,24 @@ import { suggestReply } from "@/lib/ai-reply-engine";
 import { prisma } from "@/lib/db";
 
 export const LINKED_DEVICES_PHONE_ID = "LINKED_DEVICES";
+export const LINKED_DEVICE_PREFIX = "LINKED_DEVICE:";
+
+export function makeLinkedDevicePhoneId(sessionId?: string | null): string {
+  return sessionId ? `${LINKED_DEVICE_PREFIX}${sessionId}` : LINKED_DEVICES_PHONE_ID;
+}
+
+export function isLinkedDevicePhoneId(phoneNumberId: string | null | undefined): boolean {
+  return (
+    phoneNumberId === LINKED_DEVICES_PHONE_ID ||
+    Boolean(phoneNumberId?.startsWith(LINKED_DEVICE_PREFIX))
+  );
+}
+
+export function extractLinkedSessionId(phoneNumberId: string | null | undefined): string | null {
+  if (!phoneNumberId?.startsWith(LINKED_DEVICE_PREFIX)) return null;
+  const id = phoneNumberId.slice(LINKED_DEVICE_PREFIX.length).trim();
+  return id || null;
+}
 
 /**
  * Evaluates an inbound Linked Devices message against the workspace's FAQ rules
@@ -9,6 +27,7 @@ export const LINKED_DEVICES_PHONE_ID = "LINKED_DEVICES";
  */
 export async function sendLinkedReplyDecision(input: {
   userId: string;
+  sessionId?: string | null;
   remoteJid: string;
   messageId: string;
   body: string;
@@ -18,6 +37,7 @@ export async function sendLinkedReplyDecision(input: {
 }): Promise<{ eventId: string | null; sendReply: string | null; skipped?: boolean }> {
   const {
     userId,
+    sessionId = null,
     remoteJid,
     messageId,
     body,
@@ -26,11 +46,17 @@ export async function sendLinkedReplyDecision(input: {
     deferSend = false,
   } = input;
   const now = new Date();
+  const phoneId = makeLinkedDevicePhoneId(sessionId);
 
   const [, settings, rules, examples, recentMessages] = await Promise.all([
     prisma.whatsAppLinkSession
       .updateMany({
-        where: { userId, status: "CONNECTED", revokedAt: null },
+        where: {
+          userId,
+          ...(sessionId ? { id: sessionId } : {}),
+          status: "CONNECTED",
+          revokedAt: null,
+        },
         data: { lastActiveAt: now },
       })
       .catch(() => undefined),
@@ -78,7 +104,9 @@ export async function sendLinkedReplyDecision(input: {
     conversationHistory,
   });
 
-  const uniqueMsgId = `wa_link:${userId}:${messageId}`;
+  const uniqueMsgId = sessionId
+    ? `wa_link:${userId}:${sessionId}:${messageId}`
+    : `wa_link:${userId}:${messageId}`;
 
   if (suggestion.shouldReply === false) {
     try {
@@ -86,7 +114,7 @@ export async function sendLinkedReplyDecision(input: {
         data: {
           userId,
           metaMessageId: uniqueMsgId,
-          phoneNumberId: LINKED_DEVICES_PHONE_ID,
+          phoneNumberId: phoneId,
           contactWaId: remoteJid,
           customerMessage: body,
           customerMessageAt,
@@ -123,7 +151,7 @@ export async function sendLinkedReplyDecision(input: {
       data: {
         userId,
         metaMessageId: uniqueMsgId,
-        phoneNumberId: LINKED_DEVICES_PHONE_ID,
+        phoneNumberId: phoneId,
         contactWaId: remoteJid,
         customerMessage: body,
         customerMessageAt,

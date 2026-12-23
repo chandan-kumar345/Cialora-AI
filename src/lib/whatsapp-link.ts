@@ -9,6 +9,44 @@ import {
 import { prisma } from "@/lib/db";
 
 export const QR_CHALLENGE_TTL_MS = 120 * 1000;
+export const MAX_LINKED_DEVICES = 5;
+
+export type ScopedJid =
+  | { kind: "cloud"; phoneNumberId: string; waId: string; rawJid: string }
+  | { kind: "device"; sessionId: string; rawJid: string }
+  | { kind: "legacy"; rawJid: string };
+
+export function makeCloudScopedJid(phoneNumberId: string, contactWaId: string): string {
+  const digits = contactWaId.replace(/\D/g, "") || contactWaId.replace(/[^A-Za-z0-9]/g, "");
+  return `wa_cloud:${phoneNumberId}:${digits}@s.whatsapp.net`;
+}
+
+export function makeDeviceScopedJid(sessionId: string, rawJid: string): string {
+  return `wa_dev:${sessionId}:${rawJid}`;
+}
+
+export function parseScopedJid(scopedJid: string): ScopedJid {
+  if (scopedJid.startsWith("wa_cloud:")) {
+    const rest = scopedJid.slice("wa_cloud:".length);
+    const sep = rest.indexOf(":");
+    if (sep > 0) {
+      const phoneNumberId = rest.slice(0, sep);
+      const rawJid = rest.slice(sep + 1);
+      const waId = rawJid.split("@")[0]?.replace(/\D/g, "") || rawJid;
+      return { kind: "cloud", phoneNumberId, waId, rawJid };
+    }
+  }
+  if (scopedJid.startsWith("wa_dev:")) {
+    const rest = scopedJid.slice("wa_dev:".length);
+    const sep = rest.indexOf(":");
+    if (sep > 0) {
+      const sessionId = rest.slice(0, sep);
+      const rawJid = rest.slice(sep + 1);
+      return { kind: "device", sessionId, rawJid };
+    }
+  }
+  return { kind: "legacy", rawJid: scopedJid };
+}
 
 export const whatsappLinkConfirmSchema = z.object({
   sessionId: z.string().trim().min(4).max(64).optional(),
@@ -233,7 +271,8 @@ export async function fetchBridgeQrPayload(
 export async function sendBridgeTextMessage(
   userId: string,
   recipientJid: string,
-  text: string
+  text: string,
+  sessionId?: string
 ): Promise<boolean> {
   const bridgeUrl = process.env.WHATSAPP_LINK_BRIDGE_URL?.trim();
   const bridgeToken = process.env.WHATSAPP_LINK_BRIDGE_TOKEN?.trim();
@@ -248,7 +287,11 @@ export async function sendBridgeTextMessage(
           "Content-Type": "application/json",
           Authorization: `Bearer ${bridgeToken}`,
         },
-        body: JSON.stringify({ recipientJid, text }),
+        body: JSON.stringify({
+          recipientJid,
+          text,
+          ...(sessionId ? { sessionId } : {}),
+        }),
         cache: "no-store",
         signal: AbortSignal.timeout(12000),
       }
@@ -307,14 +350,18 @@ export async function waitForDaemonCommand(
   };
 }
 
-export async function disconnectBridgeSession(userId: string): Promise<void> {
+export async function disconnectBridgeSession(
+  userId: string,
+  sessionId?: string
+): Promise<void> {
   const bridgeUrl = process.env.WHATSAPP_LINK_BRIDGE_URL?.trim();
   const bridgeToken = process.env.WHATSAPP_LINK_BRIDGE_TOKEN?.trim();
   if (!bridgeUrl || !bridgeToken) return;
 
   try {
+    const qs = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : "";
     await fetch(
-      `${bridgeUrl.replace(/\/$/, "")}/v1/sessions/${encodeURIComponent(userId)}`,
+      `${bridgeUrl.replace(/\/$/, "")}/v1/sessions/${encodeURIComponent(userId)}${qs}`,
       {
         method: "DELETE",
         headers: { Authorization: `Bearer ${bridgeToken}` },

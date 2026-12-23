@@ -125,6 +125,8 @@ export interface AiStudioState {
   events: AiReplyEvent[];
   connection: { displayName: string; providerAccountId: string | null } | null;
   linkSession: SerializedWhatsAppLinkSession | null;
+  linkSessions?: SerializedWhatsAppLinkSession[];
+  maxLinkedDevices?: number;
   capabilities: {
     webhookConfigured: boolean;
     aiServiceConfigured: boolean;

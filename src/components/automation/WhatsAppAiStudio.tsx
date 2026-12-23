@@ -215,6 +215,7 @@ export default function WhatsAppAiStudio({
   }, [activeStep, checkAiHealth]);
 
   const isConnected =
+    Boolean(data.linkSessions?.some((s) => s.status === "CONNECTED")) ||
     data.linkSession?.status === "CONNECTED" ||
     Boolean(data.connection?.providerAccountId);
 
@@ -722,6 +723,8 @@ export default function WhatsAppAiStudio({
           <div className="jelly-surface p-2 sm:p-3">
             <ConnectWhatsAppPanel
               linkSession={data.linkSession}
+              linkSessions={data.linkSessions}
+              maxLinkedDevices={data.maxLinkedDevices}
               cloudConnection={data.connection}
               qrSupported={data.capabilities.qrSupported ?? true}
               onChanged={() => onReload({ silent: true })}

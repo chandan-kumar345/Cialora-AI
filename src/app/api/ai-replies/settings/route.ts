@@ -6,6 +6,7 @@ import { apiError, apiOk } from "@/lib/security";
 import {
   isBridgeConfigured,
   isQrLinkingSupported,
+  MAX_LINKED_DEVICES,
   serializeLinkSession,
   syncExpiredQrSessions,
 } from "@/lib/whatsapp-link";
@@ -127,7 +128,7 @@ export async function GET(request: NextRequest) {
 
     try {
       await syncExpiredQrSessions(user.id);
-      const [settings, rules, examples, events, connection, linkSession] = await Promise.all([
+      const [settings, rules, examples, events, connection, linkSessions] = await Promise.all([
         prisma.aiReplySettings.findUnique({ where: { userId: user.id } }),
         prisma.aiReplyRule.findMany({ where: { userId: user.id }, orderBy: [{ priority: "asc" }, { createdAt: "asc" }] }),
         prisma.aiReplyExample.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" } }),
@@ -136,11 +137,13 @@ export async function GET(request: NextRequest) {
           where: { userId: user.id, provider: "WHATSAPP_CLOUD", status: "CONNECTED" },
           select: { displayName: true, providerAccountId: true, lastSyncedAt: true },
         }),
-        prisma.whatsAppLinkSession.findFirst({
+        prisma.whatsAppLinkSession.findMany({
           where: { userId: user.id, status: { in: ["CONNECTED", "PAIRING", "QR_READY"] }, revokedAt: null },
-          orderBy: { createdAt: "desc" },
+          orderBy: [{ connectedAt: "desc" }, { createdAt: "desc" }],
         }),
       ]);
+
+      const serializedSessions = linkSessions.map((s) => serializeLinkSession(s)).filter(Boolean);
 
       return apiOk({
         settings: settings ? {
@@ -176,7 +179,9 @@ export async function GET(request: NextRequest) {
         })),
         events,
         connection,
-        linkSession: serializeLinkSession(linkSession),
+        linkSession: serializedSessions[0] ?? null,
+        linkSessions: serializedSessions,
+        maxLinkedDevices: MAX_LINKED_DEVICES,
         capabilities: {
           webhookConfigured: Boolean(process.env.META_APP_SECRET?.trim() && process.env.META_WEBHOOK_VERIFY_TOKEN?.trim()),
           aiServiceConfigured: Boolean(

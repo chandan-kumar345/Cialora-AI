@@ -41,6 +41,7 @@ const bridgeEventSchema = z.discriminatedUnion("event", [
   z.object({
     event: z.literal("disconnected"),
     userId: userIdSchema,
+    sessionId: z.string().max(80).optional(),
   }),
   z.object({
     event: z.literal("message"),
@@ -217,6 +218,7 @@ export async function POST(request: NextRequest) {
           await tx.whatsAppLinkSession.updateMany({
             where: {
               userId: payload.userId,
+              ...(payload.sessionId ? { id: payload.sessionId } : {}),
               status: { in: ["CONNECTED", "QR_READY", "PAIRING"] },
               revokedAt: null,
             },
@@ -227,17 +229,27 @@ export async function POST(request: NextRequest) {
             },
           });
 
-          const cloudConnected = await tx.integrationConnection.findFirst({
-            where: {
-              userId: payload.userId,
-              provider: "WHATSAPP_CLOUD",
-              status: "CONNECTED",
-              providerAccountId: { not: null },
-            },
-            select: { id: true },
-          });
+          const [remainingQr, cloudConnected] = await Promise.all([
+            tx.whatsAppLinkSession.findFirst({
+              where: {
+                userId: payload.userId,
+                status: "CONNECTED",
+                revokedAt: null,
+              },
+              select: { id: true },
+            }),
+            tx.integrationConnection.findFirst({
+              where: {
+                userId: payload.userId,
+                provider: "WHATSAPP_CLOUD",
+                status: "CONNECTED",
+                providerAccountId: { not: null },
+              },
+              select: { id: true },
+            }),
+          ]);
 
-          if (!cloudConnected) {
+          if (!remainingQr && !cloudConnected) {
             await tx.aiReplySettings.updateMany({
               where: { userId: payload.userId, enabled: true },
               data: { enabled: false },
@@ -253,6 +265,7 @@ export async function POST(request: NextRequest) {
           : now;
         const result = await sendLinkedReplyDecision({
           userId: payload.userId,
+          sessionId: payload.sessionId ?? null,
           remoteJid: payload.remoteJid,
           messageId: payload.messageId,
           body: payload.body,

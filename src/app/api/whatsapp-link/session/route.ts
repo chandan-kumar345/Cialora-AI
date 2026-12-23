@@ -20,6 +20,7 @@ import {
   isDaemonEnabled,
   isQrLinkingSupported,
   isServerlessRuntime,
+  MAX_LINKED_DEVICES,
   QR_CHALLENGE_TTL_MS,
   queueDaemonCommand,
   serializeLinkSession,
@@ -52,24 +53,23 @@ export async function GET(request: NextRequest) {
 
     await syncExpiredQrSessions(user.id);
 
-    const active = await prisma.whatsAppLinkSession.findFirst({
+    const activeSessions = await prisma.whatsAppLinkSession.findMany({
       where: {
         userId: user.id,
         status: { in: ["CONNECTED", "PAIRING", "QR_READY"] },
         revokedAt: null,
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ connectedAt: "desc" }, { createdAt: "desc" }],
     });
 
-    if (
-      active?.status === "CONNECTED" &&
-      active.linkMethod === "LINKED_DEVICES"
-    ) {
-      ensureConnectedWhatsAppSocket(user.id, active.id);
+    for (const s of activeSessions) {
+      if (s.status === "CONNECTED" && s.linkMethod === "LINKED_DEVICES") {
+        ensureConnectedWhatsAppSocket(user.id, s.id);
+      }
     }
 
     const latest =
-      active ??
+      activeSessions[0] ??
       (await prisma.whatsAppLinkSession.findFirst({
         where: { userId: user.id },
         orderBy: { createdAt: "desc" },
@@ -77,6 +77,8 @@ export async function GET(request: NextRequest) {
 
     return apiOk({
       session: serializeLinkSession(latest),
+      sessions: activeSessions.map((s) => serializeLinkSession(s)).filter(Boolean),
+      maxLinkedDevices: MAX_LINKED_DEVICES,
       bridgeConfigured: isBridgeConfigured(),
       qrSupported: isQrLinkingSupported(),
     });
@@ -100,12 +102,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const existingConnected = await prisma.whatsAppLinkSession.findFirst({
-      where: { userId: user.id, status: "CONNECTED", revokedAt: null },
+    const activeCount = await prisma.whatsAppLinkSession.count({
+      where: {
+        userId: user.id,
+        status: { in: ["CONNECTED", "PAIRING"] },
+        revokedAt: null,
+      },
     });
-    if (existingConnected) {
+    if (activeCount >= MAX_LINKED_DEVICES) {
       return apiError(
-        "Disconnect the current WhatsApp device before generating a new QR code.",
+        `Maximum of ${MAX_LINKED_DEVICES} WhatsApp devices can be linked per workspace. Disconnect an existing device to add another.`,
         409
       );
     }
@@ -119,10 +125,11 @@ export async function POST(request: NextRequest) {
     const challenge = buildSignedQrChallenge(user.id, resolveAppOrigin(request));
 
     const session = await prisma.$transaction(async (tx) => {
+      // Only expire stale un-scanned QR codes; keep CONNECTED and PAIRING devices untouched.
       await tx.whatsAppLinkSession.updateMany({
         where: {
           userId: user.id,
-          status: { in: ["QR_READY", "PAIRING"] },
+          status: "QR_READY",
           revokedAt: null,
         },
         data: {
@@ -256,14 +263,35 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
+    let sessionId = request.nextUrl.searchParams.get("sessionId")?.trim() || undefined;
+    if (!sessionId) {
+      const body = (await request.json().catch(() => null)) as { sessionId?: unknown } | null;
+      if (body && typeof body.sessionId === "string" && body.sessionId.trim()) {
+        sessionId = body.sessionId.trim();
+      }
+    }
+
+    if (sessionId) {
+      const owned = await prisma.whatsAppLinkSession.findFirst({
+        where: { id: sessionId, userId: user.id },
+        select: { id: true },
+      });
+      if (!owned) {
+        return apiError("WhatsApp device session not found.", 404);
+      }
+    }
+
     await Promise.all([
-      disconnectBridgeSession(user.id),
+      disconnectBridgeSession(user.id, sessionId),
       isDaemonEnabled()
-        ? queueDaemonCommand({ userId: user.id, type: "DISCONNECT", ttlMs: 30_000 }).catch(
-            () => undefined
-          )
+        ? queueDaemonCommand({
+            userId: user.id,
+            ...(sessionId ? { sessionId } : {}),
+            type: "DISCONNECT",
+            ttlMs: 30_000,
+          }).catch(() => undefined)
         : Promise.resolve(),
-      disconnectWhatsAppSocket(user.id),
+      disconnectWhatsAppSocket(user.id, sessionId),
     ]);
     const now = new Date();
 
@@ -271,6 +299,7 @@ export async function DELETE(request: NextRequest) {
       await tx.whatsAppLinkSession.updateMany({
         where: {
           userId: user.id,
+          ...(sessionId ? { id: sessionId } : {}),
           status: { in: ["CONNECTED", "QR_READY", "PAIRING"] },
           revokedAt: null,
         },
@@ -281,17 +310,23 @@ export async function DELETE(request: NextRequest) {
         },
       });
 
-      const cloudConnected = await tx.integrationConnection.findFirst({
-        where: {
-          userId: user.id,
-          provider: "WHATSAPP_CLOUD",
-          status: "CONNECTED",
-          providerAccountId: { not: null },
-        },
-        select: { id: true },
-      });
+      const [remainingQr, cloudConnected] = await Promise.all([
+        tx.whatsAppLinkSession.findFirst({
+          where: { userId: user.id, status: "CONNECTED", revokedAt: null },
+          select: { id: true },
+        }),
+        tx.integrationConnection.findFirst({
+          where: {
+            userId: user.id,
+            provider: "WHATSAPP_CLOUD",
+            status: "CONNECTED",
+            providerAccountId: { not: null },
+          },
+          select: { id: true },
+        }),
+      ]);
 
-      if (!cloudConnected) {
+      if (!remainingQr && !cloudConnected) {
         await tx.aiReplySettings.updateMany({
           where: { userId: user.id, enabled: true },
           data: { enabled: false },
@@ -305,9 +340,10 @@ export async function DELETE(request: NextRequest) {
       actorEmail: user.email,
       action: "WHATSAPP_LINK_DISCONNECTED",
       entityType: "WhatsAppLinkSession",
+      ...(sessionId ? { entityId: sessionId } : {}),
       ...meta,
     });
 
-    return apiOk({ disconnected: true });
+    return apiOk({ disconnected: true, sessionId: sessionId ?? null });
   });
 }

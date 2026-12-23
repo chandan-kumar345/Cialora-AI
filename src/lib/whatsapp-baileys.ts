@@ -95,12 +95,17 @@ export function setBaileysTestProvider(
   globalThis.__cieloraWaTestProvider = provider;
 }
 
-function getUserAuthDir(userId: string): string {
-  return path.join(getWhatsAppAuthBaseDir(), sha256Hex(userId));
+function socketKey(userId: string, sessionId: string): string {
+  return `${userId}:${sessionId}`;
 }
 
-function clearUserAuthDir(userId: string): void {
-  const dir = getUserAuthDir(userId);
+function getUserAuthDir(userId: string, sessionId?: string): string {
+  const dirName = sessionId ? sha256Hex(`${userId}:${sessionId}`) : sha256Hex(userId);
+  return path.join(getWhatsAppAuthBaseDir(), dirName);
+}
+
+function clearUserAuthDir(userId: string, sessionId?: string): void {
+  const dir = getUserAuthDir(userId, sessionId);
   try {
     rmSync(dir, { recursive: true, force: true });
   } catch {
@@ -198,13 +203,17 @@ async function markSessionExpiredInDb(
     .catch(() => undefined);
 }
 
-async function markUserDisconnectedInDb(userId: string): Promise<void> {
+async function markUserDisconnectedInDb(
+  userId: string,
+  sessionId?: string
+): Promise<void> {
   const now = new Date();
   await prisma
     .$transaction(async (tx) => {
       await tx.whatsAppLinkSession.updateMany({
         where: {
           userId,
+          ...(sessionId ? { id: sessionId } : {}),
           status: { in: ["CONNECTED", "QR_READY", "PAIRING"] },
           revokedAt: null,
         },
@@ -215,17 +224,23 @@ async function markUserDisconnectedInDb(userId: string): Promise<void> {
         },
       });
 
-      const cloudConnected = await tx.integrationConnection.findFirst({
-        where: {
-          userId,
-          provider: "WHATSAPP_CLOUD",
-          status: "CONNECTED",
-          providerAccountId: { not: null },
-        },
-        select: { id: true },
-      });
+      const [remainingQr, cloudConnected] = await Promise.all([
+        tx.whatsAppLinkSession.findFirst({
+          where: { userId, status: "CONNECTED", revokedAt: null },
+          select: { id: true },
+        }),
+        tx.integrationConnection.findFirst({
+          where: {
+            userId,
+            provider: "WHATSAPP_CLOUD",
+            status: "CONNECTED",
+            providerAccountId: { not: null },
+          },
+          select: { id: true },
+        }),
+      ]);
 
-      if (!cloudConnected) {
+      if (!remainingQr && !cloudConnected) {
         await tx.aiReplySettings.updateMany({
           where: { userId, enabled: true },
           data: { enabled: false },
@@ -257,10 +272,14 @@ async function spawnWhatsAppSocket(
   freshRegistration: boolean
 ): Promise<void> {
   if (freshRegistration) {
-    clearUserAuthDir(entry.userId);
+    clearUserAuthDir(entry.userId, entry.sessionId);
   }
 
-  const authDir = getUserAuthDir(entry.userId);
+  const authDir = existsSync(path.join(getUserAuthDir(entry.userId, entry.sessionId), "creds.json"))
+    ? getUserAuthDir(entry.userId, entry.sessionId)
+    : !freshRegistration && existsSync(path.join(getUserAuthDir(entry.userId), "creds.json"))
+      ? getUserAuthDir(entry.userId)
+      : getUserAuthDir(entry.userId, entry.sessionId);
   const { state, saveCreds } = await useMultiFileAuthState(authDir);
   const version = await resolveBaileysVersion();
 
@@ -322,6 +341,7 @@ async function spawnWhatsAppSocket(
 
       await sendLinkedReplyDecision({
         userId: entry.userId,
+        sessionId: entry.sessionId,
         remoteJid,
         messageId,
         body: trimmed,
@@ -486,13 +506,13 @@ async function spawnWhatsAppSocket(
         if (statusCode === DisconnectReason.loggedOut) {
           entry.status = "DISCONNECTED";
           entry.currentQr = null;
-          clearUserAuthDir(entry.userId);
+          clearUserAuthDir(entry.userId, entry.sessionId);
           flushWaitersWithError(
             entry,
             new Error("WhatsApp session logged out. Please generate a new QR.")
           );
-          await markUserDisconnectedInDb(entry.userId);
-          getRegistry().delete(entry.userId);
+          await markUserDisconnectedInDb(entry.userId, entry.sessionId);
+          getRegistry().delete(socketKey(entry.userId, entry.sessionId));
           return;
         }
 
@@ -506,7 +526,7 @@ async function spawnWhatsAppSocket(
             "Could not reach WhatsApp servers to maintain the QR session.";
 
         flushWaitersWithError(entry, new Error(entry.lastError));
-        clearUserAuthDir(entry.userId);
+        clearUserAuthDir(entry.userId, entry.sessionId);
         await markSessionExpiredInDb(entry.userId, entry.sessionId);
       }
     }
@@ -529,15 +549,11 @@ export async function startWhatsAppQrSession(
   }
 
   const registry = getRegistry();
-  const prev = registry.get(userId);
-  if (prev && prev.status === "CONNECTED" && prev.sock?.authState.creds.registered) {
-    throw new Error(
-      "Disconnect the current WhatsApp device before generating a new QR code."
-    );
-  }
+  const key = socketKey(userId, sessionId);
+  const prev = registry.get(key);
   if (prev) {
     await teardownSocketEntry(prev);
-    registry.delete(userId);
+    registry.delete(key);
   }
 
   const entry: ManagedWaSession = {
@@ -552,7 +568,7 @@ export async function startWhatsAppQrSession(
     closingByUser: false,
     hasAnnouncedConnect: false,
   };
-  registry.set(userId, entry);
+  registry.set(key, entry);
 
   const qrPromise = new Promise<BaileysQrStartResult>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -592,11 +608,13 @@ export function ensureConnectedWhatsAppSocket(
 ): void {
   if (globalThis.__cieloraWaTestProvider || isServerlessRuntime()) return;
   const registry = getRegistry();
-  const existing = registry.get(userId);
+  const key = socketKey(userId, sessionId);
+  const existing = registry.get(key);
   if (existing?.sock || existing?.reconnectTimer) return;
 
-  const credsFile = path.join(getUserAuthDir(userId), "creds.json");
-  if (!existsSync(credsFile)) return;
+  const sessionCreds = path.join(getUserAuthDir(userId, sessionId), "creds.json");
+  const legacyCreds = path.join(getUserAuthDir(userId), "creds.json");
+  if (!existsSync(sessionCreds) && !existsSync(legacyCreds)) return;
 
   const entry: ManagedWaSession = {
     userId,
@@ -610,24 +628,32 @@ export function ensureConnectedWhatsAppSocket(
     closingByUser: false,
     hasAnnouncedConnect: true,
   };
-  registry.set(userId, entry);
+  registry.set(key, entry);
 
   void spawnWhatsAppSocket(entry, false).catch(() => {
-    registry.delete(userId);
+    registry.delete(key);
   });
 }
 
 /**
- * Logs out and cleanly removes the user's WhatsApp Linked Devices session and keys.
+ * Logs out and cleanly removes one specific linked device (or all devices for userId if omitted).
  */
-export async function disconnectWhatsAppSocket(userId: string): Promise<void> {
+export async function disconnectWhatsAppSocket(
+  userId: string,
+  sessionId?: string
+): Promise<void> {
   if (globalThis.__cieloraWaTestProvider?.disconnect) {
     await globalThis.__cieloraWaTestProvider.disconnect(userId);
   }
 
   const registry = getRegistry();
-  const entry = registry.get(userId);
-  if (entry) {
+  const targetKeys = sessionId
+    ? [socketKey(userId, sessionId)]
+    : Array.from(registry.keys()).filter((k) => k === userId || k.startsWith(`${userId}:`));
+
+  for (const key of targetKeys) {
+    const entry = registry.get(key);
+    if (!entry) continue;
     entry.closingByUser = true;
     if (entry.reconnectTimer) {
       clearTimeout(entry.reconnectTimer);
@@ -650,25 +676,38 @@ export async function disconnectWhatsAppSocket(userId: string): Promise<void> {
       }
       entry.sock = null;
     }
-    registry.delete(userId);
+    registry.delete(key);
+    clearUserAuthDir(userId, entry.sessionId);
   }
 
-  clearUserAuthDir(userId);
+  clearUserAuthDir(userId, sessionId);
 }
 
 /**
- * Sends a text message over this user's active WhatsApp Linked Devices socket.
+ * Sends a text message over a specific linked device socket (or the first connected device for userId).
  */
 export async function sendLinkedWhatsAppMessage(
   userId: string,
   recipientJid: string,
-  text: string
+  text: string,
+  sessionId?: string
 ): Promise<boolean> {
   if (globalThis.__cieloraWaTestProvider?.sendText) {
     return globalThis.__cieloraWaTestProvider.sendText(userId, recipientJid, text);
   }
 
-  const entry = getRegistry().get(userId);
+  const registry = getRegistry();
+  let entry: ManagedWaSession | undefined;
+  if (sessionId) {
+    entry = registry.get(socketKey(userId, sessionId));
+  } else {
+    for (const [k, v] of registry.entries()) {
+      if ((k === userId || k.startsWith(`${userId}:`)) && v.sock && v.status === "CONNECTED") {
+        entry = v;
+        break;
+      }
+    }
+  }
   if (!entry?.sock || entry.status !== "CONNECTED") {
     return false;
   }

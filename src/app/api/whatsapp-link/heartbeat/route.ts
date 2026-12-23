@@ -9,10 +9,17 @@ export async function POST(request: NextRequest) {
       return apiError("Database models not loaded yet.", 503);
     }
 
+    const body = (await request.json().catch(() => null)) as { sessionId?: unknown } | null;
+    const sessionId =
+      body && typeof body.sessionId === "string" && body.sessionId.trim()
+        ? body.sessionId.trim()
+        : undefined;
+
     const now = new Date();
     const res = await prisma.whatsAppLinkSession.updateMany({
       where: {
         userId: user.id,
+        ...(sessionId ? { id: sessionId } : {}),
         status: "CONNECTED",
         revokedAt: null,
       },

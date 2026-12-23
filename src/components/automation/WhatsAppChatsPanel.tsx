@@ -16,11 +16,21 @@ import {
   UserRound,
 } from "lucide-react";
 
+interface ConnectedDeviceBrief {
+  id: string;
+  label: string;
+  type: "QR" | "CLOUD_API";
+}
+
 interface ChatSummary {
   id: string;
   remoteJid: string;
   contactPhone: string | null;
   contactName: string | null;
+  displayPhone?: string | null;
+  channel?: "CLOUD_API" | "QR";
+  deviceId?: string | null;
+  deviceLabel?: string;
   lastMessageText: string;
   lastMessageAt: string;
   lastDirection: string;
@@ -60,11 +70,27 @@ const AVATAR_GRADIENTS = [
   "from-amber-400 via-orange-400 to-rose-400",
 ];
 
+function stripScopePrefix(jid: string): string {
+  if (jid.startsWith("wa_cloud:")) {
+    const rest = jid.slice("wa_cloud:".length);
+    const sep = rest.indexOf(":");
+    return sep > 0 ? rest.slice(sep + 1) : jid;
+  }
+  if (jid.startsWith("wa_dev:")) {
+    const rest = jid.slice("wa_dev:".length);
+    const sep = rest.indexOf(":");
+    return sep > 0 ? rest.slice(sep + 1) : jid;
+  }
+  return jid;
+}
+
 function displayTitle(chat: ChatSummary): string {
   if (chat.contactName?.trim()) return chat.contactName.trim();
+  if (chat.displayPhone?.trim()) return chat.displayPhone.trim();
   if (chat.contactPhone?.trim()) return chat.contactPhone.trim();
-  const base = chat.remoteJid.replace(/@.*/, "");
-  return chat.remoteJid.endsWith("@lid") ? `WhatsApp ID ${base.slice(-6)}` : `+${base}`;
+  const raw = stripScopePrefix(chat.remoteJid);
+  const base = raw.replace(/@.*/, "");
+  return raw.endsWith("@lid") ? `WhatsApp ID ${base.slice(-6)}` : `+${base}`;
 }
 
 function getInitials(label: string): string {
@@ -99,6 +125,8 @@ export default function WhatsAppChatsPanel({
   const [activeJid, setActiveJid] = useState<string | null>(null);
   const [mobileShowThread, setMobileShowThread] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [connectedDevices, setConnectedDevices] = useState<ConnectedDeviceBrief[]>([]);
+  const [deviceFilter, setDeviceFilter] = useState<string>("all");
   const [deviceName, setDeviceName] = useState<string | null>(null);
   const [syncedFromEvents, setSyncedFromEvents] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -110,19 +138,25 @@ export default function WhatsAppChatsPanel({
   const endRef = useRef<HTMLDivElement | null>(null);
   const activeJidRef = useRef<string | null>(null);
   activeJidRef.current = activeJid;
+  const deviceFilterRef = useRef<string>("all");
+  deviceFilterRef.current = deviceFilter;
 
   const fetchChats = useCallback(
-    async (opts?: { jid?: string | null; silent?: boolean }) => {
+    async (opts?: { jid?: string | null; device?: string; silent?: boolean }) => {
       if (!opts?.silent) setRefreshing(true);
       try {
         const targetJid = opts?.jid !== undefined ? opts.jid : activeJidRef.current;
-        const url = targetJid
-          ? `/api/whatsapp-link/chats?jid=${encodeURIComponent(targetJid)}`
-          : "/api/whatsapp-link/chats";
+        const targetDevice = opts?.device !== undefined ? opts.device : deviceFilterRef.current;
+        const params = new URLSearchParams();
+        if (targetJid) params.set("jid", targetJid);
+        if (targetDevice && targetDevice !== "all") params.set("device", targetDevice);
+        const qs = params.toString();
+        const url = qs ? `/api/whatsapp-link/chats?${qs}` : "/api/whatsapp-link/chats";
         const res = await fetch(url, { cache: "no-store" });
         if (!res.ok) return;
         const data = (await res.json()) as {
           connected: boolean;
+          connectedDevices?: ConnectedDeviceBrief[];
           deviceName?: string | null;
           syncedFromEvents?: boolean;
           chats: ChatSummary[];
@@ -130,6 +164,7 @@ export default function WhatsAppChatsPanel({
           activeJid: string | null;
         };
         setConnected(Boolean(data.connected));
+        setConnectedDevices(Array.isArray(data.connectedDevices) ? data.connectedDevices : []);
         setDeviceName(data.deviceName ?? null);
         setSyncedFromEvents(Boolean(data.syncedFromEvents));
         setChats(data.chats ?? []);
@@ -172,6 +207,24 @@ export default function WhatsAppChatsPanel({
     () => chats.find((c) => c.remoteJid === activeJid) ?? null,
     [chats, activeJid]
   );
+
+  const isActiveChannelConnected = useMemo(() => {
+    if (!activeChat) return connected;
+    if (connectedDevices.length === 0) return connected;
+    if (activeChat.channel === "CLOUD_API") {
+      return connectedDevices.some((d) => d.type === "CLOUD_API");
+    }
+    if (activeChat.deviceId && activeChat.deviceId !== "legacy") {
+      return connectedDevices.some((d) => d.id === activeChat.deviceId);
+    }
+    return connectedDevices.some((d) => d.type === "QR");
+  }, [activeChat, connected, connectedDevices]);
+
+  const handleSelectFilter = (nextDevice: string) => {
+    setDeviceFilter(nextDevice);
+    setActiveJid(null);
+    void fetchChats({ jid: null, device: nextDevice, silent: false });
+  };
 
   const handleSelectChat = (jid: string) => {
     setActiveJid(jid);
@@ -230,8 +283,12 @@ export default function WhatsAppChatsPanel({
             </h3>
             <p className="text-xs text-slate-600">
               {connected
-                ? `${deviceName || "Linked WhatsApp"} · Auto-syncs every 5s`
-                : "No linked device active right now"}
+                ? `${
+                    connectedDevices.length > 1
+                      ? `${connectedDevices.length} WhatsApp channels connected`
+                      : deviceName || "Connected WhatsApp"
+                  } · Auto-syncs every 5s`
+                : "No WhatsApp channel active right now"}
             </p>
           </div>
         </div>
@@ -257,6 +314,41 @@ export default function WhatsAppChatsPanel({
           </button>
         </div>
       </div>
+
+      {connectedDevices.length > 1 && (
+        <div className="mb-3 flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => handleSelectFilter("all")}
+            className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
+              deviceFilter === "all"
+                ? "jelly-pill-active"
+                : "jelly-pill text-slate-700"
+            }`}
+          >
+            All Channels
+          </button>
+          {connectedDevices.map((dev) => (
+            <button
+              key={dev.id}
+              type="button"
+              onClick={() => handleSelectFilter(dev.id)}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                deviceFilter === dev.id
+                  ? "jelly-pill-active"
+                  : "jelly-pill text-slate-700"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  dev.type === "CLOUD_API" ? "bg-emerald-500" : "bg-violet-500"
+                }`}
+              />
+              {dev.type === "CLOUD_API" ? "Cloud API" : dev.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {syncedFromEvents && chats.length > 0 && (
         <div className="jelly-card-amber mb-4 rounded-[20px] px-4 py-2.5 text-[11.5px] font-semibold text-amber-950">
@@ -367,6 +459,21 @@ export default function WhatsAppChatsPanel({
                           </span>
                         )}
                       </div>
+                      {chat.deviceLabel && (
+                        <div className="mt-1">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold ${
+                              selected
+                                ? "bg-white/20 text-white"
+                                : chat.channel === "CLOUD_API"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-violet-100 text-violet-700"
+                            }`}
+                          >
+                            {chat.channel === "CLOUD_API" ? "Cloud API" : chat.deviceLabel}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </button>
                 );
@@ -397,22 +504,39 @@ export default function WhatsAppChatsPanel({
                       {getInitials(displayTitle(activeChat))}
                     </span>
                     <div className="min-w-0">
-                      <p className="whitespace-normal break-words text-sm font-extrabold text-[#180C3D] sm:truncate">
-                        {displayTitle(activeChat)}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="whitespace-normal break-words text-sm font-extrabold text-[#180C3D] sm:truncate">
+                          {displayTitle(activeChat)}
+                        </p>
+                        {activeChat.deviceLabel && (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[9.5px] font-bold ${
+                              activeChat.channel === "CLOUD_API"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-violet-100 text-violet-700"
+                            }`}
+                          >
+                            {activeChat.channel === "CLOUD_API"
+                              ? "Cloud API"
+                              : activeChat.deviceLabel}
+                          </span>
+                        )}
+                      </div>
                       <p className="whitespace-normal break-all text-[11px] text-slate-500 sm:truncate sm:break-normal">
-                        {activeChat.contactPhone || activeChat.remoteJid}
+                        {activeChat.displayPhone ||
+                          activeChat.contactPhone ||
+                          stripScopePrefix(activeChat.remoteJid)}
                       </p>
                     </div>
                   </div>
                   <span
                     className={`shrink-0 rounded-full px-3 py-1 text-[10px] font-extrabold ${
-                      connected
+                      isActiveChannelConnected
                         ? "bg-emerald-100 text-emerald-800"
                         : "bg-slate-200 text-slate-600"
                     }`}
                   >
-                    {connected ? "● Live" : "Offline"}
+                    {isActiveChannelConnected ? "● Live" : "Offline"}
                   </span>
                 </div>
 
@@ -506,18 +630,20 @@ export default function WhatsAppChatsPanel({
                   <input
                     type="text"
                     value={draft}
-                    disabled={!connected || sending}
+                    disabled={!isActiveChannelConnected || sending}
                     onChange={(e) => setDraft(e.target.value)}
                     placeholder={
-                      connected
-                        ? "Type a real WhatsApp reply…"
-                        : "Reconnect WhatsApp to send replies"
+                      isActiveChannelConnected
+                        ? activeChat.channel === "CLOUD_API"
+                          ? "Reply via WhatsApp Cloud API…"
+                          : "Type a real WhatsApp reply…"
+                        : "Reconnect this WhatsApp channel to send replies"
                     }
                     className="jelly-input flex-1 rounded-full px-4 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 disabled:opacity-60"
                   />
                   <button
                     type="submit"
-                    disabled={!connected || sending || !draft.trim()}
+                    disabled={!isActiveChannelConnected || sending || !draft.trim()}
                     className="jelly-pill-active inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-5 text-xs font-extrabold disabled:opacity-50"
                   >
                     {sending ? (

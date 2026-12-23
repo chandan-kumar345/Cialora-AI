@@ -1,20 +1,36 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { withProtectedRoute, writeAuditLog } from "@/lib/auth";
-import { getWhatsAppCredentials, sendWhatsAppText } from "@/lib/ai-reply-engine";
+import { getWhatsAppCredentials, sendWhatsAppTextDetailed } from "@/lib/ai-reply-engine";
 import { isAiReplySchemaReady, prisma } from "@/lib/db";
 import { apiError, apiOk } from "@/lib/security";
 import { sendLinkedWhatsAppMessage } from "@/lib/whatsapp-baileys";
-import { LINKED_DEVICES_PHONE_ID } from "@/lib/whatsapp-baileys-replies";
+import {
+  extractLinkedSessionId,
+  isLinkedDevicePhoneId,
+} from "@/lib/whatsapp-baileys-replies";
 import {
   isBridgeConfigured,
   isDaemonEnabled,
+  makeCloudScopedJid,
+  makeDeviceScopedJid,
+  parseScopedJid,
   queueDaemonCommand,
   sendBridgeTextMessage,
   waitForDaemonCommand,
 } from "@/lib/whatsapp-link";
 
 export const runtime = "nodejs";
+
+function hasChatDelegates(): boolean {
+  const delegates = prisma as unknown as Record<string, unknown>;
+  return (
+    typeof delegates.whatsAppChat === "object" &&
+    delegates.whatsAppChat !== null &&
+    typeof delegates.whatsAppChatMessage === "object" &&
+    delegates.whatsAppChatMessage !== null
+  );
+}
 
 const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("send"), reply: z.string().trim().min(1).max(1024) }),
@@ -47,17 +63,26 @@ export async function PATCH(
       return apiOk({ status: "DISMISSED" });
     }
 
-    const isLinkedDeviceEvent = event.phoneNumberId === LINKED_DEVICES_PHONE_ID;
+    const isLinkedDeviceEvent = isLinkedDevicePhoneId(event.phoneNumberId);
+    const linkedSessionId = extractLinkedSessionId(event.phoneNumberId);
+    let resolvedSessionId: string | undefined = linkedSessionId ?? undefined;
     let accessToken = "";
 
     if (isLinkedDeviceEvent) {
       const activeLink = await prisma.whatsAppLinkSession.findFirst({
-        where: { userId: user.id, status: "CONNECTED", revokedAt: null },
+        where: {
+          userId: user.id,
+          ...(linkedSessionId ? { id: linkedSessionId } : {}),
+          status: "CONNECTED",
+          revokedAt: null,
+        },
+        orderBy: [{ connectedAt: "desc" }, { createdAt: "desc" }],
         select: { id: true },
       });
       if (!activeLink) {
         return apiError("The WhatsApp Linked Device session is disconnected.", 409);
       }
+      resolvedSessionId = activeLink.id;
     } else {
       if (Date.now() - event.customerMessageAt.getTime() >= 24 * 60 * 60 * 1000) {
         return apiError("The WhatsApp customer service window has expired. Use an approved message template.", 409);
@@ -73,14 +98,24 @@ export async function PATCH(
     });
     if (claim.count !== 1) return apiError("This reply has already been handled.", 409);
 
-    const sent = isLinkedDeviceEvent
-      ? isBridgeConfigured()
-        ? await sendBridgeTextMessage(user.id, event.contactWaId, payload.reply)
+    let sent = false;
+    let providerMessageId: string | undefined;
+    let sendError: string | undefined;
+
+    if (isLinkedDeviceEvent) {
+      sent = isBridgeConfigured()
+        ? await sendBridgeTextMessage(
+            user.id,
+            event.contactWaId,
+            payload.reply,
+            resolvedSessionId
+          )
         : isDaemonEnabled()
           ? (
               await waitForDaemonCommand(
                 await queueDaemonCommand({
                   userId: user.id,
+                  ...(resolvedSessionId ? { sessionId: resolvedSessionId } : {}),
                   type: "SEND_TEXT",
                   payload: { recipientJid: event.contactWaId, text: payload.reply },
                   ttlMs: 25_000,
@@ -88,19 +123,98 @@ export async function PATCH(
                 12_000
               )
             ).status === "DONE"
-          : await sendLinkedWhatsAppMessage(user.id, event.contactWaId, payload.reply)
-      : await sendWhatsAppText({
-          phoneNumberId: event.phoneNumberId,
-          recipient: event.contactWaId,
-          accessToken,
-          text: payload.reply,
-        });
+          : await sendLinkedWhatsAppMessage(
+              user.id,
+              event.contactWaId,
+              payload.reply,
+              resolvedSessionId
+            );
+    } else {
+      const parsedRecipient = parseScopedJid(event.contactWaId);
+      const waId =
+        parsedRecipient.kind === "cloud"
+          ? parsedRecipient.waId
+          : parsedRecipient.rawJid.split("@")[0]?.replace(/\D/g, "") || event.contactWaId;
+      const res = await sendWhatsAppTextDetailed({
+        phoneNumberId: event.phoneNumberId,
+        recipient: waId,
+        accessToken,
+        text: payload.reply,
+      });
+      sent = res.ok;
+      providerMessageId = res.messageId;
+      sendError = res.error;
+    }
+
     await prisma.aiReplyEvent.update({
       where: { id },
-      data: { status: sent ? "SENT" : "SEND_FAILED", errorCode: sent ? null : "PROVIDER_SEND_FAILED" },
+      data: {
+        status: sent ? "SENT" : "SEND_FAILED",
+        errorCode: sent ? null : sendError?.slice(0, 120) || "PROVIDER_SEND_FAILED",
+      },
     });
 
-    if (!sent) return apiError("WhatsApp could not confirm delivery. Check the conversation before retrying.", 502);
+    if (!sent) return apiError(sendError || "WhatsApp could not confirm delivery. Check the conversation before retrying.", 502);
+
+    if (hasChatDelegates()) {
+      const parsed = parseScopedJid(event.contactWaId);
+      const targetRemoteJid = isLinkedDeviceEvent
+        ? parsed.kind !== "legacy"
+          ? event.contactWaId
+          : linkedSessionId
+            ? makeDeviceScopedJid(linkedSessionId, event.contactWaId)
+            : event.contactWaId
+        : makeCloudScopedJid(
+            event.phoneNumberId,
+            parsed.kind === "cloud" ? parsed.waId : parsed.rawJid.split("@")[0] || event.contactWaId
+          );
+      const now = new Date();
+      const digits = parseScopedJid(targetRemoteJid).rawJid.split("@")[0]?.replace(/\D/g, "") || "";
+      const contactPhone = digits.length >= 7 && digits.length <= 15 ? `+${digits}` : null;
+      const waMessageKey = `${user.id}:${providerMessageId || `review:${event.id}`}`;
+      try {
+        const chat = await prisma.whatsAppChat.upsert({
+          where: { userId_remoteJid: { userId: user.id, remoteJid: targetRemoteJid } },
+          update: {
+            lastMessageText: payload.reply.slice(0, 280),
+            lastMessageAt: now,
+            lastDirection: "OUTBOUND",
+          },
+          create: {
+            userId: user.id,
+            remoteJid: targetRemoteJid,
+            contactPhone,
+            lastMessageText: payload.reply.slice(0, 280),
+            lastMessageAt: now,
+            lastDirection: "OUTBOUND",
+            unreadCount: 0,
+          },
+          select: { id: true },
+        });
+        const existingMsg = await prisma.whatsAppChatMessage.findUnique({
+          where: { waMessageKey },
+          select: { id: true },
+        });
+        if (!existingMsg) {
+          await prisma.whatsAppChatMessage.create({
+            data: {
+              userId: user.id,
+              chatId: chat.id,
+              remoteJid: targetRemoteJid,
+              waMessageKey,
+              direction: "OUTBOUND",
+              sender: "HUMAN",
+              text: payload.reply,
+              timestamp: now,
+              status: "SENT",
+            },
+          });
+        }
+      } catch {
+        // Non-fatal: outbound reply already succeeded.
+      }
+    }
+
     await writeAuditLog({
       userId: user.id,
       actorEmail: user.email,

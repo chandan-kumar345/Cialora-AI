@@ -85,34 +85,65 @@ function QrMatrixSvg({
 
 export default function ConnectWhatsAppPanel({
   linkSession,
+  linkSessions,
+  maxLinkedDevices = 5,
   cloudConnection,
   qrSupported = true,
   onChanged,
 }: {
   linkSession: SerializedWhatsAppLinkSession | null;
+  linkSessions?: SerializedWhatsAppLinkSession[];
+  maxLinkedDevices?: number;
   cloudConnection: { displayName: string; providerAccountId: string | null } | null;
   qrSupported?: boolean;
   onChanged: () => Promise<void> | void;
 }) {
   const { user } = useWorkspace();
   const [mode, setMode] = useState<"qr" | "cloud">("qr");
-  const [localSession, setLocalSession] =
-    useState<SerializedWhatsAppLinkSession | null>(linkSession);
-  const [busyAction, setBusyAction] = useState<
-    "refresh" | "disconnect" | null
-  >(null);
+  const initialSessions = useMemo(
+    () =>
+      Array.isArray(linkSessions)
+        ? linkSessions
+        : linkSession
+          ? [linkSession]
+          : [],
+    [linkSessions, linkSession]
+  );
+  const [localSessions, setLocalSessions] =
+    useState<SerializedWhatsAppLinkSession[]>(initialSessions);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [remainingSec, setRemainingSec] = useState<number>(0);
 
   useEffect(() => {
-    setLocalSession(linkSession);
-  }, [linkSession]);
+    setLocalSessions(initialSessions);
+  }, [initialSessions]);
 
-  // Countdown ticker for QR TTL
+  const connectedSessions = useMemo(
+    () => localSessions.filter((s) => s.status === "CONNECTED"),
+    [localSessions]
+  );
+  const pendingSession = useMemo(
+    () =>
+      localSessions.find(
+        (s) => s.status === "PAIRING" || s.status === "QR_READY"
+      ) ?? null,
+    [localSessions]
+  );
+  const lastExpiredSession = useMemo(
+    () => localSessions.find((s) => s.status === "EXPIRED") ?? null,
+    [localSessions]
+  );
+  const localSession = pendingSession ?? connectedSessions[0] ?? lastExpiredSession ?? null;
+  const usedSlots =
+    connectedSessions.length + (pendingSession?.status === "PAIRING" ? 1 : 0);
+  const canAddMore = usedSlots < maxLinkedDevices;
+
+  // Countdown ticker for active QR / pairing challenge TTL
   useEffect(() => {
     if (
-      !localSession?.expiresAt ||
-      (localSession.status !== "QR_READY" && localSession.status !== "PAIRING")
+      !pendingSession?.expiresAt ||
+      (pendingSession.status !== "QR_READY" && pendingSession.status !== "PAIRING")
     ) {
       setRemainingSec(0);
       return;
@@ -121,14 +152,16 @@ export default function ConnectWhatsAppPanel({
     const updateCountdown = () => {
       const diff = Math.max(
         0,
-        Math.ceil((new Date(localSession.expiresAt!).getTime() - Date.now()) / 1000)
+        Math.ceil((new Date(pendingSession.expiresAt!).getTime() - Date.now()) / 1000)
       );
       setRemainingSec(diff);
       if (diff === 0) {
-        setLocalSession((prev) =>
-          prev && prev.status === "QR_READY"
-            ? { ...prev, status: "EXPIRED", qrPayload: null }
-            : prev
+        setLocalSessions((prev) =>
+          prev.map((s) =>
+            s.id === pendingSession.id && s.status === "QR_READY"
+              ? { ...s, status: "EXPIRED", qrPayload: null }
+              : s
+          )
         );
       }
     };
@@ -136,18 +169,19 @@ export default function ConnectWhatsAppPanel({
     updateCountdown();
     const timer = window.setInterval(updateCountdown, 1000);
     return () => window.clearInterval(timer);
-  }, [localSession?.expiresAt, localSession?.status]);
+  }, [pendingSession?.id, pendingSession?.expiresAt, pendingSession?.status]);
 
   // Live background polling while awaiting WhatsApp phone scan or handshake
   useEffect(() => {
     if (
-      localSession?.status !== "QR_READY" &&
-      localSession?.status !== "PAIRING"
+      pendingSession?.status !== "QR_READY" &&
+      pendingSession?.status !== "PAIRING"
     ) {
       return;
     }
 
     let active = true;
+    const watchedId = pendingSession.id;
     const pollSession = async () => {
       try {
         const res = await fetch("/api/whatsapp-link/session", {
@@ -156,24 +190,19 @@ export default function ConnectWhatsAppPanel({
         if (!res.ok || !active) return;
         const data = (await res.json()) as {
           session?: SerializedWhatsAppLinkSession | null;
+          sessions?: SerializedWhatsAppLinkSession[];
         };
-        if (!active || !data.session) return;
+        if (!active) return;
 
-        const next = data.session;
-        setLocalSession((prev) => {
-          if (
-            prev &&
-            prev.id === next.id &&
-            prev.status === next.status &&
-            prev.qrPayload === next.qrPayload &&
-            prev.expiresAt === next.expiresAt
-          ) {
-            return prev;
-          }
-          return next;
-        });
+        const nextList = Array.isArray(data.sessions)
+          ? data.sessions
+          : data.session
+            ? [data.session]
+            : [];
+        setLocalSessions(nextList);
 
-        if (next.status === "CONNECTED") {
+        const watched = nextList.find((s) => s.id === watchedId);
+        if (watched?.status === "CONNECTED") {
           await onChanged();
         }
       } catch {
@@ -189,26 +218,30 @@ export default function ConnectWhatsAppPanel({
       active = false;
       window.clearInterval(interval);
     };
-  }, [localSession?.status, onChanged]);
+  }, [pendingSession?.id, pendingSession?.status, onChanged]);
 
-  // Heartbeat when connected so Last Active stays current
+  // Heartbeat when at least one device is connected so Last Active stays current
   useEffect(() => {
-    if (localSession?.status !== "CONNECTED") return;
+    if (connectedSessions.length === 0) return;
     const interval = window.setInterval(() => {
       void fetch("/api/whatsapp-link/heartbeat", { method: "POST" })
         .then(async (res) => {
           if (!res.ok) return;
           const data = await res.json();
           if (data.lastActiveAt) {
-            setLocalSession((prev) =>
-              prev ? { ...prev, lastActiveAt: data.lastActiveAt } : prev
+            setLocalSessions((prev) =>
+              prev.map((s) =>
+                s.status === "CONNECTED"
+                  ? { ...s, lastActiveAt: data.lastActiveAt }
+                  : s
+              )
             );
           }
         })
         .catch(() => undefined);
     }, 60_000);
     return () => window.clearInterval(interval);
-  }, [localSession?.status]);
+  }, [connectedSessions.length]);
 
   const handleRefreshQr = useCallback(async () => {
     setBusyAction("refresh");
@@ -217,8 +250,11 @@ export default function ConnectWhatsAppPanel({
       const res = await fetch("/api/whatsapp-link/session", { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not generate QR code.");
-      // Only update QR session state locally so surrounding sections never reload
-      setLocalSession(data.session);
+      const created = data.session as SerializedWhatsAppLinkSession;
+      setLocalSessions((prev) => [
+        created,
+        ...prev.filter((s) => s.id !== created.id && s.status !== "QR_READY"),
+      ]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not generate QR code.");
     } finally {
@@ -226,23 +262,21 @@ export default function ConnectWhatsAppPanel({
     }
   }, []);
 
-  const handleDisconnect = async () => {
-    setBusyAction("disconnect");
+  const handleDisconnect = async (sessionId?: string) => {
+    const actionKey = sessionId ? `disconnect:${sessionId}` : "disconnect";
+    setBusyAction(actionKey);
     setError(null);
     try {
-      const res = await fetch("/api/whatsapp-link/session", {
+      const qs = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : "";
+      const res = await fetch(`/api/whatsapp-link/session${qs}`, {
         method: "DELETE",
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not disconnect device.");
-      setLocalSession((prev) =>
-        prev
-          ? {
-              ...prev,
-              status: "DISCONNECTED",
-              qrPayload: null,
-            }
-          : null
+      setLocalSessions((prev) =>
+        sessionId
+          ? prev.filter((s) => s.id !== sessionId)
+          : []
       );
       await onChanged();
     } catch (err) {
@@ -252,17 +286,18 @@ export default function ConnectWhatsAppPanel({
     }
   };
 
-  const isLinkConnected = localSession?.status === "CONNECTED";
-  const isPairing = localSession?.status === "PAIRING";
+  const isLinkConnected = connectedSessions.length > 0;
+  const isPairing = pendingSession?.status === "PAIRING";
   const isCloudConnected = Boolean(cloudConnection?.providerAccountId);
   const isConnected = isLinkConnected || isCloudConnected;
   const isQrReady =
-    localSession?.status === "QR_READY" &&
-    Boolean(localSession?.qrPayload) &&
+    pendingSession?.status === "QR_READY" &&
+    Boolean(pendingSession?.qrPayload) &&
     remainingSec > 0;
   const isExpired =
-    localSession?.status === "EXPIRED" ||
-    (localSession?.status === "QR_READY" && remainingSec === 0);
+    !pendingSession &&
+    (localSession?.status === "EXPIRED" ||
+      (localSession?.status === "QR_READY" && remainingSec === 0));
 
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
   const ss = String(remainingSec % 60).padStart(2, "0");
@@ -406,10 +441,10 @@ export default function ConnectWhatsAppPanel({
                       Confirming encrypted keys with your phone.
                     </p>
                   </div>
-                ) : isQrReady && localSession?.qrPayload ? (
+                ) : isQrReady && pendingSession?.qrPayload ? (
                   <div className="relative h-full w-full p-0.5">
                     <QrMatrixSvg
-                      payload={localSession.qrPayload}
+                      payload={pendingSession.qrPayload}
                       dimmed={busyAction === "refresh"}
                     />
                     {busyAction === "refresh" ? (
@@ -427,16 +462,16 @@ export default function ConnectWhatsAppPanel({
                       </span>
                     )}
                   </div>
-                ) : isLinkConnected ? (
+                ) : isLinkConnected && !canAddMore ? (
                   <div className="flex flex-col items-center justify-center gap-2 px-3 text-center">
                     <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#22C55E] text-white shadow-md">
                       <Check className="h-7 w-7" strokeWidth={2.8} />
                     </span>
                     <p className="text-xs font-extrabold text-slate-900">
-                      Device Linked
+                      Device Limit Reached
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      {localSession?.deviceName ?? "Active session"}
+                      {connectedSessions.length} / {maxLinkedDevices} devices connected
                     </p>
                   </div>
                 ) : (
@@ -458,11 +493,13 @@ export default function ConnectWhatsAppPanel({
                           ? "Connecting to WhatsApp..."
                           : isExpired
                             ? "QR Code Expired"
-                            : "No Active QR Session"}
+                            : isLinkConnected
+                              ? `Add Device (${connectedSessions.length}/${maxLinkedDevices})`
+                              : "No Active QR Session"}
                       </p>
                       <button
                         type="button"
-                        disabled={busyAction !== null || !qrSupported}
+                        disabled={busyAction !== null || !qrSupported || !canAddMore}
                         onClick={() => void handleRefreshQr()}
                         className="cielora-ai-btn rounded-full px-3.5 py-1.5 text-[11px] font-bold text-white shadow-sm disabled:opacity-50"
                       >
@@ -470,7 +507,9 @@ export default function ConnectWhatsAppPanel({
                           ? "Generating QR..."
                           : !qrSupported
                             ? "Bridge Required"
-                            : "Generate QR"}
+                            : isLinkConnected
+                              ? "+ Add Another Device"
+                              : "Generate QR"}
                       </button>
                     </div>
                   </div>
@@ -492,9 +531,9 @@ export default function ConnectWhatsAppPanel({
                   type="button"
                   disabled={
                     busyAction !== null ||
-                    isLinkConnected ||
                     isPairing ||
-                    !qrSupported
+                    !qrSupported ||
+                    !canAddMore
                   }
                   onClick={() => void handleRefreshQr()}
                   className="jelly-pill inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs font-extrabold text-[#180C3D] disabled:cursor-not-allowed disabled:opacity-50"
@@ -504,19 +543,21 @@ export default function ConnectWhatsAppPanel({
                       busyAction === "refresh" ? "animate-spin" : ""
                     }`}
                   />
-                  <span>Refresh QR</span>
+                  <span>{isLinkConnected ? "Add QR" : "Refresh QR"}</span>
                 </button>
                 <button
                   type="button"
                   disabled={
                     busyAction !== null ||
-                    (!isLinkConnected && !isQrReady && !isPairing)
+                    (!pendingSession && connectedSessions.length === 0)
                   }
-                  onClick={() => void handleDisconnect()}
+                  onClick={() =>
+                    void handleDisconnect(pendingSession ? pendingSession.id : undefined)
+                  }
                   className="jelly-btn-rose inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs font-extrabold disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Ban className="h-3.5 w-3.5" />
-                  <span>Disconnect</span>
+                  <span>{pendingSession ? "Cancel QR" : "Disconnect All"}</span>
                 </button>
               </div>
             </div>
@@ -640,7 +681,14 @@ export default function ConnectWhatsAppPanel({
               </h4>
               <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                 {isConnected
-                  ? "Your WhatsApp is now linked and ready for automation."
+                  ? [
+                      connectedSessions.length > 0
+                        ? `${connectedSessions.length} / ${maxLinkedDevices} QR device${connectedSessions.length === 1 ? "" : "s"}`
+                        : null,
+                      isCloudConnected ? "Official Cloud API" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" + ") + " active for AI automation."
                   : isPairing
                     ? "Your phone scanned the code — completing encrypted handshake..."
                     : isQrReady
@@ -651,108 +699,100 @@ export default function ConnectWhatsAppPanel({
           </div>
         </div>
 
-        {/* Card 2: Linked Device Details */}
+        {/* Card 2: Connected Devices & Cloud API */}
         <div className="jelly-card-violet rounded-[26px] p-5">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-100 text-[#6D28D9]">
-              <Laptop className="h-4 w-4" />
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-100 text-[#6D28D9]">
+                <Laptop className="h-4 w-4" />
+              </span>
+              <h4 className="jelly-text-display text-[17px] text-[#240B52]">
+                Connected Devices
+              </h4>
+            </div>
+            <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-bold text-[#6D28D9] tabular-nums">
+              {connectedSessions.length} / {maxLinkedDevices} QR
             </span>
-            <h4 className="jelly-text-display text-[17px] text-[#240B52]">
-              Linked Device Details
-            </h4>
           </div>
 
-          <div className="mt-4 flex items-center justify-between gap-4">
-            <dl className="min-w-0 flex-1 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-2 font-medium text-slate-500">
-                  <Laptop className="h-3.5 w-3.5 text-slate-400" />
-                  <span>Device Name</span>
-                </dt>
-                <dd className="truncate font-bold text-[#140D33]">
-                  {isLinkConnected
-                    ? localSession?.deviceName ?? localSession?.phoneLabel ?? "WhatsApp Linked Device"
-                    : isCloudConnected
-                      ? cloudConnection?.displayName ?? "Cloud API"
-                      : "—"}
-                </dd>
+          <div className="mt-4 space-y-2.5">
+            {isCloudConnected && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 bg-white/85 px-3.5 py-2.5">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                    <p className="truncate text-xs font-extrabold text-[#140D33]">
+                      {cloudConnection?.displayName || "WhatsApp Cloud API"}
+                    </p>
+                    <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      Cloud API
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    Official Meta webhook · AI reply &amp; Live Chats enabled
+                  </p>
+                </div>
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
               </div>
+            )}
 
-              <div className="flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-2 font-medium text-slate-500">
-                  <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                  <span>Connected On</span>
-                </dt>
-                <dd className="font-bold text-[#140D33] tabular-nums">
-                  {isLinkConnected && localSession?.connectedAt
-                    ? formatDate(
-                        localSession.connectedAt,
-                        user.timezone,
-                        user.locale
-                      )
-                    : "—"}
-                </dd>
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-2 font-medium text-slate-500">
-                  <Clock3 className="h-3.5 w-3.5 text-slate-400" />
-                  <span>Last Active</span>
-                </dt>
-                <dd className="font-bold text-[#140D33]">
-                  {isLinkConnected
-                    ? formatLastActive(
-                        localSession?.lastActiveAt ?? null,
+            {connectedSessions.map((dev) => (
+              <div
+                key={dev.id}
+                className="flex items-start justify-between gap-3 rounded-2xl border border-violet-100 bg-white/85 px-3.5 py-2.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                    <p className="truncate text-xs font-extrabold text-[#140D33]">
+                      {dev.deviceName || dev.phoneLabel || "WhatsApp Linked Device"}
+                    </p>
+                    {dev.phoneLabel && dev.deviceName && (
+                      <span className="truncate text-[10.5px] font-semibold text-slate-500">
+                        {dev.phoneLabel}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10.5px] text-slate-500">
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Calendar className="h-3 w-3 text-slate-400" />
+                      {dev.connectedAt
+                        ? formatDate(dev.connectedAt, user.timezone, user.locale)
+                        : "—"}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock3 className="h-3 w-3 text-slate-400" />
+                      {formatLastActive(
+                        dev.lastActiveAt ?? null,
                         user.locale,
                         user.timezone
-                      )
-                    : "—"}
-                </dd>
+                      )}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleDisconnect(dev.id)}
+                  className="shrink-0 cursor-pointer rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[10.5px] font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                >
+                  {busyAction === `disconnect:${dev.id}` ? "Removing..." : "Disconnect"}
+                </button>
               </div>
+            ))}
 
-              <div className="flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-2 font-medium text-slate-500">
-                  <Activity className="h-3.5 w-3.5 text-slate-400" />
-                  <span>Status</span>
-                </dt>
-                <dd>
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                      isConnected
-                        ? "bg-[#DCFCE7] text-[#15803D]"
-                        : isQrReady
-                          ? "bg-violet-100 text-[#6D28D9]"
-                          : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        isConnected
-                          ? "bg-[#16A34A]"
-                          : isQrReady
-                            ? "bg-[#7C3AED]"
-                            : "bg-slate-400"
-                      }`}
-                    />
-                    {isConnected
-                      ? "Connected"
-                      : isPairing
-                        ? "Pairing..."
-                        : isQrReady
-                          ? "Awaiting Scan"
-                          : "Disconnected"}
-                  </span>
-                </dd>
+            {!isCloudConnected && connectedSessions.length === 0 && (
+              <div className="flex items-center justify-between gap-4 rounded-2xl border border-dashed border-violet-200 bg-white/60 px-4 py-3 text-xs text-slate-500">
+                <div className="flex items-center gap-2">
+                  <Activity className="h-4 w-4 text-slate-400" />
+                  <span>No WhatsApp devices connected yet.</span>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600">
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                  Disconnected
+                </span>
               </div>
-            </dl>
-
-            <div className="hidden sm:flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full border border-violet-100 bg-[#F8F5FF] p-1 shadow-[0_10px_22px_-8px_rgba(124,58,237,0.18)]">
-              <img
-                src="/images/whatsapp-linked-laptop.jpg"
-                alt="WhatsApp linked device preview"
-                className="h-full w-full rounded-full object-cover mix-blend-multiply"
-              />
-            </div>
+            )}
           </div>
         </div>
 
