@@ -220,7 +220,10 @@ export default function BulkMessagingPage() {
   const [tplFooter, setTplFooter] = useState("");
   const [tplSamples, setTplSamples] = useState("Aarav");
   const [tplHeaderUrl, setTplHeaderUrl] = useState("");
+  const [tplUploadingImage, setTplUploadingImage] = useState(false);
+  const [tplLinks, setTplLinks] = useState<ActionLink[]>([]);
   const [tplCreating, setTplCreating] = useState(false);
+  const tplFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Explicit Sender Selection ("CLOUD_API" | "QR_DEVICE" | "")
   const [channel, setChannel] = useState<"WHATSAPP" | "SMS" | "EMAIL">("WHATSAPP");
@@ -439,14 +442,70 @@ export default function BulkMessagingPage() {
     showNotice(`Selected Meta template "${tpl.name}" (${tpl.status}).`);
   };
 
+  const tplSanitizedName = useMemo(
+    () =>
+      tplName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "")
+        .slice(0, 60),
+    [tplName]
+  );
+
+  const tplVarNumbers = useMemo(() => {
+    const matches = tplBody.match(/\{\{\d+\}\}/g) || [];
+    return Array.from(
+      new Set(matches.map((m) => Number(m.replace(/\D/g, ""))).filter((n) => n > 0))
+    ).sort((a, b) => a - b);
+  }, [tplBody]);
+
+  const handleTplImageUpload = async (file: File | undefined) => {
+    if (!file) return;
+    if (!/^image\/(jpeg|jpg|png)$/i.test(file.type)) {
+      setError("Meta template headers require a PNG or JPEG image.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Header image must be under 5 MB.");
+      return;
+    }
+    setError(null);
+    setTplUploadingImage(true);
+    try {
+      const blob = await upload(file.name, file, {
+        access: "public",
+        handleUploadUrl: "/api/social/upload",
+      });
+      setTplHeaderUrl(blob.url);
+      showNotice("Template header image uploaded.");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? `${err.message} (You can also paste a public HTTPS JPEG/PNG URL.)`
+          : "Header image upload failed. Paste a public HTTPS JPEG/PNG URL instead."
+      );
+    } finally {
+      setTplUploadingImage(false);
+      if (tplFileInputRef.current) tplFileInputRef.current.value = "";
+    }
+  };
+
   const handleCreateMetaTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    const cleanLinks = tplLinks
+      .map((l) => ({ label: l.label.trim(), url: l.url.trim() }))
+      .filter((l) => l.label || l.url)
+      .slice(0, 2);
+    for (const l of cleanLinks) {
+      if (!l.label || !/^https:\/\/[^\s]+$/i.test(l.url)) {
+        setError('Each template link needs a short button label and a valid "https://" URL.');
+        return;
+      }
+    }
     setTplCreating(true);
     try {
-      const cleanLinks = links
-        .filter((l) => l.label.trim() && l.url.trim())
-        .slice(0, 2);
+      const resolvedHeader = tplHeaderUrl.trim() || null;
       const res = await fetch("/api/messaging/whatsapp-templates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -456,7 +515,7 @@ export default function BulkMessagingPage() {
           category: tplCategory,
           bodyText: tplBody,
           footerText: tplFooter || null,
-          headerImageUrl: tplHeaderUrl.trim() || mediaUrl.trim() || null,
+          headerImageUrl: resolvedHeader,
           sampleValues: tplSamples
             .split(",")
             .map((s) => s.trim())
@@ -472,11 +531,17 @@ export default function BulkMessagingPage() {
       showNotice(
         `Template "${data.template.name}" submitted to Meta (${data.template.status}). Once approved, select it to send!`
       );
+      setMessageCategory(tplCategory);
+      setBody(tplBody);
+      setFooterText(tplFooter);
+      if (resolvedHeader) setMediaUrl(resolvedHeader);
+      if (cleanLinks.length > 0) setLinks(cleanLinks);
       setShowCreateTemplate(false);
       setTplName("");
       setTplBody("");
       setTplFooter("");
       setTplHeaderUrl("");
+      setTplLinks([]);
       await fetchTemplates();
       if (data.template) {
         setSelectedTemplate(data.template as MetaTemplate);
@@ -1197,87 +1262,272 @@ export default function BulkMessagingPage() {
                 )}
 
                 {showCreateTemplate && (
-                  <div className="jelly-card-violet mb-4 space-y-3 rounded-2xl p-4 text-xs">
+                  <div className="jelly-card-violet mb-4 space-y-3.5 rounded-2xl p-4 text-xs">
                     <div className="flex items-center justify-between">
-                      <p className="font-extrabold text-[#240B52]">
-                        Submit New Template to Meta
-                      </p>
+                      <div>
+                        <p className="font-extrabold text-[#240B52]">
+                          Submit New Template to Meta
+                        </p>
+                        <p className="text-[10.5px] text-violet-900/65">
+                          Create a Marketing or Utility template with optional image header &amp; clickable link buttons.
+                        </p>
+                      </div>
                       <button
                         type="button"
                         onClick={() => setShowCreateTemplate(false)}
-                        className="cursor-pointer rounded-full p-1 text-slate-500 hover:bg-white"
+                        className="cursor-pointer rounded-full p-1.5 text-slate-500 hover:bg-white"
                       >
                         <X className="h-4 w-4" />
                       </button>
                     </div>
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                      <input
-                        type="text"
-                        value={tplName}
-                        onChange={(e) => setTplName(e.target.value)}
-                        placeholder="Template name (e.g. promo_sale)"
-                        className="rounded-xl border border-violet-200 bg-white px-3 py-2 font-mono text-[11px]"
-                      />
-                      <select
-                        value={tplCategory}
-                        onChange={(e) =>
-                          setTplCategory(e.target.value as "MARKETING" | "UTILITY")
-                        }
-                        className="rounded-xl border border-violet-200 bg-white px-3 py-2 font-bold"
-                      >
-                        <option value="MARKETING">Marketing</option>
-                        <option value="UTILITY">Utility</option>
-                      </select>
-                      <input
-                        type="text"
-                        value={tplLang}
-                        onChange={(e) => setTplLang(e.target.value)}
-                        placeholder="en_US"
-                        className="rounded-xl border border-violet-200 bg-white px-3 py-2 font-mono text-[11px]"
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block font-bold text-slate-700">
+                          Template Name
+                        </label>
+                        <input
+                          type="text"
+                          value={tplName}
+                          onChange={(e) => setTplName(e.target.value)}
+                          placeholder="e.g. promo_sale"
+                          className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 font-mono text-[11px]"
+                        />
+                        {tplName.trim() && (
+                          <p className="mt-1 font-mono text-[10px] text-violet-700">
+                            Meta key: {tplSanitizedName || "invalid"}
+                          </p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-bold text-slate-700">
+                          Message Type
+                        </label>
+                        <select
+                          value={tplCategory}
+                          onChange={(e) =>
+                            setTplCategory(e.target.value as "MARKETING" | "UTILITY")
+                          }
+                          className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 font-bold"
+                        >
+                          <option value="MARKETING">Marketing</option>
+                          <option value="UTILITY">Utility</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-bold text-slate-700">
+                          Language
+                        </label>
+                        <input
+                          type="text"
+                          value={tplLang}
+                          onChange={(e) => setTplLang(e.target.value)}
+                          placeholder="en_US"
+                          className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 font-mono text-[11px]"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                        <label className="font-bold text-slate-700">
+                          Template Message Body
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextIdx = tplVarNumbers.length + 1;
+                              setTplBody((prev) =>
+                                `${prev}${prev && !prev.endsWith(" ") ? " " : ""}{{${nextIdx}}}`
+                              );
+                            }}
+                            className="cursor-pointer rounded-full bg-white px-2.5 py-0.5 font-mono text-[10px] font-bold text-violet-700 ring-1 ring-violet-200 hover:bg-violet-50"
+                          >
+                            + Variable &#123;&#123;{tplVarNumbers.length + 1}&#125;&#125;
+                          </button>
+                          <span className="text-[10px] text-slate-400 tabular-nums">
+                            {tplBody.length}/1024
+                          </span>
+                        </div>
+                      </div>
+                      <textarea
+                        rows={3}
+                        maxLength={1024}
+                        value={tplBody}
+                        onChange={(e) => setTplBody(e.target.value)}
+                        placeholder="Hi {{1}}, your order/offer update is ready..."
+                        className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 focus:border-violet-500 focus:outline-none"
                       />
                     </div>
-                    <textarea
-                      rows={3}
-                      value={tplBody}
-                      onChange={(e) => setTplBody(e.target.value)}
-                      placeholder="Hi {{1}}, your order/offer update is ready..."
-                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
-                    />
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+
+                    {tplVarNumbers.length > 0 && (
+                      <div>
+                        <label className="mb-1 block font-bold text-slate-700">
+                          Sample Values for {tplVarNumbers.map((n) => `{{${n}}}`).join(", ")} (required by Meta)
+                        </label>
+                        <input
+                          type="text"
+                          value={tplSamples}
+                          onChange={(e) => setTplSamples(e.target.value)}
+                          placeholder="Comma-separated e.g. Aarav, Apex Studio"
+                          className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 text-[11px]"
+                        />
+                      </div>
+                    )}
+
+                    {/* Template Header Image (Upload OR HTTPS URL) */}
+                    <div className="space-y-2 rounded-2xl border border-sky-200 bg-sky-50/70 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 font-extrabold text-sky-950">
+                          <ImageIcon className="h-3.5 w-3.5 text-sky-600" />
+                          Header Image (Optional · PNG/JPEG)
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            ref={tplFileInputRef}
+                            type="file"
+                            accept="image/png,image/jpeg"
+                            className="hidden"
+                            onChange={(e) => void handleTplImageUpload(e.target.files?.[0])}
+                          />
+                          <button
+                            type="button"
+                            disabled={tplUploadingImage}
+                            onClick={() => tplFileInputRef.current?.click()}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white px-3 py-1 text-[10.5px] font-bold text-sky-700 ring-1 ring-sky-200 hover:bg-sky-100 disabled:opacity-50"
+                          >
+                            <Upload className="h-3 w-3" />
+                            {tplUploadingImage ? "Uploading..." : "Upload Image"}
+                          </button>
+                          {tplHeaderUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setTplHeaderUrl("")}
+                              className="cursor-pointer rounded-full bg-rose-100 px-2.5 py-1 text-[10.5px] font-bold text-rose-700"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      </div>
                       <input
-                        type="text"
-                        value={tplSamples}
-                        onChange={(e) => setTplSamples(e.target.value)}
-                        placeholder="Sample values for {{1}}, {{2}} (e.g. Aarav, Apex)"
-                        className="rounded-xl border border-violet-200 bg-white px-3 py-2 text-[11px]"
+                        type="url"
+                        value={tplHeaderUrl}
+                        onChange={(e) => setTplHeaderUrl(e.target.value)}
+                        placeholder="Or paste public HTTPS image URL (https://...)"
+                        className="w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-[11px]"
                       />
+                      {tplHeaderUrl && /^https:\/\//i.test(tplHeaderUrl) && (
+                        <img
+                          src={tplHeaderUrl}
+                          alt="Template header preview"
+                          className="h-24 w-auto rounded-xl border border-white object-cover shadow-xs"
+                        />
+                      )}
+                    </div>
+
+                    {/* Template Action Links (up to 2 native URL buttons) */}
+                    <div className="space-y-2 rounded-2xl border border-violet-200 bg-white/80 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 font-extrabold text-[#240B52]">
+                          <Link2 className="h-3.5 w-3.5 text-violet-600" />
+                          CTA Link Buttons (Optional · up to 2)
+                        </span>
+                        <button
+                          type="button"
+                          disabled={tplLinks.length >= 2}
+                          onClick={() =>
+                            setTplLinks((prev) =>
+                              prev.length >= 2 ? prev : [...prev, { label: "", url: "" }]
+                            )
+                          }
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-violet-50 px-3 py-1 text-[10.5px] font-bold text-violet-700 ring-1 ring-violet-200 hover:bg-violet-100 disabled:opacity-45"
+                        >
+                          <Plus className="h-3 w-3" />
+                          Add Link
+                        </button>
+                      </div>
+                      {tplLinks.length === 0 ? (
+                        <p className="text-[10.5px] text-slate-500">
+                          Click <strong>+ Add Link</strong> to attach clickable website, offer, or tracking buttons directly to this Meta template.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {tplLinks.map((link, idx) => (
+                            <div key={idx} className="grid grid-cols-12 gap-2">
+                              <input
+                                type="text"
+                                maxLength={25}
+                                value={link.label}
+                                onChange={(e) =>
+                                  setTplLinks((prev) =>
+                                    prev.map((it, i) =>
+                                      i === idx ? { ...it, label: e.target.value } : it
+                                    )
+                                  )
+                                }
+                                placeholder="Button label (e.g. Shop Now)"
+                                className="col-span-4 rounded-xl border border-violet-200 bg-white px-2.5 py-2 text-[11px]"
+                              />
+                              <input
+                                type="url"
+                                value={link.url}
+                                onChange={(e) =>
+                                  setTplLinks((prev) =>
+                                    prev.map((it, i) =>
+                                      i === idx ? { ...it, url: e.target.value } : it
+                                    )
+                                  )
+                                }
+                                placeholder="https://example.com/offer"
+                                className="col-span-7 rounded-xl border border-violet-200 bg-white px-2.5 py-2 text-[11px]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setTplLinks((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                className="col-span-1 flex cursor-pointer items-center justify-center rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block font-bold text-slate-700">
+                        Footer Text (Optional)
+                      </label>
                       <input
                         type="text"
+                        maxLength={60}
                         value={tplFooter}
                         onChange={(e) => setTplFooter(e.target.value)}
-                        placeholder="Optional footer (e.g. Reply STOP)"
-                        className="rounded-xl border border-violet-200 bg-white px-3 py-2 text-[11px]"
+                        placeholder="e.g. Reply STOP to opt out"
+                        className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 text-[11px]"
                       />
                     </div>
-                    <input
-                      type="url"
-                      value={tplHeaderUrl}
-                      onChange={(e) => setTplHeaderUrl(e.target.value)}
-                      placeholder="Optional Header Image HTTPS URL (JPEG/PNG)"
-                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 text-[11px]"
-                    />
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[10.5px] text-violet-900/70">
-                        Action links added below will also be submitted as URL buttons (up to 2).
-                      </span>
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowCreateTemplate(false)}
+                        className="cursor-pointer rounded-full bg-white px-4 py-1.5 text-xs font-bold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"
+                      >
+                        Cancel
+                      </button>
                       <button
                         type="button"
                         disabled={tplCreating || !tplName.trim() || !tplBody.trim()}
                         onClick={(e) => void handleCreateMetaTemplate(e)}
-                        className="jelly-pill-active inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-xs disabled:opacity-50"
+                        className="jelly-pill-active inline-flex cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-xs disabled:opacity-50"
                       >
-                        <Send className="h-3 w-3" />
-                        {tplCreating ? "Submitting..." : "Submit to Meta"}
+                        <Send className="h-3.5 w-3.5" />
+                        {tplCreating ? "Submitting to Meta..." : "Submit to Meta"}
                       </button>
                     </div>
                   </div>
@@ -1808,86 +2058,116 @@ export default function BulkMessagingPage() {
 
           {/* RIGHT: Sticky Live Phone Mockup Preview & Launch */}
           <aside className="xl:col-span-4">
-            <div className="sticky top-5 space-y-4">
+            <div className="sticky top-24 space-y-4">
               <div className="jelly-surface p-5">
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <span className="jelly-text-display text-[17px] text-[#240B52]">
-                    Live Preview
-                  </span>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
-                      messageCategory === "UTILITY"
-                        ? "bg-sky-100 text-sky-700"
-                        : "bg-pink-100 text-pink-700"
-                    }`}
-                  >
-                    {messageCategory}
-                  </span>
-                </div>
+                {(() => {
+                  const previewingNewTpl =
+                    showCreateTemplate &&
+                    channel === "WHATSAPP" &&
+                    waSenderMode === "CLOUD_API";
+                  const pvCategory = previewingNewTpl ? tplCategory : messageCategory;
+                  const pvImage = previewingNewTpl ? tplHeaderUrl : mediaUrl;
+                  const pvFooter = previewingNewTpl ? tplFooter : footerText;
+                  const pvLinks = (previewingNewTpl ? tplLinks : links).filter(
+                    (l) => l.label.trim() && l.url.trim()
+                  );
+                  const pvSamplesArr = tplSamples.split(",").map((s) => s.trim());
+                  const pvText = previewingNewTpl
+                    ? tplBody.replace(/\{\{(\d+)\}\}/g, (_, n) => {
+                        const idx = Math.max(0, Number(n) - 1);
+                        return pvSamplesArr[idx] || `Sample${n}`;
+                      })
+                    : renderedPreviewText;
 
-                {/* WhatsApp / Message Phone Bubble Mockup */}
-                <div className="overflow-hidden rounded-[26px] border-4 border-slate-900 bg-[#ECE5DD] shadow-xl">
-                  <div className="flex items-center gap-2 bg-[#075E54] px-3.5 py-2.5 text-white">
-                    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20 text-xs font-black">
-                      {(user.workspaceName || "C")[0]}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate text-[11.5px] font-bold">
-                        {user.workspaceName || "Cielora AI"}
-                      </p>
-                      <p className="truncate text-[9.5px] text-white/80">
-                        via {selectedSenderLabel}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="min-h-[260px] p-3.5">
-                    <div className="max-w-[92%] overflow-hidden rounded-2xl rounded-tl-sm bg-white shadow-sm">
-                      {mediaUrl && /^https:\/\//i.test(mediaUrl) && (
-                        <img
-                          src={mediaUrl}
-                          alt="Preview attachment"
-                          className="max-h-40 w-full object-cover"
-                        />
-                      )}
-                      <div className="space-y-1.5 p-3">
-                        {selectedTemplate && cloudSendMode === "TEMPLATE" && waSenderMode === "CLOUD_API" && (
-                          <p className="font-mono text-[9.5px] font-bold text-emerald-700">
-                            TEMPLATE: {selectedTemplate.name}
-                          </p>
-                        )}
-                        <p className="whitespace-pre-wrap text-[12px] leading-relaxed text-slate-900">
-                          {renderedPreviewText ||
-                            "Your message preview appears here with live {{name}}, image, and CTA link buttons..."}
-                        </p>
-                        {footerText.trim() && (
-                          <p className="text-[10px] text-slate-400">
-                            {footerText.trim()}
-                          </p>
-                        )}
-                        <p className="text-right text-[9.5px] text-slate-400">
-                          12:00 PM
-                        </p>
+                  return (
+                    <>
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <span className="jelly-text-display text-[17px] text-[#240B52]">
+                          {previewingNewTpl ? "Template Preview" : "Live Preview"}
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                            pvCategory === "UTILITY"
+                              ? "bg-sky-100 text-sky-700"
+                              : "bg-pink-100 text-pink-700"
+                          }`}
+                        >
+                          {pvCategory}
+                        </span>
                       </div>
 
-                      {links.filter((l) => l.label.trim() && l.url.trim()).length > 0 && (
-                        <div className="divide-y divide-slate-100 border-t border-slate-100">
-                          {links
-                            .filter((l) => l.label.trim() && l.url.trim())
-                            .map((l, i) => (
-                              <div
-                                key={i}
-                                className="flex items-center justify-center gap-1.5 py-2 text-[11.5px] font-bold text-[#00A5F4]"
-                              >
-                                <ExternalLink className="h-3 w-3" />
-                                <span>{l.label}</span>
-                              </div>
-                            ))}
+                      {/* WhatsApp / Message Phone Bubble Mockup */}
+                      <div className="overflow-hidden rounded-[26px] border-4 border-slate-900 bg-[#ECE5DD] shadow-xl">
+                        <div className="flex items-center gap-2 bg-[#075E54] px-3.5 py-2.5 text-white">
+                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20 text-xs font-black">
+                            {(user.workspaceName || "C")[0]}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-[11.5px] font-bold">
+                              {user.workspaceName || "Cielora AI"}
+                            </p>
+                            <p className="truncate text-[9.5px] text-white/80">
+                              via {selectedSenderLabel}
+                            </p>
+                          </div>
                         </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
+
+                        <div className="min-h-[260px] p-3.5">
+                          <div className="max-w-[92%] overflow-hidden rounded-2xl rounded-tl-sm bg-white shadow-sm">
+                            {pvImage && /^https:\/\//i.test(pvImage) && (
+                              <img
+                                src={pvImage}
+                                alt="Preview attachment"
+                                className="max-h-40 w-full object-cover"
+                              />
+                            )}
+                            <div className="space-y-1.5 p-3">
+                              {previewingNewTpl && tplSanitizedName && (
+                                <p className="font-mono text-[9.5px] font-bold text-emerald-700">
+                                  NEW TEMPLATE: {tplSanitizedName}
+                                </p>
+                              )}
+                              {!previewingNewTpl &&
+                                selectedTemplate &&
+                                cloudSendMode === "TEMPLATE" &&
+                                waSenderMode === "CLOUD_API" && (
+                                  <p className="font-mono text-[9.5px] font-bold text-emerald-700">
+                                    TEMPLATE: {selectedTemplate.name}
+                                  </p>
+                                )}
+                              <p className="whitespace-pre-wrap text-[12px] leading-relaxed text-slate-900">
+                                {pvText ||
+                                  "Your message preview appears here with live {{name}}, image, and CTA link buttons..."}
+                              </p>
+                              {pvFooter.trim() && (
+                                <p className="text-[10px] text-slate-400">
+                                  {pvFooter.trim()}
+                                </p>
+                              )}
+                              <p className="text-right text-[9.5px] text-slate-400">
+                                12:00 PM
+                              </p>
+                            </div>
+
+                            {pvLinks.length > 0 && (
+                              <div className="divide-y divide-slate-100 border-t border-slate-100">
+                                {pvLinks.map((l, i) => (
+                                  <div
+                                    key={i}
+                                    className="flex items-center justify-center gap-1.5 py-2 text-[11.5px] font-bold text-[#00A5F4]"
+                                  >
+                                    <ExternalLink className="h-3 w-3" />
+                                    <span>{l.label}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
 
                 <div className="mt-4 space-y-2 rounded-2xl bg-white/80 p-3 text-[11px] text-slate-700">
                   <div className="flex justify-between gap-2">
