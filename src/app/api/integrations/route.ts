@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { decryptSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 import { withProtectedRoute } from "@/lib/auth";
 import { apiOk } from "@/lib/security";
@@ -57,8 +58,10 @@ export async function GET(request: NextRequest) {
       select: {
         id: true,
         provider: true,
+        providerAccountId: true,
         displayName: true,
         status: true,
+        encryptedConfig: true,
         configPreview: true,
         lastSyncedAt: true,
         updatedAt: true,
@@ -69,6 +72,38 @@ export async function GET(request: NextRequest) {
     const integrations = INTEGRATION_PROVIDERS.map((provider) => {
       const meta = PROVIDER_CATALOG[provider];
       const conn = savedMap.get(provider);
+      let whatsappMeta: {
+        phoneNumberId: string | null;
+        wabaId: string | null;
+        registeredAt: string | null;
+        subscribedAt: string | null;
+      } | null = null;
+
+      if (provider === "WHATSAPP_CLOUD" && conn?.status === "CONNECTED") {
+        let cfg: {
+          accountId?: string | null;
+          wabaId?: string | null;
+          registeredAt?: string | null;
+          subscribedAt?: string | null;
+        } = {};
+        if (conn.encryptedConfig) {
+          try {
+            const parsed = JSON.parse(decryptSecret(conn.encryptedConfig)) as unknown;
+            if (parsed && typeof parsed === "object") {
+              cfg = parsed as typeof cfg;
+            }
+          } catch {
+            cfg = {};
+          }
+        }
+        whatsappMeta = {
+          phoneNumberId: conn.providerAccountId || cfg.accountId || null,
+          wabaId: typeof cfg.wabaId === "string" ? cfg.wabaId : null,
+          registeredAt: typeof cfg.registeredAt === "string" ? cfg.registeredAt : null,
+          subscribedAt: typeof cfg.subscribedAt === "string" ? cfg.subscribedAt : null,
+        };
+      }
+
       return {
         provider,
         name: meta.name,
@@ -78,6 +113,7 @@ export async function GET(request: NextRequest) {
         displayName: conn?.displayName ?? meta.name,
         configPreview: conn?.configPreview ?? null,
         lastSyncedAt: conn?.lastSyncedAt ?? null,
+        ...(whatsappMeta ? { whatsappMeta } : {}),
       };
     });
 

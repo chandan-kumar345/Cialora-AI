@@ -52,6 +52,12 @@ interface IntegrationItem {
   displayName: string;
   configPreview: string | null;
   lastSyncedAt: string | null;
+  whatsappMeta?: {
+    phoneNumberId: string | null;
+    wabaId: string | null;
+    registeredAt: string | null;
+    subscribedAt: string | null;
+  } | null;
 }
 
 type FilterKey = "all" | "connected" | "social" | "messaging" | "ads" | "dev";
@@ -421,6 +427,26 @@ export default function IntegrationsPage() {
   const [webhookUrl, setWebhookUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // WhatsApp Cloud API: Register Phone Number (6-digit PIN) & Subscribe Webhook modal
+  const [waManageOpen, setWaManageOpen] = useState(false);
+  const [waPin, setWaPin] = useState("");
+  const [waWabaIdInput, setWaWabaIdInput] = useState("");
+  const [waManageBusy, setWaManageBusy] = useState<
+    null | "register" | "subscribe" | "register_and_subscribe"
+  >(null);
+  const [waManageError, setWaManageError] = useState<string | null>(null);
+  const [waManageResults, setWaManageResults] = useState<{
+    register?: { ok: boolean; message: string };
+    subscribe?: { ok: boolean; message: string };
+  } | null>(null);
+  const [waManageMeta, setWaManageMeta] = useState<{
+    displayName: string;
+    phoneNumberId: string | null;
+    wabaId: string | null;
+    registeredAt: string | null;
+    subscribedAt: string | null;
+  } | null>(null);
 
   const callbackUrl = `${origin}/api/integrations/meta/oauth/callback`;
 
@@ -794,6 +820,99 @@ export default function IntegrationsPage() {
     setAccountId("");
     setWebhookUrl("");
     setError(null);
+  };
+
+  const openWaManageModal = (item: IntegrationItem) => {
+    setMenuProvider(null);
+    setWaManageOpen(true);
+    setWaPin("");
+    setWaManageError(null);
+    setWaManageResults(null);
+    setWaWabaIdInput(item.whatsappMeta?.wabaId || "");
+    setWaManageMeta({
+      displayName: item.displayName,
+      phoneNumberId: item.whatsappMeta?.phoneNumberId || null,
+      wabaId: item.whatsappMeta?.wabaId || null,
+      registeredAt: item.whatsappMeta?.registeredAt || null,
+      subscribedAt: item.whatsappMeta?.subscribedAt || null,
+    });
+  };
+
+  const handleWaManageAction = async (
+    action: "register" | "subscribe" | "register_and_subscribe"
+  ) => {
+    setWaManageError(null);
+    setWaManageResults(null);
+    const cleanPin = waPin.trim();
+    if (
+      (action === "register" || action === "register_and_subscribe") &&
+      !/^\d{6}$/.test(cleanPin)
+    ) {
+      setWaManageError("Enter a 6-digit numeric PIN (e.g. 123456) to register your number.");
+      return;
+    }
+    const cleanWaba = waWabaIdInput.trim();
+    if (cleanWaba && !/^\d{1,32}$/.test(cleanWaba)) {
+      setWaManageError("WABA ID must contain digits only.");
+      return;
+    }
+
+    setWaManageBusy(action);
+    try {
+      const res = await fetch("/api/integrations/whatsapp/manage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          ...(action === "register" || action === "register_and_subscribe"
+            ? { pin: cleanPin }
+            : {}),
+          ...(cleanWaba ? { wabaId: cleanWaba } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.details) {
+        setWaManageResults(data.details);
+      }
+      if (data.phoneNumberId !== undefined || data.wabaId !== undefined) {
+        setWaManageMeta((prev) => ({
+          displayName: prev?.displayName || "WhatsApp Cloud API",
+          phoneNumberId: data.phoneNumberId ?? prev?.phoneNumberId ?? null,
+          wabaId: data.wabaId ?? prev?.wabaId ?? null,
+          registeredAt: data.registeredAt ?? prev?.registeredAt ?? null,
+          subscribedAt: data.subscribedAt ?? prev?.subscribedAt ?? null,
+        }));
+        if (data.wabaId && !cleanWaba) {
+          setWaWabaIdInput(String(data.wabaId));
+        }
+      }
+
+      if (!res.ok || data.ok === false) {
+        setWaManageError(
+          data.error || "Meta could not complete this request. Check the details below."
+        );
+        if (data.details?.register?.ok || data.details?.subscribe?.ok) {
+          await loadIntegrations();
+        }
+        return;
+      }
+
+      if (action === "register" || action === "register_and_subscribe") {
+        setWaPin("");
+      }
+      await loadIntegrations();
+      showToast(
+        action === "register_and_subscribe"
+          ? "WhatsApp number registered & subscribed to webhooks on Meta!"
+          : action === "register"
+            ? "WhatsApp number registered with your 6-digit PIN."
+            : "WhatsApp Business Account subscribed to webhooks."
+      );
+    } catch {
+      setWaManageError("Network error while contacting Meta Cloud API.");
+    } finally {
+      setWaManageBusy(null);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -1747,6 +1866,34 @@ export default function IntegrationsPage() {
                                   Last synced {formatDate(item.lastSyncedAt, user.timezone, user.locale)}
                                 </p>
                               )}
+                              {item.provider === "WHATSAPP_CLOUD" && (
+                                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                      item.whatsappMeta?.registeredAt
+                                        ? "bg-emerald-100 text-emerald-700"
+                                        : "bg-amber-100 text-amber-800"
+                                    }`}
+                                  >
+                                    <Lock className="h-2.5 w-2.5" />
+                                    {item.whatsappMeta?.registeredAt
+                                      ? "Number Registered (PIN Set)"
+                                      : "PIN Not Registered"}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                      item.whatsappMeta?.subscribedAt
+                                        ? "bg-emerald-100 text-emerald-700"
+                                        : "bg-amber-100 text-amber-800"
+                                    }`}
+                                  >
+                                    <Zap className="h-2.5 w-2.5" />
+                                    {item.whatsappMeta?.subscribedAt
+                                      ? "Webhook Subscribed"
+                                      : "Not Subscribed"}
+                                  </span>
+                                </div>
+                              )}
                             </div>
                           ) : (
                             <ul className="mt-4 space-y-1.5 text-xs text-slate-600">
@@ -1780,7 +1927,17 @@ export default function IntegrationsPage() {
                                 </span>
                               </button>
 
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {item.provider === "WHATSAPP_CLOUD" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openWaManageModal(item)}
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+                                  >
+                                    <Lock className="h-3 w-3" />
+                                    <span>Set PIN &amp; Subscribe</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => handleCardAction(item)}
@@ -1834,14 +1991,26 @@ export default function IntegrationsPage() {
                                 <span>View Details</span>
                               </button>
                             ) : (
-                              <button
-                                type="button"
-                                onClick={() => openModal(item)}
-                                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 hover:bg-violet-50 hover:text-violet-700"
-                              >
-                                <KeyRound className="h-3.5 w-3.5" />
-                                <span>Update Credentials</span>
-                              </button>
+                              <>
+                                {item.provider === "WHATSAPP_CLOUD" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openWaManageModal(item)}
+                                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-emerald-700 hover:bg-emerald-50"
+                                  >
+                                    <Lock className="h-3.5 w-3.5" />
+                                    <span>Set PIN &amp; Subscribe</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => openModal(item)}
+                                  className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 hover:bg-violet-50 hover:text-violet-700"
+                                >
+                                  <KeyRound className="h-3.5 w-3.5" />
+                                  <span>Update Credentials</span>
+                                </button>
+                              </>
                             )}
                             <button
                               type="button"
@@ -1960,6 +2129,189 @@ export default function IntegrationsPage() {
                 <span>Connect Meta Accounts</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* WhatsApp Cloud API: Set PIN (Register Number) & Subscribe Webhook Modal */}
+      {waManageOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
+            onClick={() => setWaManageOpen(false)}
+          />
+          <div className="relative z-10 max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <ProviderIcon provider="WHATSAPP_CLOUD" size="md" />
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    Register Number &amp; Subscribe
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {waManageMeta?.displayName || "WhatsApp Cloud API"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={() => setWaManageOpen(false)}
+                className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-3 text-[11px]">
+              <div>
+                <span className="block font-semibold text-slate-400">Phone Number ID</span>
+                <span className="block truncate font-mono font-bold text-slate-800">
+                  {waManageMeta?.phoneNumberId || "Not set"}
+                </span>
+              </div>
+              <div>
+                <span className="block font-semibold text-slate-400">Status</span>
+                <span className="block font-bold text-emerald-700">
+                  {waManageMeta?.registeredAt ? "Registered" : "Not registered"} ·{" "}
+                  {waManageMeta?.subscribedAt ? "Subscribed" : "Unsubscribed"}
+                </span>
+              </div>
+            </div>
+
+            {waManageError && (
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{waManageError}</span>
+              </div>
+            )}
+
+            {waManageResults && (
+              <div className="mt-3 space-y-2 text-xs">
+                {waManageResults.register && (
+                  <div
+                    className={`flex items-start gap-2 rounded-xl border px-3 py-2 ${
+                      waManageResults.register.ok
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        : "border-rose-200 bg-rose-50 text-rose-700"
+                    }`}
+                  >
+                    {waManageResults.register.ok ? (
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span>
+                      <strong>Register:</strong> {waManageResults.register.message}
+                    </span>
+                  </div>
+                )}
+                {waManageResults.subscribe && (
+                  <div
+                    className={`flex items-start gap-2 rounded-xl border px-3 py-2 ${
+                      waManageResults.subscribe.ok
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        : "border-rose-200 bg-rose-50 text-rose-700"
+                    }`}
+                  >
+                    {waManageResults.subscribe.ok ? (
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span>
+                      <strong>Subscribe:</strong> {waManageResults.subscribe.message}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="mt-4 space-y-3.5 text-xs">
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  6-Digit Two-Step Verification PIN
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  autoComplete="new-password"
+                  value={waPin}
+                  onChange={(e) => setWaPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="Enter 6-digit PIN (e.g. 123456)"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-sm tracking-[0.25em] text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none"
+                />
+                <p className="mt-1 text-[10.5px] leading-relaxed text-slate-500">
+                  Calls Meta&apos;s <code className="font-mono">POST /&#123;phone-number-id&#125;/register</code> to activate this number on Cloud API. The PIN is never saved on our server.
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  WhatsApp Business Account ID (WABA ID)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={waWabaIdInput}
+                  onChange={(e) =>
+                    setWaWabaIdInput(e.target.value.replace(/\D/g, "").slice(0, 32))
+                  }
+                  placeholder="Auto-detected if blank, or paste WABA ID"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-xs text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none"
+                />
+                <p className="mt-1 text-[10.5px] leading-relaxed text-slate-500">
+                  Calls Meta&apos;s <code className="font-mono">POST /&#123;waba-id&#125;/subscribed_apps</code> so incoming messages reach your webhook.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={Boolean(waManageBusy)}
+                onClick={() => void handleWaManageAction("register_and_subscribe")}
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {waManageBusy === "register_and_subscribe" ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Lock className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {waManageBusy === "register_and_subscribe"
+                    ? "Calling Meta API…"
+                    : "Set PIN & Subscribe"}
+                </span>
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(waManageBusy)}
+                  onClick={() => void handleWaManageAction("register")}
+                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-[11px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                >
+                  {waManageBusy === "register" && (
+                    <RefreshCw className="h-3 w-3 animate-spin" />
+                  )}
+                  <span>Register Only</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(waManageBusy)}
+                  onClick={() => void handleWaManageAction("subscribe")}
+                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 py-2 text-[11px] font-bold text-violet-700 hover:bg-violet-100 disabled:opacity-60"
+                >
+                  {waManageBusy === "subscribe" && (
+                    <RefreshCw className="h-3 w-3 animate-spin" />
+                  )}
+                  <span>Subscribe Only</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

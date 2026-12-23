@@ -2831,6 +2831,21 @@ async function publishInstagramDirect({ igUserId, accessToken, postType, mediaTy
           Object.assign(params, locationParam);
           if (isHttpsUrl(options.coverUrl)) params.cover_url = options.coverUrl;
           if (options.audioName) params.audio_name = String(options.audioName).trim().slice(0, 100);
+          if (options.audioId && /^\d{1,64}$/.test(String(options.audioId).trim())) {
+            const audioVol =
+              typeof options.audioVolume === "number"
+                ? Math.max(0, Math.min(100, Math.round(options.audioVolume)))
+                : 100;
+            const videoVol =
+              typeof options.videoVolume === "number"
+                ? Math.max(0, Math.min(100, Math.round(options.videoVolume)))
+                : 100;
+            params.audio_configuration = JSON.stringify({
+              audio_id: String(options.audioId).trim(),
+              audio_volume: audioVol,
+              video_volume: videoVol,
+            });
+          }
           if (collaborators.length > 0) params.collaborators = JSON.stringify(collaborators);
         } else {
           params.image_url = mediaUrl;
@@ -2852,38 +2867,57 @@ async function publishInstagramDirect({ igUserId, accessToken, postType, mediaTy
       }
     }
 
-    const needsPolling = isReelOrVideo || isCarousel || (isStory && mediaType === "VIDEO");
-    if (needsPolling) {
-      let ready = false;
-      for (let i = 0; i < 6; i += 1) {
-        const sUrl = new URL(`https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(containerId)}`);
-        sUrl.searchParams.set("fields", "status_code,status");
-        sUrl.searchParams.set("access_token", accessToken);
-        const sRes = await fetch(sUrl, { signal: AbortSignal.timeout(10_000) });
-        const sBody = await sRes.json().catch(() => ({}));
-        const code = sBody.status_code || "IN_PROGRESS";
-        if (code === "FINISHED" || code === "PUBLISHED") {
-          ready = true;
-          break;
-        }
-        if (code === "ERROR" || code === "EXPIRED") {
-          return { state: "failed", error: sBody.status || `IG media processing ${code.toLowerCase()}.` };
-        }
-        if (i < 5) await new Promise((r) => setTimeout(r, 3000));
+    // Always poll container status for ALL Instagram media types (including image Stories & Posts)
+    // so Meta finishes async encoding before media_publish (fixes code 9007 "Media ID is not available").
+    const maxAttempts = isReelOrVideo || isCarousel ? 8 : 7;
+    const pollDelayMs = isReelOrVideo || isCarousel ? 3000 : 2000;
+    let ready = false;
+    for (let i = 0; i < maxAttempts; i += 1) {
+      const sUrl = new URL(`https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(containerId)}`);
+      sUrl.searchParams.set("fields", "status_code,status");
+      sUrl.searchParams.set("access_token", accessToken);
+      const sRes = await fetch(sUrl, { signal: AbortSignal.timeout(10_000) });
+      const sBody = await sRes.json().catch(() => ({}));
+      const code = sBody.status_code || "IN_PROGRESS";
+      if (code === "FINISHED" || code === "PUBLISHED") {
+        ready = true;
+        break;
       }
-      if (!ready) return { state: "processing", containerId };
+      if (code === "ERROR" || code === "EXPIRED") {
+        return { state: "failed", error: sBody.status || `IG media processing ${code.toLowerCase()}.` };
+      }
+      if (i < maxAttempts - 1) await new Promise((r) => setTimeout(r, pollDelayMs));
     }
+    if (!ready) return { state: "processing", containerId };
 
-    const pubRes = await fetch(`${base}/media_publish`, {
-      method: "POST",
-      body: new URLSearchParams({ creation_id: containerId, access_token: accessToken }),
-      signal: AbortSignal.timeout(15_000),
-    });
-    const pubBody = await pubRes.json().catch(() => ({}));
-    if (!pubRes.ok || !pubBody.id) {
-      return { state: "failed", error: pubBody.error?.message || `IG publish HTTP ${pubRes.status}` };
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const pubRes = await fetch(`${base}/media_publish`, {
+        method: "POST",
+        body: new URLSearchParams({ creation_id: containerId, access_token: accessToken }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const pubBody = await pubRes.json().catch(() => ({}));
+      if (pubRes.ok && pubBody.id) {
+        return { state: "published", externalId: pubBody.id };
+      }
+      const errMsg = `${pubBody.error?.message || ""} ${pubBody.error?.error_user_msg || ""}`;
+      const notReady =
+        pubBody.error?.code === 9007 ||
+        pubBody.error?.error_subcode === 2207027 ||
+        /media id is not available|not ready for publishing|still processing/i.test(errMsg);
+      if (notReady) {
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 2500));
+          continue;
+        }
+        return { state: "processing", containerId };
+      }
+      return {
+        state: "failed",
+        error: pubBody.error?.error_user_msg || pubBody.error?.message || `IG publish HTTP ${pubRes.status}`,
+      };
     }
-    return { state: "published", externalId: pubBody.id };
+    return { state: "processing", containerId };
   } catch (err) {
     return { state: "failed", error: `Instagram Graph API unreachable: ${String(err).slice(0, 100)}` };
   }

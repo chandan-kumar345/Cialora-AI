@@ -16,6 +16,12 @@ export interface SocialMetaOptions {
   linkUrl?: string;
   collaborators?: string[];
   audioName?: string;
+  audioArtist?: string;
+  audioUrl?: string;
+  audioId?: string;
+  audioVolume?: number;
+  videoVolume?: number;
+  audioStartSec?: number;
   carouselUrls?: string[];
   userTags?: string[];
 }
@@ -528,33 +534,64 @@ async function sleep(ms: number) {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isMediaNotReadyError(body: {
+  error?: { message?: string; error_user_msg?: string; code?: number; error_subcode?: number };
+}): boolean {
+  const code = body.error?.code;
+  const subcode = body.error?.error_subcode;
+  const msg = `${body.error?.message || ""} ${body.error?.error_user_msg || ""}`;
+  return (
+    code === 9007 ||
+    subcode === 2207027 ||
+    /media id is not available|not ready for publishing|still processing/i.test(msg)
+  );
+}
+
 async function publishInstagramContainer(
   base: string,
   containerId: string,
   accessToken: string
 ): Promise<PublishResult> {
-  const pubRes = await fetch(`${base}/media_publish`, {
-    method: "POST",
-    body: new URLSearchParams({
-      creation_id: containerId,
-      access_token: accessToken,
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(15_000),
-  });
-  const pubBody = (await pubRes.json().catch(() => ({}))) as {
-    id?: string;
-    error?: { message?: string };
-  };
-  if (!pubRes.ok || !pubBody.id) {
+  const maxPublishAttempts = 3;
+  for (let attempt = 0; attempt < maxPublishAttempts; attempt += 1) {
+    const pubRes = await fetch(`${base}/media_publish`, {
+      method: "POST",
+      body: new URLSearchParams({
+        creation_id: containerId,
+        access_token: accessToken,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+    const pubBody = (await pubRes.json().catch(() => ({}))) as {
+      id?: string;
+      error?: {
+        message?: string;
+        error_user_msg?: string;
+        code?: number;
+        error_subcode?: number;
+      };
+    };
+    if (pubRes.ok && pubBody.id) {
+      return { state: "published", externalId: pubBody.id };
+    }
+    if (isMediaNotReadyError(pubBody)) {
+      if (attempt < maxPublishAttempts - 1) {
+        await sleep(2500);
+        continue;
+      }
+      // Keep retrying automatically on the next scheduler cycle rather than failing prematurely
+      return { state: "processing", containerId };
+    }
     return {
       state: "failed",
       error:
+        pubBody.error?.error_user_msg ||
         pubBody.error?.message ||
         `Instagram publish failed (HTTP ${pubRes.status}).`,
     };
   }
-  return { state: "published", externalId: pubBody.id };
+  return { state: "processing", containerId };
 }
 
 async function checkInstagramContainerStatus(
@@ -727,6 +764,21 @@ async function publishToInstagram(input: {
           if (input.options.audioName?.trim()) {
             paramsObj.audio_name = input.options.audioName.trim().slice(0, 100);
           }
+          if (input.options.audioId && /^\d{1,64}$/.test(input.options.audioId.trim())) {
+            const audioVol =
+              typeof input.options.audioVolume === "number"
+                ? Math.max(0, Math.min(100, Math.round(input.options.audioVolume)))
+                : 100;
+            const videoVol =
+              typeof input.options.videoVolume === "number"
+                ? Math.max(0, Math.min(100, Math.round(input.options.videoVolume)))
+                : 100;
+            paramsObj.audio_configuration = JSON.stringify({
+              audio_id: input.options.audioId.trim(),
+              audio_volume: audioVol,
+              video_volume: videoVol,
+            });
+          }
           if (collaborators.length > 0) {
             paramsObj.collaborators = JSON.stringify(collaborators);
           }
@@ -764,12 +816,11 @@ async function publishToInstagram(input: {
       }
     }
 
-    const needsPolling = isReelOrVideo || isCarousel || (isStory && input.mediaType === "VIDEO");
-    if (!needsPolling) {
-      return publishInstagramContainer(base, containerId, input.accessToken);
-    }
-
-    const maxAttempts = 6;
+    // Always poll container status for ALL Instagram media types (including image Stories & Posts),
+    // because Meta processes Story/Image containers asynchronously and returns "Media ID is not available" (9007)
+    // if media_publish is called before status_code === FINISHED.
+    const maxAttempts = isReelOrVideo || isCarousel ? 8 : 7;
+    const pollDelayMs = isReelOrVideo || isCarousel ? 3000 : 2000;
     for (let i = 0; i < maxAttempts; i += 1) {
       const check = await checkInstagramContainerStatus(
         version,
@@ -787,7 +838,7 @@ async function publishToInstagram(input: {
         };
       }
       if (i < maxAttempts - 1) {
-        await sleep(3000);
+        await sleep(pollDelayMs);
       }
     }
 

@@ -241,6 +241,18 @@ export const socialMetaOptionsSchema = z.object({
   linkUrl: optionalSafeUrlSchema,
   collaborators: z.array(z.string().trim().min(1).max(40)).max(3).optional().default([]),
   audioName: z.string().trim().max(100).optional(),
+  audioArtist: z.string().trim().max(100).optional(),
+  audioUrl: optionalSafeUrlSchema,
+  audioId: z
+    .string()
+    .trim()
+    .regex(/^\d{1,64}$/, "Instagram Audio ID must be numeric.")
+    .optional()
+    .or(z.literal(""))
+    .transform((v) => (v === "" ? undefined : v)),
+  audioVolume: z.number().int().min(0).max(100).optional(),
+  videoVolume: z.number().int().min(0).max(100).optional(),
+  audioStartSec: z.number().int().min(0).max(600).optional(),
   carouselUrls: z
     .array(
       z.string().trim().max(1000).refine((val) => isSafeHttpUrl(val), {

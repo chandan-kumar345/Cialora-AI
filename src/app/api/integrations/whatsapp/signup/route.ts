@@ -167,6 +167,7 @@ export async function POST(request: NextRequest) {
         409
       );
     }
+    const connectedAt = new Date();
     const data = {
       providerAccountId: phoneNumberId,
       encryptedConfig: encryptSecret(
@@ -174,11 +175,12 @@ export async function POST(request: NextRequest) {
           apiKey: token,
           accountId: phoneNumberId,
           wabaId,
+          subscribedAt: connectedAt.toISOString(),
           solutionId: config.solutionId,
         })
       ),
       configPreview: maskSecret(token),
-      lastSyncedAt: new Date(),
+      lastSyncedAt: connectedAt,
       status: "CONNECTED",
     };
     try {

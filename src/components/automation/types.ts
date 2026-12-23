@@ -30,6 +30,12 @@ export interface SocialMetaOptions {
   linkUrl?: string;
   collaborators?: string[];
   audioName?: string;
+  audioArtist?: string;
+  audioUrl?: string;
+  audioId?: string;
+  audioVolume?: number;
+  videoVolume?: number;
+  audioStartSec?: number;
   carouselUrls?: string[];
   userTags?: string[];
 }

@@ -353,6 +353,7 @@ export async function POST(request: NextRequest) {
             apiKey: waNum.accessToken,
             accountId: waNum.phoneNumberId,
             wabaId: waNum.wabaId,
+            subscribedAt: now.toISOString(),
             source: "META_OAUTH_REDIRECT",
           })
         ),

@@ -23,15 +23,18 @@ import {
   MapPin,
   MessageCircle,
   Music2,
+  Pause,
   Pencil,
   Play,
   Plus,
   RefreshCw,
+  Search,
   Send,
   Share2,
   Sparkles,
   Trash2,
   Upload,
+  Volume2,
   UserPlus,
   WandSparkles,
   X,
@@ -310,6 +313,32 @@ export default function PostSchedulerPanel({
   const [shareToFeed, setShareToFeed] = useState(true);
   const [coverUrl, setCoverUrl] = useState("");
   const [audioName, setAudioName] = useState("");
+  const [audioArtist, setAudioArtist] = useState("");
+  const [audioUrl, setAudioUrl] = useState("");
+  const [audioId, setAudioId] = useState("");
+  const [audioVolume, setAudioVolume] = useState(100);
+  const [videoVolume, setVideoVolume] = useState(100);
+  const [audioStartSec, setAudioStartSec] = useState(0);
+  const [uploadingAudio, setUploadingAudio] = useState(false);
+  const [musicOpen, setMusicOpen] = useState(false);
+  const [igAudioOpen, setIgAudioOpen] = useState(false);
+  const [igAudioQuery, setIgAudioQuery] = useState("");
+  const [igAudioType, setIgAudioType] = useState<"music" | "original_sound">("music");
+  const [igAudioLoading, setIgAudioLoading] = useState(false);
+  const [igAudioTracks, setIgAudioTracks] = useState<
+    Array<{
+      id: string;
+      title: string;
+      artist: string;
+      durationSec: number | null;
+      previewUrl: string | null;
+      audioType: "music" | "original_sound";
+    }>
+  >([]);
+  const [igAudioNotice, setIgAudioNotice] = useState<string | null>(null);
+  const [previewAudioPlaying, setPreviewAudioPlaying] = useState(false);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const [locationName, setLocationName] = useState("");
   const [locationId, setLocationId] = useState("");
   const [altText, setAltText] = useState("");
@@ -372,6 +401,17 @@ export default function PostSchedulerPanel({
     setShareToFeed(true);
     setCoverUrl("");
     setAudioName("");
+    setAudioArtist("");
+    setAudioUrl("");
+    setAudioId("");
+    setAudioVolume(100);
+    setVideoVolume(100);
+    setAudioStartSec(0);
+    setMusicOpen(false);
+    setIgAudioOpen(false);
+    setIgAudioTracks([]);
+    setIgAudioNotice(null);
+    setPreviewAudioPlaying(false);
     setLocationName("");
     setLocationId("");
     setAltText("");
@@ -604,6 +644,102 @@ export default function PostSchedulerPanel({
     }
   };
 
+  const handleAudioFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("audio/") && !/\.(mp3|m4a|wav|ogg|aac)$/i.test(file.name)) {
+      onNotify("err", "Choose an audio file (MP3, M4A, WAV, OGG, or AAC).");
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      onNotify("err", "Audio file must be 25 MB or smaller.");
+      return;
+    }
+    setUploadingAudio(true);
+    try {
+      const url = await uploadToBlob(file);
+      setAudioUrl(url);
+      setAudioId("");
+      setMusicOpen(true);
+      if (!audioName.trim()) {
+        setAudioName(
+          file.name
+            .replace(/\.[^.]+$/, "")
+            .replace(/[_-]+/g, " ")
+            .trim()
+            .slice(0, 100)
+        );
+      }
+      setPreviewAudioPlaying(false);
+      onNotify("ok", "Music track uploaded and attached.");
+    } catch (err) {
+      onNotify(
+        "err",
+        err instanceof Error ? err.message : "Audio upload failed. Paste an HTTPS audio URL instead."
+      );
+    } finally {
+      setUploadingAudio(false);
+    }
+  };
+
+  const handleSearchIgAudio = async (
+    queryOverride?: string,
+    typeOverride?: "music" | "original_sound"
+  ) => {
+    const q = (queryOverride ?? igAudioQuery).trim();
+    const t = typeOverride ?? igAudioType;
+    setIgAudioOpen(true);
+    setMusicOpen(true);
+    setIgAudioLoading(true);
+    setIgAudioNotice(null);
+    try {
+      const params = new URLSearchParams({ type: t });
+      if (q) params.set("q", q);
+      const res = await fetch(`/api/social/audio?${params.toString()}`, {
+        cache: "no-store",
+      });
+      const data = await res.json().catch(() => ({}));
+      const list = Array.isArray(data.tracks) ? data.tracks : [];
+      setIgAudioTracks(list);
+      if (data.message) setIgAudioNotice(String(data.message));
+    } catch {
+      setIgAudioTracks([]);
+      setIgAudioNotice("Could not reach Instagram Audio API right now.");
+    } finally {
+      setIgAudioLoading(false);
+    }
+  };
+
+  const clearMusic = () => {
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+      previewAudioRef.current.currentTime = 0;
+    }
+    setPreviewAudioPlaying(false);
+    setAudioName("");
+    setAudioArtist("");
+    setAudioUrl("");
+    setAudioId("");
+    setAudioVolume(100);
+    setVideoVolume(100);
+    setAudioStartSec(0);
+  };
+
+  const togglePreviewAudio = () => {
+    const el = previewAudioRef.current;
+    if (!el || !audioUrl.trim()) return;
+    if (el.paused) {
+      if (audioStartSec > 0 && el.currentTime < audioStartSec) {
+        el.currentTime = audioStartSec;
+      }
+      void el.play().then(() => setPreviewAudioPlaying(true)).catch(() => setPreviewAudioPlaying(false));
+    } else {
+      el.pause();
+      setPreviewAudioPlaying(false);
+    }
+  };
+
   const filteredPosts = useMemo(() => {
     return posts.filter((p) =>
       statusFilter === "ALL" ? true : p.status === statusFilter
@@ -786,6 +922,16 @@ export default function PostSchedulerPanel({
         : {}),
       collaborators: parsedCollaborators,
       ...(audioName.trim() ? { audioName: audioName.trim() } : {}),
+      ...(audioArtist.trim() ? { audioArtist: audioArtist.trim() } : {}),
+      ...(audioUrl.trim() && /^https:\/\//i.test(audioUrl.trim())
+        ? { audioUrl: audioUrl.trim() }
+        : {}),
+      ...(audioId.trim() && /^\d{1,64}$/.test(audioId.trim())
+        ? { audioId: audioId.trim() }
+        : {}),
+      ...(audioName.trim() || audioUrl.trim() || audioId.trim()
+        ? { audioVolume, videoVolume, audioStartSec }
+        : {}),
       carouselUrls:
         postType === "CAROUSEL"
           ? carouselUrls.slice(1).filter((u) => /^https:\/\//i.test(u))
@@ -1010,6 +1156,14 @@ export default function PostSchedulerPanel({
     setShareToFeed(opts.shareToFeed !== false);
     setCoverUrl(opts.coverUrl ?? "");
     setAudioName(opts.audioName ?? "");
+    setAudioArtist(opts.audioArtist ?? "");
+    setAudioUrl(opts.audioUrl ?? "");
+    setAudioId(opts.audioId ?? "");
+    setAudioVolume(typeof opts.audioVolume === "number" ? opts.audioVolume : 100);
+    setVideoVolume(typeof opts.videoVolume === "number" ? opts.videoVolume : 100);
+    setAudioStartSec(typeof opts.audioStartSec === "number" ? opts.audioStartSec : 0);
+    setMusicOpen(Boolean(opts.audioName || opts.audioUrl || opts.audioId));
+    setPreviewAudioPlaying(false);
     setLocationName(opts.locationName ?? "");
     setLocationId(opts.locationId ?? "");
     setAltText(opts.altText ?? "");
@@ -1982,7 +2136,7 @@ export default function PostSchedulerPanel({
 
             {/* Reel-specific options */}
             {postType === "REEL" && (
-              <div className="jelly-card-violet grid grid-cols-1 gap-3 rounded-[24px] p-3.5 sm:col-span-2 sm:grid-cols-2">
+              <div className="jelly-card-violet grid grid-cols-1 gap-3 rounded-[24px] p-3.5 sm:col-span-2">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <span className="font-display text-[11px] text-[#4C1D95]">
@@ -2022,21 +2176,7 @@ export default function PostSchedulerPanel({
                     className="jelly-input w-full rounded-full px-3 py-2 text-xs"
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <span className="font-display flex items-center gap-1 text-[11px] text-[#4C1D95]">
-                    <Music2 className="h-3 w-3 text-fuchsia-600" />
-                    Original Audio Name (IG)
-                  </span>
-                  <input
-                    type="text"
-                    maxLength={100}
-                    value={audioName}
-                    onChange={(e) => setAudioName(e.target.value)}
-                    placeholder="e.g. Launch Beat · Brand Audio"
-                    className="jelly-input w-full rounded-full px-3 py-2 text-xs"
-                  />
-                </div>
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[#3B2168] sm:col-span-2">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[#3B2168]">
                   <input
                     type="checkbox"
                     checked={shareToFeed}
@@ -2047,6 +2187,292 @@ export default function PostSchedulerPanel({
                 </label>
               </div>
             )}
+
+            {/* Music & Audio Studio (Feed Post, Reel, Carousel & Story) */}
+            <div className="jelly-card-violet space-y-3 rounded-[24px] p-3.5 sm:col-span-2">
+              <input
+                ref={audioInputRef}
+                type="file"
+                accept="audio/mpeg,audio/mp4,audio/wav,audio/ogg,audio/x-m4a,audio/aac,.mp3,.m4a,.wav,.ogg,.aac"
+                onChange={(e) => void handleAudioFileChange(e)}
+                className="hidden"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMusicOpen((v) => !v)}
+                  className="inline-flex cursor-pointer items-center gap-2 text-left"
+                >
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-tr from-fuchsia-500 to-violet-600 text-white shadow-xs">
+                    <Music2 className="h-3.5 w-3.5" />
+                  </span>
+                  <span>
+                    <span className="font-display block text-xs tracking-wide text-[#4C1D95]">
+                      Music &amp; Audio ({postType === "REEL" ? "Reel" : postType === "STORY" ? "Story" : postType === "CAROUSEL" ? "Carousel" : "Post"})
+                    </span>
+                    <span className="block text-[10.5px] font-medium text-violet-700/80">
+                      {audioName.trim() || audioUrl.trim()
+                        ? `Attached: ${audioName.trim() || "Audio track"}${audioArtist.trim() ? ` · ${audioArtist.trim()}` : ""}${audioId ? " (IG Audio)" : ""}`
+                        : "Optional — upload MP3/WAV, search IG audio, or name a track"}
+                    </span>
+                  </span>
+                </button>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={uploadingAudio}
+                    onClick={() => audioInputRef.current?.click()}
+                    className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-[10.5px] font-extrabold text-[#4C1D95] disabled:opacity-50"
+                  >
+                    {uploadingAudio ? (
+                      <RefreshCw className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Upload className="h-3 w-3" />
+                    )}
+                    {uploadingAudio ? "Uploading…" : "Upload Music"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={igAudioLoading}
+                    onClick={() => void handleSearchIgAudio()}
+                    className="jelly-btn-violet inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-[10.5px] font-extrabold disabled:opacity-50"
+                  >
+                    {igAudioLoading ? (
+                      <RefreshCw className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Search className="h-3 w-3" />
+                    )}
+                    IG Music
+                  </button>
+                  {(audioName.trim() || audioUrl.trim() || audioId.trim()) && (
+                    <button
+                      type="button"
+                      onClick={clearMusic}
+                      title="Remove music"
+                      className="inline-flex cursor-pointer items-center rounded-full bg-rose-50 px-2.5 py-1 text-[10.5px] font-bold text-rose-600 hover:bg-rose-100"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Toggle music options"
+                    onClick={() => setMusicOpen((v) => !v)}
+                    className="cursor-pointer rounded-full p-1 text-violet-700 hover:bg-white/60"
+                  >
+                    {musicOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {musicOpen && (
+                <div className="space-y-3 border-t border-violet-200/60 pt-3">
+                  {aiAudioIdea && !audioName.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAudioName(aiAudioIdea.slice(0, 100));
+                        onNotify("ok", "Applied AI music suggestion.");
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white px-3 py-1 text-[10.5px] font-bold text-[#6D28D9] ring-1 ring-violet-200 hover:bg-violet-50"
+                    >
+                      <Sparkles className="h-3 w-3 text-fuchsia-600" />
+                      Use AI idea: {aiAudioIdea}
+                    </button>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <label className="block space-y-1">
+                      <span className="text-[10.5px] font-bold text-[#4C1D95]">
+                        Track / Original Audio Name
+                      </span>
+                      <input
+                        type="text"
+                        maxLength={100}
+                        value={audioName}
+                        onChange={(e) => setAudioName(e.target.value)}
+                        placeholder="e.g. Upbeat Launch Beat"
+                        className="jelly-input w-full rounded-full px-3.5 py-2 text-xs"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10.5px] font-bold text-[#4C1D95]">
+                        Artist / Brand Sound (optional)
+                      </span>
+                      <input
+                        type="text"
+                        maxLength={100}
+                        value={audioArtist}
+                        onChange={(e) => setAudioArtist(e.target.value)}
+                        placeholder="e.g. Original Audio"
+                        className="jelly-input w-full rounded-full px-3.5 py-2 text-xs"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="block space-y-1">
+                    <span className="text-[10.5px] font-bold text-[#4C1D95]">
+                      Music Audio URL (HTTPS MP3/M4A/WAV or uploaded above)
+                    </span>
+                    <input
+                      type="url"
+                      value={audioUrl}
+                      onChange={(e) => {
+                        setAudioUrl(e.target.value);
+                        setAudioId("");
+                        setPreviewAudioPlaying(false);
+                      }}
+                      placeholder="https://...track.mp3 (or click Upload Music)"
+                      className="jelly-input w-full rounded-full px-3.5 py-2 text-xs"
+                    />
+                  </label>
+
+                  {audioUrl.trim() && /^https:\/\//i.test(audioUrl.trim()) && (
+                    <div className="rounded-2xl bg-white/85 p-2.5 ring-1 ring-violet-100">
+                      <audio controls src={audioUrl.trim()} className="h-8 w-full" />
+                    </div>
+                  )}
+
+                  {(audioName.trim() || audioUrl.trim() || audioId.trim()) && (
+                    <div className="grid grid-cols-1 gap-3 rounded-2xl bg-white/75 p-3 ring-1 ring-violet-100 sm:grid-cols-3">
+                      <label className="block space-y-1 text-[10.5px] font-bold text-[#4C1D95]">
+                        <span className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1">
+                            <Volume2 className="h-3 w-3 text-fuchsia-600" />
+                            Music Vol
+                          </span>
+                          <span className="tabular-nums">{audioVolume}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={audioVolume}
+                          onChange={(e) => setAudioVolume(Number(e.target.value))}
+                          className="w-full accent-[#7C3AED]"
+                        />
+                      </label>
+                      <label className="block space-y-1 text-[10.5px] font-bold text-[#4C1D95]">
+                        <span className="flex items-center justify-between">
+                          <span>Original Vol</span>
+                          <span className="tabular-nums">{videoVolume}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={videoVolume}
+                          onChange={(e) => setVideoVolume(Number(e.target.value))}
+                          className="w-full accent-[#7C3AED]"
+                        />
+                      </label>
+                      <label className="block space-y-1 text-[10.5px] font-bold text-[#4C1D95]">
+                        <span>Start at (sec)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={600}
+                          value={audioStartSec}
+                          onChange={(e) =>
+                            setAudioStartSec(Math.max(0, Math.min(600, Number(e.target.value) || 0)))
+                          }
+                          className="jelly-input w-full rounded-full px-3 py-1 text-xs tabular-nums"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  {igAudioOpen && (
+                    <div className="space-y-2.5 rounded-2xl bg-white/90 p-3 ring-1 ring-violet-200/70">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={igAudioQuery}
+                          onChange={(e) => setIgAudioQuery(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void handleSearchIgAudio();
+                            }
+                          }}
+                          placeholder="Search Instagram music or artist..."
+                          className="jelly-input flex-1 rounded-full px-3 py-1.5 text-xs"
+                        />
+                        <select
+                          value={igAudioType}
+                          onChange={(e) =>
+                            setIgAudioType(
+                              e.target.value === "original_sound" ? "original_sound" : "music"
+                            )
+                          }
+                          className="jelly-input rounded-full px-3 py-1.5 text-xs font-semibold"
+                        >
+                          <option value="music">Music</option>
+                          <option value="original_sound">Original Sound</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={igAudioLoading}
+                          onClick={() => void handleSearchIgAudio()}
+                          className="jelly-btn-violet cursor-pointer rounded-full px-3 py-1.5 text-[11px] font-extrabold disabled:opacity-50"
+                        >
+                          {igAudioLoading ? "Searching…" : "Search"}
+                        </button>
+                      </div>
+
+                      {igAudioNotice && (
+                        <p className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900">
+                          {igAudioNotice}
+                        </p>
+                      )}
+
+                      {igAudioTracks.length > 0 && (
+                        <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                          {igAudioTracks.map((track) => (
+                            <div
+                              key={track.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-100 bg-violet-50/40 px-3 py-2 text-xs"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate font-bold text-slate-900">{track.title}</p>
+                                <p className="truncate text-[10.5px] text-slate-500">
+                                  {track.artist}
+                                  {track.durationSec ? ` · ${track.durationSec}s` : ""}
+                                </p>
+                              </div>
+                              {track.previewUrl && (
+                                <audio controls src={track.previewUrl} className="h-7 w-32 sm:w-40" />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAudioId(track.id);
+                                  setAudioName(track.title);
+                                  setAudioArtist(track.artist);
+                                  if (track.previewUrl) setAudioUrl(track.previewUrl);
+                                  setIgAudioOpen(false);
+                                  onNotify("ok", `Attached IG track: ${track.title}`);
+                                }}
+                                className="jelly-btn-violet cursor-pointer rounded-full px-3 py-1 text-[10.5px] font-extrabold"
+                              >
+                                Use
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <p className="text-[10.5px] leading-relaxed text-violet-700/85">
+                    {postType === "REEL"
+                      ? "Meta Graph API attaches your selected IG Audio ID and Audio Name natively on Reels. Uploaded MP3s play here in preview — merge custom audio into the MP4 before upload if you want it baked into the file."
+                      : "Meta Graph API does not attach external music tracks directly to image Posts, Carousels, or Stories via API. Your selected track and playable preview are saved with the post for reference or quick overlay in the IG/FB app."}
+                  </p>
+                </div>
+              )}
+            </div>
 
             {/* Collapsible Full IG & FB Options */}
             <div className="sm:col-span-2">
@@ -2460,6 +2886,47 @@ export default function PostSchedulerPanel({
                 </span>
               </div>
 
+              {(audioName.trim() || audioUrl.trim()) && (
+                <div className="flex items-center gap-2 border-b border-violet-100/70 bg-violet-50/55 px-3.5 py-1.5 text-[11px]">
+                  <Music2 className="h-3.5 w-3.5 shrink-0 text-fuchsia-600" />
+                  <span className="min-w-0 flex-1 truncate font-bold text-slate-800">
+                    {audioName.trim() || "Attached Audio"}
+                    {audioArtist.trim() ? (
+                      <span className="font-medium text-slate-500"> · {audioArtist.trim()}</span>
+                    ) : null}
+                  </span>
+                  {audioUrl.trim() && /^https:\/\//i.test(audioUrl.trim()) && (
+                    <>
+                      <audio
+                        ref={previewAudioRef}
+                        src={audioUrl.trim()}
+                        onEnded={() => setPreviewAudioPlaying(false)}
+                        onPause={() => setPreviewAudioPlaying(false)}
+                        onPlay={() => setPreviewAudioPlaying(true)}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={togglePreviewAudio}
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-violet-700 ring-1 ring-violet-200 hover:bg-violet-100"
+                      >
+                        {previewAudioPlaying ? (
+                          <>
+                            <Pause className="h-2.5 w-2.5" />
+                            Pause
+                          </>
+                        ) : (
+                          <>
+                            <Play className="h-2.5 w-2.5" />
+                            Play
+                          </>
+                        )}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
               {validPreviewMedia ? (
                 previewIsVideo ? (
                   <div className="relative mx-auto aspect-[9/16] max-h-[340px] w-full overflow-hidden bg-slate-950">
@@ -2775,7 +3242,7 @@ function PostQueueCard({
           <p className="mt-1 whitespace-normal break-words text-xs leading-relaxed text-slate-600 sm:line-clamp-2">
             {post.content}
           </p>
-          {(tagCount > 0 || opts.firstComment) && (
+          {(tagCount > 0 || opts.firstComment || opts.audioName || opts.audioUrl) && (
             <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] font-semibold text-violet-700">
               {tagCount > 0 && (
                 <span className="rounded-full bg-white/80 px-2 py-0.5">
@@ -2788,6 +3255,12 @@ function PostQueueCard({
               {opts.firstComment && (
                 <span className="rounded-full bg-white/80 px-2 py-0.5">
                   + First comment
+                </span>
+              )}
+              {(opts.audioName || opts.audioUrl) && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-50 px-2 py-0.5 text-fuchsia-700 ring-1 ring-fuchsia-200/70">
+                  <Music2 className="h-2.5 w-2.5" />
+                  {opts.audioName || "Audio attached"}
                 </span>
               )}
             </div>

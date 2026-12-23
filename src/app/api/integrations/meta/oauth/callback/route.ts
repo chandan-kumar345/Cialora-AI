@@ -184,6 +184,7 @@ export async function GET(request: NextRequest) {
           );
         }
 
+        const connectedAt = new Date();
         const data = {
           providerAccountId: chosen.phoneNumberId,
           encryptedConfig: encryptSecret(
@@ -191,12 +192,13 @@ export async function GET(request: NextRequest) {
               apiKey: accessToken,
               accountId: chosen.phoneNumberId,
               wabaId: chosen.wabaId,
+              subscribedAt: connectedAt.toISOString(),
               ...(config.solutionId ? { solutionId: config.solutionId } : {}),
               source: "META_OAUTH_REDIRECT",
             })
           ),
           configPreview: maskSecret(accessToken),
-          lastSyncedAt: new Date(),
+          lastSyncedAt: connectedAt,
           status: "CONNECTED",
         };
         await prisma.integrationConnection.upsert({

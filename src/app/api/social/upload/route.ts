@@ -13,6 +13,12 @@ const ALLOWED_CONTENT_TYPES = [
   "video/mp4",
   "video/quicktime",
   "video/webm",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/wav",
+  "audio/ogg",
+  "audio/x-m4a",
+  "audio/aac",
 ];
 
 export async function POST(request: NextRequest) {
