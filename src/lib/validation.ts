@@ -358,17 +358,46 @@ export const razorpayVerifySchema = z.object({
   razorpaySignature: z.string().trim().min(16).max(256),
 });
 
+export const BULK_AUDIENCE_FILTERS = [
+  "ALL_LEADS",
+  "NEW_LEADS",
+  "CONTACTED_LEADS",
+  "QUALIFIED_LEADS",
+  "PROPOSAL_LEADS",
+  "WON_LEADS",
+  "TAG_FILTER",
+  "SELECTED_LEADS",
+  "CUSTOM_LIST",
+] as const;
+
 export const bulkMessageCreateSchema = z.object({
   title: z.string().trim().min(2).max(140),
   channel: z.enum(["WHATSAPP", "SMS", "EMAIL"]),
   subject: z.string().trim().max(200).optional(),
   body: z.string().trim().min(2).max(5000),
   campaignId: z.string().trim().min(1).max(64).optional().nullable(),
-  audienceFilter: z
-    .enum(["ALL_LEADS", "NEW_LEADS", "QUALIFIED_LEADS", "CUSTOM_LIST"])
-    .optional()
-    .default("ALL_LEADS"),
+  audienceFilter: z.enum(BULK_AUDIENCE_FILTERS).optional().default("ALL_LEADS"),
   recipientCount: z.number().int().min(0).max(1_000_000).optional().default(0),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).optional().default([]),
+  leadIds: z.array(z.string().trim().min(1).max(64)).max(500).optional().default([]),
+  customContactsText: z.string().max(120_000).optional().nullable(),
+  providerMode: z.enum(["AUTO", "CLOUD_API", "QR_DEVICE"]).optional().default("AUTO"),
+  deviceSessionId: z.string().trim().max(80).optional().nullable(),
+  templateName: z
+    .string()
+    .trim()
+    .max(120)
+    .regex(/^[a-z0-9_]*$/i, "Template name can only contain letters, numbers, and underscores.")
+    .optional()
+    .nullable()
+    .transform((v) => (v ? v : null)),
+  templateLanguage: z.string().trim().max(20).optional().nullable(),
+  templateParams: z.array(z.string().max(400)).max(15).optional().default([]),
+  mediaUrl: optionalSafeUrlSchema,
+  fromEmail: z.string().trim().max(254).optional().nullable(),
+  fromPhone: z.string().trim().max(24).optional().nullable(),
+  delayMs: z.number().int().min(0).max(10_000).optional(),
+  skipDuplicates: z.boolean().optional().default(true),
   sendImmediately: z.boolean().optional().default(false),
   scheduledAt: z.string().datetime().optional().nullable(),
 });

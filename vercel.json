@@ -12,6 +12,11 @@
       "schedule": "*/15 * * * *",
       "path": "/api/ads/cron",
       "requestMethod": "POST"
+    },
+    "bulk-message-dispatcher": {
+      "schedule": "*/5 * * * *",
+      "path": "/api/messaging/cron",
+      "requestMethod": "POST"
     }
   },
   "daemons": {
