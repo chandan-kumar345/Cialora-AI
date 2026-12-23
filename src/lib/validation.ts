@@ -370,11 +370,25 @@ export const BULK_AUDIENCE_FILTERS = [
   "CUSTOM_LIST",
 ] as const;
 
+export const bulkMessageLinkSchema = z.object({
+  label: z.string().trim().min(1, "Link label is required.").max(25),
+  url: z
+    .string()
+    .trim()
+    .max(1000)
+    .refine((val) => /^https:\/\/[^\s]+$/i.test(val), {
+      message: "Action link must use https://",
+    }),
+});
+
 export const bulkMessageCreateSchema = z.object({
   title: z.string().trim().min(2).max(140),
   channel: z.enum(["WHATSAPP", "SMS", "EMAIL"]),
+  messageCategory: z.enum(["MARKETING", "UTILITY"]).optional().default("MARKETING"),
   subject: z.string().trim().max(200).optional(),
   body: z.string().trim().min(2).max(5000),
+  footerText: z.string().trim().max(60).optional().nullable(),
+  links: z.array(bulkMessageLinkSchema).max(3).optional().default([]),
   campaignId: z.string().trim().min(1).max(64).optional().nullable(),
   audienceFilter: z.enum(BULK_AUDIENCE_FILTERS).optional().default("ALL_LEADS"),
   recipientCount: z.number().int().min(0).max(1_000_000).optional().default(0),
@@ -393,6 +407,7 @@ export const bulkMessageCreateSchema = z.object({
     .transform((v) => (v ? v : null)),
   templateLanguage: z.string().trim().max(20).optional().nullable(),
   templateParams: z.array(z.string().max(400)).max(15).optional().default([]),
+  templateHeaderHasImage: z.boolean().optional().default(false),
   mediaUrl: optionalSafeUrlSchema,
   fromEmail: z.string().trim().max(254).optional().nullable(),
   fromPhone: z.string().trim().max(24).optional().nullable(),

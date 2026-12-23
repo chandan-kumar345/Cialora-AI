@@ -38,8 +38,16 @@ export interface BulkRecipientRecord {
   sentAt?: string | null;
 }
 
+export interface BulkActionLink {
+  label: string;
+  url: string;
+}
+
 export interface BulkMessageMeta {
   filter: string;
+  messageCategory?: "MARKETING" | "UTILITY";
+  footerText?: string | null;
+  links?: BulkActionLink[];
   tags?: string[];
   leadIds?: string[];
   customContactsText?: string | null;
@@ -48,6 +56,7 @@ export interface BulkMessageMeta {
   templateName?: string | null;
   templateLanguage?: string | null;
   templateParams?: string[];
+  templateHeaderHasImage?: boolean;
   mediaUrl?: string | null;
   fromEmail?: string | null;
   fromPhone?: string | null;
@@ -57,6 +66,24 @@ export interface BulkMessageMeta {
   invalidCount?: number;
   duplicateCount?: number;
   recipients: BulkRecipientRecord[];
+}
+
+export function formatBulkTextWithLinksAndFooter(
+  body: string,
+  links?: BulkActionLink[],
+  footerText?: string | null
+): string {
+  const parts = [body.trim()];
+  if (Array.isArray(links) && links.length > 0) {
+    const linkLines = links
+      .filter((l) => l && l.url && validateWhatsAppMediaUrl(l.url))
+      .map((l) => `🔗 ${l.label.trim() || "Open Link"}: ${l.url.trim()}`);
+    if (linkLines.length > 0) parts.push(linkLines.join("\n"));
+  }
+  if (footerText?.trim()) {
+    parts.push(footerText.trim());
+  }
+  return parts.filter(Boolean).join("\n\n");
 }
 
 export interface ChannelAvailability {
@@ -281,6 +308,16 @@ export function decodeBulkMeta(raw: string | null | undefined): BulkMessageMeta 
     const parsed = JSON.parse(raw.slice(BULK_META_PREFIX.length)) as Partial<BulkMessageMeta>;
     return {
       filter: typeof parsed.filter === "string" ? parsed.filter : "ALL_LEADS",
+      messageCategory:
+        parsed.messageCategory === "UTILITY" ? "UTILITY" : "MARKETING",
+      footerText:
+        typeof parsed.footerText === "string" ? parsed.footerText : null,
+      links: Array.isArray(parsed.links)
+        ? parsed.links.filter(
+            (l): l is BulkActionLink =>
+              Boolean(l && typeof l.label === "string" && typeof l.url === "string")
+          )
+        : [],
       tags: Array.isArray(parsed.tags)
         ? parsed.tags.filter((t): t is string => typeof t === "string")
         : undefined,
@@ -304,6 +341,7 @@ export function decodeBulkMeta(raw: string | null | undefined): BulkMessageMeta 
       templateParams: Array.isArray(parsed.templateParams)
         ? parsed.templateParams.filter((p): p is string => typeof p === "string")
         : undefined,
+      templateHeaderHasImage: Boolean(parsed.templateHeaderHasImage),
       mediaUrl: typeof parsed.mediaUrl === "string" ? parsed.mediaUrl : null,
       fromEmail: typeof parsed.fromEmail === "string" ? parsed.fromEmail : null,
       fromPhone: typeof parsed.fromPhone === "string" ? parsed.fromPhone : null,
@@ -666,21 +704,37 @@ async function sendViaWhatsAppCloud(input: {
   accessToken: string;
   recipientPhone: string;
   renderedText: string;
+  footerText?: string | null;
+  links?: BulkActionLink[];
   templateName?: string | null;
   templateLanguage?: string | null;
   templateParams?: string[];
+  templateHeaderHasImage?: boolean;
   recipient: BulkRecipientRecord;
   mediaUrl?: string | null;
 }): Promise<{ ok: boolean; messageId?: string; error?: string }> {
   const version = process.env.META_GRAPH_VERSION?.trim() || "v27.0";
   const to = input.recipientPhone.replace(/\D/g, "");
+  const safeLinks = (input.links || []).filter(
+    (l) => l && l.url && validateWhatsAppMediaUrl(l.url)
+  );
   let payload: Record<string, unknown>;
 
   if (input.templateName?.trim()) {
+    const components: Array<Record<string, unknown>> = [];
+    if (input.mediaUrl && input.templateHeaderHasImage) {
+      components.push({
+        type: "header",
+        parameters: [{ type: "image", image: { link: input.mediaUrl } }],
+      });
+    }
     const renderedParams = (input.templateParams || []).map((p) => ({
       type: "text",
       text: renderBulkTemplate(p, input.recipient).slice(0, 1024),
     }));
+    if (renderedParams.length > 0) {
+      components.push({ type: "body", parameters: renderedParams });
+    }
     payload = {
       messaging_product: "whatsapp",
       recipient_type: "individual",
@@ -689,12 +743,15 @@ async function sendViaWhatsAppCloud(input: {
       template: {
         name: input.templateName.trim(),
         language: { code: input.templateLanguage?.trim() || "en_US" },
-        ...(renderedParams.length > 0
-          ? { components: [{ type: "body", parameters: renderedParams }] }
-          : {}),
+        ...(components.length > 0 ? { components } : {}),
       },
     };
   } else if (input.mediaUrl) {
+    const caption = formatBulkTextWithLinksAndFooter(
+      input.renderedText,
+      safeLinks,
+      input.footerText
+    ).slice(0, 1024);
     payload = {
       messaging_product: "whatsapp",
       recipient_type: "individual",
@@ -702,16 +759,42 @@ async function sendViaWhatsAppCloud(input: {
       type: "image",
       image: {
         link: input.mediaUrl,
-        ...(input.renderedText ? { caption: input.renderedText.slice(0, 1024) } : {}),
+        ...(caption ? { caption } : {}),
+      },
+    };
+  } else if (safeLinks.length === 1) {
+    payload = {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: "interactive",
+      interactive: {
+        type: "cta_url",
+        body: { text: input.renderedText.slice(0, 1024) },
+        ...(input.footerText?.trim()
+          ? { footer: { text: input.footerText.trim().slice(0, 60) } }
+          : {}),
+        action: {
+          name: "cta_url",
+          parameters: {
+            display_text: (safeLinks[0].label.trim() || "Open Link").slice(0, 20),
+            url: safeLinks[0].url,
+          },
+        },
       },
     };
   } else {
+    const fullText = formatBulkTextWithLinksAndFooter(
+      input.renderedText,
+      safeLinks,
+      input.footerText
+    );
     payload = {
       messaging_product: "whatsapp",
       recipient_type: "individual",
       to,
       type: "text",
-      text: { body: input.renderedText.slice(0, 4096), preview_url: false },
+      text: { body: fullText.slice(0, 4096), preview_url: safeLinks.length > 0 },
     };
   }
 
@@ -755,6 +838,7 @@ async function sendViaWhatsAppQr(input: {
   sessionId: string;
   recipientPhone: string;
   renderedText: string;
+  mediaUrl?: string | null;
 }): Promise<{ ok: boolean; messageId?: string; remoteJid: string; error?: string }> {
   const digits = input.recipientPhone.replace(/\D/g, "");
   const rawJid = `${digits}@s.whatsapp.net`;
@@ -780,6 +864,7 @@ async function sendViaWhatsAppQr(input: {
                   recipientJid: scopedJid,
                   text: input.renderedText,
                   clientMsgId,
+                  ...(input.mediaUrl ? { mediaUrl: input.mediaUrl } : {}),
                 },
                 ttlMs: 25_000,
               }),
@@ -868,9 +953,26 @@ async function sendViaSendgridEmail(input: {
   toName: string;
   subject: string;
   text: string;
+  mediaUrl?: string | null;
+  links?: BulkActionLink[];
 }): Promise<{ ok: boolean; messageId?: string; error?: string }> {
   try {
+    const safeLinks = (input.links || []).filter(
+      (l) => l && l.url && validateWhatsAppMediaUrl(l.url)
+    );
+    const imgHtml = input.mediaUrl
+      ? `<div style="margin-bottom:16px"><img src="${escapeHtml(input.mediaUrl)}" alt="" style="max-width:100%;border-radius:12px" /></div>`
+      : "";
+    const btnsHtml = safeLinks.length
+      ? `<div style="margin-top:16px">${safeLinks
+          .map(
+            (l) =>
+              `<a href="${escapeHtml(l.url)}" style="display:inline-block;margin:0 8px 8px 0;padding:10px 18px;border-radius:999px;background:#6d28d9;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px">${escapeHtml(l.label)}</a>`
+          )
+          .join("")}</div>`
+      : "";
     const html = escapeHtml(input.text).replace(/\r?\n/g, "<br />");
+    const textWithLinks = formatBulkTextWithLinksAndFooter(input.text, safeLinks);
     const res = await fetch("https://api.sendgrid.com/v3/mail/send", {
       method: "POST",
       headers: {
@@ -886,8 +988,11 @@ async function sendViaSendgridEmail(input: {
         from: { email: input.fromEmail, name: input.fromName },
         subject: input.subject.slice(0, 200),
         content: [
-          { type: "text/plain", value: input.text },
-          { type: "text/html", value: `<div style="font-family:Arial,sans-serif;line-height:1.5">${html}</div>` },
+          { type: "text/plain", value: textWithLinks },
+          {
+            type: "text/html",
+            value: `<div style="font-family:Arial,sans-serif;line-height:1.5;max-width:600px">${imgHtml}<div>${html}</div>${btnsHtml}</div>`,
+          },
         ],
       }),
       cache: "no-store",
@@ -1206,9 +1311,12 @@ export async function dispatchBulkMessage(
         accessToken: cloudCreds.accessToken,
         recipientPhone: r.target,
         renderedText: renderedBody,
+        footerText: meta.footerText,
+        links: meta.links,
         templateName: meta.templateName,
         templateLanguage: meta.templateLanguage,
         templateParams: meta.templateParams,
+        templateHeaderHasImage: meta.templateHeaderHasImage,
         recipient: r,
         mediaUrl: meta.mediaUrl,
       });
@@ -1220,15 +1328,23 @@ export async function dispatchBulkMessage(
           contactPhone: r.phone || r.target,
           contactName: r.name,
           messageId: sendRes.messageId || `bulk_cloud:${record.id}:${i}`,
-          text: meta.templateName ? `[Template: ${meta.templateName}] ${renderedBody}` : renderedBody,
+          text: meta.templateName
+            ? `[Template: ${meta.templateName}] ${renderedBody}`
+            : formatBulkTextWithLinksAndFooter(renderedBody, meta.links, meta.footerText),
         });
       }
     } else if (qrSessionId) {
+      const qrText = formatBulkTextWithLinksAndFooter(
+        renderedBody,
+        meta.links,
+        meta.footerText
+      );
       const qrRes = await sendViaWhatsAppQr({
         userId: ownerId,
         sessionId: qrSessionId,
         recipientPhone: r.target,
-        renderedText: renderedBody,
+        renderedText: qrText,
+        mediaUrl: meta.mediaUrl,
       });
       sendRes = qrRes;
       if (qrRes.ok) {
@@ -1238,16 +1354,21 @@ export async function dispatchBulkMessage(
           contactPhone: r.phone || r.target,
           contactName: r.name,
           messageId: qrRes.messageId || `bulk_qr:${record.id}:${i}`,
-          text: renderedBody,
+          text: qrText,
         });
       }
     } else if (twilioCreds) {
+      const smsText = formatBulkTextWithLinksAndFooter(
+        renderedBody,
+        meta.links,
+        meta.footerText
+      );
       sendRes = await sendViaTwilioSms({
         accountSid: twilioCreds.accountSid,
         authToken: twilioCreds.authToken,
         fromPhone: twilioCreds.fromPhone,
         toPhone: r.target,
-        body: renderedBody,
+        body: smsText,
       });
     } else if (sendgridCreds) {
       sendRes = await sendViaSendgridEmail({
@@ -1258,6 +1379,8 @@ export async function dispatchBulkMessage(
         toName: r.name,
         subject: renderedSubject,
         text: renderedBody,
+        mediaUrl: meta.mediaUrl,
+        links: meta.links,
       });
     }
 

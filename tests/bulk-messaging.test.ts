@@ -4,6 +4,7 @@ import {
   computeBulkStatus,
   decodeBulkMeta,
   encodeBulkMeta,
+  formatBulkTextWithLinksAndFooter,
   normalizeBulkEmail,
   normalizeBulkPhone,
   parseCustomRecipientsText,
@@ -126,5 +127,43 @@ describe("Bulk Messaging helpers & state logic", () => {
       computeBulkStatus({ sent: 2, failed: 0, pending: 8, pausedByUser: false }),
       "SCHEDULED"
     );
+  });
+
+  it("formats HTTPS action links and footer text while dropping unsafe links", () => {
+    const out = formatBulkTextWithLinksAndFooter(
+      "Flash sale live!",
+      [
+        { label: "Shop Now", url: "https://example.com/sale" },
+        { label: "Bad Link", url: "javascript:alert(1)" },
+      ],
+      "Reply STOP to opt out"
+    );
+    assert.equal(
+      out,
+      "Flash sale live!\n\n🔗 Shop Now: https://example.com/sale\n\nReply STOP to opt out"
+    );
+  });
+
+  it("round-trips messageCategory, links, footerText, and templateHeaderHasImage", () => {
+    const encoded = encodeBulkMeta({
+      filter: "ALL_LEADS",
+      messageCategory: "UTILITY",
+      footerText: "Order Alert",
+      links: [{ label: "Track Order", url: "https://example.com/track" }],
+      providerMode: "CLOUD_API",
+      templateName: "order_update",
+      templateLanguage: "en_US",
+      templateHeaderHasImage: true,
+      delayMs: 200,
+      skipDuplicates: true,
+      recipients: [],
+    });
+    const decoded = decodeBulkMeta(encoded);
+    assert.equal(decoded.messageCategory, "UTILITY");
+    assert.equal(decoded.footerText, "Order Alert");
+    assert.equal(decoded.templateHeaderHasImage, true);
+    assert.deepEqual(decoded.links, [
+      { label: "Track Order", url: "https://example.com/track" },
+    ]);
   });
 });

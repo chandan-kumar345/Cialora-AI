@@ -2511,7 +2511,11 @@ async function processCommand(cmd) {
     }
     const inputRecipientJid = String(payload.recipientJid || "").trim();
     const text = String(payload.text || "").trim();
-    if (!inputRecipientJid || !text) {
+    const mediaUrl =
+      typeof payload.mediaUrl === "string" && /^https:\/\//i.test(payload.mediaUrl.trim())
+        ? payload.mediaUrl.trim()
+        : null;
+    if (!inputRecipientJid || (!text && !mediaUrl)) {
       await finishCommand(cmd._id, "FAILED", "Missing recipient or text.");
       return;
     }
@@ -2526,7 +2530,22 @@ async function processCommand(cmd) {
           ? rawTargetJid
           : makeDeviceScopedJid(entry.sessionId, rawTargetJid);
     try {
-      const sentRes = await entry.sock.sendMessage(rawTargetJid, { text });
+      let sentRes;
+      let storedMediaType = "NONE";
+      if (mediaUrl) {
+        const resolved = await resolveMediaBuffer(mediaUrl, "image/jpeg");
+        if (!resolved) {
+          throw new Error("Could not load broadcast image attachment.");
+        }
+        sentRes = await entry.sock.sendMessage(rawTargetJid, {
+          image: resolved.buffer,
+          mimetype: resolved.mimeType || "image/jpeg",
+          caption: text || undefined,
+        });
+        storedMediaType = "IMAGE";
+      } else {
+        sentRes = await entry.sock.sendMessage(rawTargetJid, { text });
+      }
       const clientMsgId =
         typeof payload.clientMsgId === "string" && payload.clientMsgId.trim()
           ? payload.clientMsgId.trim().slice(0, 80)
@@ -2538,7 +2557,8 @@ async function processCommand(cmd) {
         waMessageId: sentMsgId,
         direction: "OUTBOUND",
         sender: "HUMAN",
-        text,
+        text: text || "Image",
+        mediaType: storedMediaType,
         timestamp: new Date(),
         status: "SENT",
         contactPhone: formatPhoneFromJid(rawTargetJid),

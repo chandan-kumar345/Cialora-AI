@@ -43,6 +43,9 @@ function serializeBroadcast(row: {
     subject: row.subject,
     body: row.body,
     audienceFilter: meta.filter,
+    messageCategory: meta.messageCategory || "MARKETING",
+    footerText: meta.footerText ?? null,
+    links: meta.links ?? [],
     recipientCount: row.recipientCount,
     deliveredCount: row.deliveredCount,
     failedCount: row.failedCount,
@@ -144,6 +147,9 @@ export async function POST(request: NextRequest) {
 
     const metaJson = encodeBulkMeta({
       filter: data.audienceFilter,
+      messageCategory: data.messageCategory,
+      footerText: data.footerText?.trim() || null,
+      links: data.links ?? [],
       tags: data.tags,
       leadIds: data.leadIds,
       customContactsText:
@@ -158,8 +164,9 @@ export async function POST(request: NextRequest) {
         data.channel === "WHATSAPP" ? data.templateLanguage?.trim() || "en_US" : null,
       templateParams:
         data.channel === "WHATSAPP" ? data.templateParams ?? [] : undefined,
-      mediaUrl:
-        data.channel === "WHATSAPP" ? validateWhatsAppMediaUrl(data.mediaUrl) : null,
+      templateHeaderHasImage:
+        data.channel === "WHATSAPP" ? Boolean(data.templateHeaderHasImage) : false,
+      mediaUrl: validateWhatsAppMediaUrl(data.mediaUrl),
       fromEmail: data.channel === "EMAIL" ? data.fromEmail?.trim() || null : null,
       fromPhone: data.channel === "SMS" ? data.fromPhone?.trim() || null : null,
       delayMs,
