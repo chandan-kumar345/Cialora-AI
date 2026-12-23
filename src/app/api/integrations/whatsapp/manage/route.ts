@@ -48,8 +48,40 @@ type StoredWhatsAppConfig = {
   wabaId?: string | null;
   registeredAt?: string | null;
   subscribedAt?: string | null;
+  webhookOverrideUrl?: string | null;
+  webhookOverriddenAt?: string | null;
   [key: string]: unknown;
 };
+
+function resolveWebhookCallbackUrl(request: NextRequest): string | null {
+  const candidates: string[] = [];
+  const configuredOrigin = process.env.APP_ORIGIN?.trim();
+  const host =
+    request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+    request.headers.get("host")?.trim();
+  const proto =
+    request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
+    (request.url.startsWith("https://") ? "https" : "http");
+  if (host) candidates.push(`${proto}://${host}`);
+  if (configuredOrigin) candidates.push(configuredOrigin);
+  try {
+    candidates.push(new URL(request.url).origin);
+  } catch {
+    // ignore malformed URL
+  }
+  for (const origin of candidates) {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.protocol !== "https:") continue;
+      if (/^(localhost|127\.0\.0\.1)$/i.test(parsed.hostname)) continue;
+      const url = `${parsed.origin}/api/webhooks/whatsapp`;
+      if (url.length <= 200) return url;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
 
 function getGraphVersion(): string {
   const raw = process.env.META_GRAPH_VERSION?.trim() || "v27.0";
@@ -103,6 +135,10 @@ export async function GET(request: NextRequest) {
       wabaId: typeof cfg?.wabaId === "string" ? cfg.wabaId : null,
       registeredAt: typeof cfg?.registeredAt === "string" ? cfg.registeredAt : null,
       subscribedAt: typeof cfg?.subscribedAt === "string" ? cfg.subscribedAt : null,
+      webhookOverrideUrl:
+        typeof cfg?.webhookOverrideUrl === "string" ? cfg.webhookOverrideUrl : null,
+      webhookOverriddenAt:
+        typeof cfg?.webhookOverriddenAt === "string" ? cfg.webhookOverriddenAt : null,
       lastSyncedAt: conn.lastSyncedAt,
     });
   });
@@ -161,8 +197,13 @@ export async function POST(request: NextRequest) {
 
     let registerResult: { ok: boolean; message: string } | undefined;
     let subscribeResult: { ok: boolean; message: string } | undefined;
+    let overrideResult: { ok: boolean; message: string } | undefined;
     let newRegisteredAt = typeof cfg?.registeredAt === "string" ? cfg.registeredAt : null;
     let newSubscribedAt = typeof cfg?.subscribedAt === "string" ? cfg.subscribedAt : null;
+    let newWebhookOverrideUrl =
+      typeof cfg?.webhookOverrideUrl === "string" ? cfg.webhookOverrideUrl : null;
+    let newWebhookOverriddenAt =
+      typeof cfg?.webhookOverriddenAt === "string" ? cfg.webhookOverriddenAt : null;
 
     // 1. Register phone number with 6-digit two-step verification PIN
     if (doRegister) {
@@ -280,6 +321,88 @@ export async function POST(request: NextRequest) {
                 ok: true,
                 message: `WABA ${wabaId} subscribed to app webhooks successfully.`,
               };
+
+              // Set a phone-number-level override so this number routes to Cielora AI
+              // without overwriting another app's callback URL (e.g. Apna POS) on the same Meta App.
+              const verifyToken = process.env.META_WEBHOOK_VERIFY_TOKEN?.trim() || "";
+              const callbackUrl = resolveWebhookCallbackUrl(request);
+              if (!verifyToken) {
+                overrideResult = {
+                  ok: false,
+                  message:
+                    "META_WEBHOOK_VERIFY_TOKEN is not set on this server, so the phone-number webhook override was skipped.",
+                };
+              } else if (!callbackUrl) {
+                overrideResult = {
+                  ok: false,
+                  message:
+                    "Public HTTPS callback URL is unavailable on this host, so the phone-number webhook override was skipped.",
+                };
+              } else if (!phoneNumberId || !/^\d{1,32}$/.test(phoneNumberId)) {
+                overrideResult = {
+                  ok: false,
+                  message:
+                    "Numeric Phone Number ID is missing, so the phone-number webhook override was skipped.",
+                };
+              } else {
+                try {
+                  const ovRes = await fetch(
+                    `${graphBase}/${encodeURIComponent(phoneNumberId)}`,
+                    {
+                      method: "POST",
+                      headers: {
+                        Authorization: `Bearer ${accessToken}`,
+                        "Content-Type": "application/json",
+                      },
+                      body: JSON.stringify({
+                        webhook_configuration: {
+                          override_callback_uri: callbackUrl,
+                          verify_token: verifyToken,
+                        },
+                      }),
+                      cache: "no-store",
+                      signal: AbortSignal.timeout(15_000),
+                    }
+                  );
+
+                  if (ovRes.ok) {
+                    const ovJson = (await ovRes.json().catch(() => ({}))) as {
+                      success?: boolean;
+                    };
+                    if (ovJson.success === false) {
+                      overrideResult = {
+                        ok: false,
+                        message:
+                          "Meta did not confirm the phone-number webhook override.",
+                      };
+                    } else {
+                      newWebhookOverrideUrl = callbackUrl;
+                      newWebhookOverriddenAt = nowIso;
+                      overrideResult = {
+                        ok: true,
+                        message: `This number now routes messages directly to ${callbackUrl} without changing your Meta App's default callback URL.`,
+                      };
+                    }
+                  } else {
+                    const detail = sanitizeErrorText(
+                      await readMetaGraphError(ovRes, accessToken),
+                      [accessToken, pin, verifyToken]
+                    );
+                    overrideResult = {
+                      ok: false,
+                      message: `Could not route this number to ${callbackUrl}${
+                        detail ? ` (${detail})` : ` (HTTP ${ovRes.status})`
+                      }. If Vercel Authentication (SSO) is enabled on production, switch it to Preview-only and click Subscribe again.`,
+                    };
+                  }
+                } catch {
+                  overrideResult = {
+                    ok: false,
+                    message:
+                      "Could not reach Meta Cloud API to set the phone-number webhook override.",
+                  };
+                }
+              }
             }
           } else {
             const detail = sanitizeErrorText(
@@ -308,12 +431,17 @@ export async function POST(request: NextRequest) {
       wabaId: wabaId || null,
       registeredAt: newRegisteredAt,
       subscribedAt: newSubscribedAt,
+      webhookOverrideUrl: newWebhookOverrideUrl,
+      webhookOverriddenAt: newWebhookOverriddenAt,
     };
 
-    const anySucceeded = Boolean(registerResult?.ok || subscribeResult?.ok);
+    const anySucceeded = Boolean(
+      registerResult?.ok || subscribeResult?.ok || overrideResult?.ok
+    );
     const allSucceeded =
       (!doRegister || Boolean(registerResult?.ok)) &&
-      (!doSubscribe || Boolean(subscribeResult?.ok));
+      (!doSubscribe || Boolean(subscribeResult?.ok)) &&
+      (!overrideResult || overrideResult.ok);
 
     if (anySucceeded) {
       await prisma.integrationConnection.update({
@@ -340,6 +468,7 @@ export async function POST(request: NextRequest) {
         metadata: {
           phoneNumberId: phoneNumberId || null,
           wabaId: wabaId || null,
+          webhookOverrideUrl: newWebhookOverrideUrl,
         },
         ...extractRequestMeta(request),
       });
@@ -352,9 +481,12 @@ export async function POST(request: NextRequest) {
         wabaId: wabaId || null,
         registeredAt: newRegisteredAt,
         subscribedAt: newSubscribedAt,
+        webhookOverrideUrl: newWebhookOverrideUrl,
+        webhookOverriddenAt: newWebhookOverriddenAt,
         details: {
           ...(registerResult ? { register: registerResult } : {}),
           ...(subscribeResult ? { subscribe: subscribeResult } : {}),
+          ...(overrideResult ? { override: overrideResult } : {}),
         },
         ...(allSucceeded
           ? {}
@@ -362,6 +494,7 @@ export async function POST(request: NextRequest) {
               error: [
                 registerResult && !registerResult.ok ? registerResult.message : "",
                 subscribeResult && !subscribeResult.ok ? subscribeResult.message : "",
+                overrideResult && !overrideResult.ok ? overrideResult.message : "",
               ]
                 .filter(Boolean)
                 .join(" "),

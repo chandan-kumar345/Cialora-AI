@@ -77,6 +77,7 @@ export async function GET(request: NextRequest) {
         wabaId: string | null;
         registeredAt: string | null;
         subscribedAt: string | null;
+        webhookOverrideUrl: string | null;
       } | null = null;
 
       if (provider === "WHATSAPP_CLOUD" && conn?.status === "CONNECTED") {
@@ -85,6 +86,7 @@ export async function GET(request: NextRequest) {
           wabaId?: string | null;
           registeredAt?: string | null;
           subscribedAt?: string | null;
+          webhookOverrideUrl?: string | null;
         } = {};
         if (conn.encryptedConfig) {
           try {
@@ -101,6 +103,8 @@ export async function GET(request: NextRequest) {
           wabaId: typeof cfg.wabaId === "string" ? cfg.wabaId : null,
           registeredAt: typeof cfg.registeredAt === "string" ? cfg.registeredAt : null,
           subscribedAt: typeof cfg.subscribedAt === "string" ? cfg.subscribedAt : null,
+          webhookOverrideUrl:
+            typeof cfg.webhookOverrideUrl === "string" ? cfg.webhookOverrideUrl : null,
         };
       }
 

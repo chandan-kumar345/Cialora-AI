@@ -57,6 +57,7 @@ interface IntegrationItem {
     wabaId: string | null;
     registeredAt: string | null;
     subscribedAt: string | null;
+    webhookOverrideUrl?: string | null;
   } | null;
 }
 
@@ -439,6 +440,7 @@ export default function IntegrationsPage() {
   const [waManageResults, setWaManageResults] = useState<{
     register?: { ok: boolean; message: string };
     subscribe?: { ok: boolean; message: string };
+    override?: { ok: boolean; message: string };
   } | null>(null);
   const [waManageMeta, setWaManageMeta] = useState<{
     displayName: string;
@@ -446,6 +448,7 @@ export default function IntegrationsPage() {
     wabaId: string | null;
     registeredAt: string | null;
     subscribedAt: string | null;
+    webhookOverrideUrl?: string | null;
   } | null>(null);
 
   const callbackUrl = `${origin}/api/integrations/meta/oauth/callback`;
@@ -835,6 +838,7 @@ export default function IntegrationsPage() {
       wabaId: item.whatsappMeta?.wabaId || null,
       registeredAt: item.whatsappMeta?.registeredAt || null,
       subscribedAt: item.whatsappMeta?.subscribedAt || null,
+      webhookOverrideUrl: item.whatsappMeta?.webhookOverrideUrl || null,
     });
   };
 
@@ -881,6 +885,8 @@ export default function IntegrationsPage() {
           wabaId: data.wabaId ?? prev?.wabaId ?? null,
           registeredAt: data.registeredAt ?? prev?.registeredAt ?? null,
           subscribedAt: data.subscribedAt ?? prev?.subscribedAt ?? null,
+          webhookOverrideUrl:
+            data.webhookOverrideUrl ?? prev?.webhookOverrideUrl ?? null,
         }));
         if (data.wabaId && !cleanWaba) {
           setWaWabaIdInput(String(data.wabaId));
@@ -1892,6 +1898,12 @@ export default function IntegrationsPage() {
                                       ? "Webhook Subscribed"
                                       : "Not Subscribed"}
                                   </span>
+                                  {item.whatsappMeta?.webhookOverrideUrl && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                      <CheckCircle2 className="h-2.5 w-2.5" />
+                                      Routed to Cielora AI
+                                    </span>
+                                  )}
                                 </div>
                               )}
                             </div>
@@ -2225,6 +2237,24 @@ export default function IntegrationsPage() {
                     )}
                     <span>
                       <strong>Subscribe:</strong> {waManageResults.subscribe.message}
+                    </span>
+                  </div>
+                )}
+                {waManageResults.override && (
+                  <div
+                    className={`flex items-start gap-2 rounded-xl border px-3 py-2 ${
+                      waManageResults.override.ok
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        : "border-rose-200 bg-rose-50 text-rose-700"
+                    }`}
+                  >
+                    {waManageResults.override.ok ? (
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span>
+                      <strong>Number Webhook Override:</strong> {waManageResults.override.message}
                     </span>
                   </div>
                 )}
