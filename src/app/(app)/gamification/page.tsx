@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -2067,12 +2068,17 @@ export default function GamificationPage() {
         </>
       )}
 
-      {/* Enhanced Create Spin & Win Modal */}
-      {showNewModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
-          onClick={() => setShowNewModal(false)}
-        >
+      {/* Portaled Modals — escape .jelly-studio-canvas isolation so they sit cleanly above AppShell header */}
+      {(showNewModal || showPreviewDetailsModal || showQrModal) &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <>
+            {/* Enhanced Create Spin & Win Modal */}
+            {showNewModal && (
+              <div
+                className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+                onClick={() => setShowNewModal(false)}
+              >
           <form
             onSubmit={handleCreateWheel}
             onClick={(e) => e.stopPropagation()}
@@ -2202,8 +2208,8 @@ export default function GamificationPage() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  {WHEEL_PRESETS.map((p) => (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {WHEEL_PRESETS.filter((p) => p.id !== "jelly").map((p) => (
                     <button
                       key={p.id}
                       type="button"
@@ -2628,7 +2634,7 @@ export default function GamificationPage() {
       {/* Preview of Customer Enter Details Popup */}
       {showPreviewDetailsModal && draftConfig && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0B3E]/50 p-4 backdrop-blur-[4px]"
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-[#1A0B3E]/50 p-4 backdrop-blur-[4px]"
           onClick={() => setShowPreviewDetailsModal(false)}
         >
           <div
@@ -2708,7 +2714,7 @@ export default function GamificationPage() {
       {/* QR Share Modal */}
       {showQrModal && draftConfig && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
           onClick={() => setShowQrModal(false)}
         >
           <div
@@ -2730,6 +2736,9 @@ export default function GamificationPage() {
           </div>
         </div>
       )}
+          </>,
+          document.body
+        )}
     </div>
   );
 }

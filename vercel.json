@@ -17,6 +17,11 @@
       "schedule": "*/15 * * * *",
       "path": "/api/messaging/cron",
       "requestMethod": "POST"
+    },
+    "loyalty-whatsapp-retry": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/loyalty/cron",
+      "requestMethod": "POST"
     }
   },
   "daemons": {

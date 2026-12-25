@@ -47,6 +47,10 @@ model User {
   metaOAuthSessions      MetaOAuthSession[]
   businessBillingProfile BusinessBillingProfile?
   billingDocuments       BillingDocument[]
+  loyaltyPrograms        LoyaltyProgram[]
+  customerLoyalties      CustomerLoyalty[]
+  loyaltyTransactions    LoyaltyTransaction[]
+  loyaltyOtps            LoyaltyOtp[]
 }
 
 model Session {
@@ -614,6 +618,9 @@ model BillingDocument {
   clientSignedName       String?
   clientSignedAt         DateTime?
   blueprintRef           String?
+  loyaltyDiscountAmount  Float     @default(0)
+  loyaltyPointsRedeemed  Float     @default(0)
+  loyaltyRedeemed        Boolean   @default(false)
   createdAt              DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
@@ -622,4 +629,116 @@ model BillingDocument {
   @@unique([userId, docNumber])
   @@index([userId, docType, createdAt])
   @@index([userId, leadId])
+}
+
+model LoyaltyProgram {
+  id                 String    @id @default(cuid())
+  userId             String
+  name               String
+  description        String?
+  isActive           Boolean   @default(true)
+  rewardType         String    @default("PERCENT")
+  cashbackValue      Float     @default(5)
+  minOrderAmount     Float     @default(0)
+  maxCashbackCap     Float?
+  validFrom          DateTime?
+  validUntil         DateTime?
+  orderTypesJson     String    @default("[\"DINE_IN\",\"TAKEAWAY\",\"DELIVERY\"]")
+  whatsappEnabled    Boolean   @default(true)
+  metaHeaderSource   String    @default("BUSINESS_WHATSAPP")
+  earnTemplateName   String?
+  redeemTemplateName String?
+  otpTemplateName    String?
+  templateLanguage   String    @default("en")
+  messageTemplate    String?
+  termsText          String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions LoyaltyTransaction[]
+
+  @@index([userId, isActive])
+  @@index([userId, createdAt])
+}
+
+model CustomerLoyalty {
+  id                    String    @id @default(cuid())
+  userId                String
+  normalizedPhone       String
+  customerPhone         String
+  customerName          String    @default("Valued Customer")
+  cashbackBalance       Float     @default(0)
+  totalCashbackEarned   Float     @default(0)
+  totalCashbackRedeemed Float     @default(0)
+  totalVisits           Int       @default(0)
+  totalOrderValue       Float     @default(0)
+  lastOrderAt           DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions LoyaltyTransaction[]
+
+  @@unique([userId, normalizedPhone])
+  @@index([userId, updatedAt])
+}
+
+model LoyaltyTransaction {
+  id                String    @id @default(cuid())
+  userId            String
+  programId         String?
+  customerLoyaltyId String
+  normalizedPhone   String
+  customerName      String?
+  orderRef          String?
+  orderType         String?
+  orderAmount       Float     @default(0)
+  type              String
+  amount            Float
+  balanceAfter      Float
+  idempotencyKey    String    @unique
+  earnKey           String?
+  redeemKey         String?
+  whatsappStatus    String    @default("NOT_CONFIGURED")
+  whatsappMessageId String?
+  whatsappProvider  String?
+  whatsappError     String?
+  retryCount        Int       @default(0)
+  nextRetryAt       DateTime?
+  description       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  program         LoyaltyProgram? @relation(fields: [programId], references: [id], onDelete: SetNull)
+  customerLoyalty CustomerLoyalty @relation(fields: [customerLoyaltyId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, programId, createdAt])
+  @@index([customerLoyaltyId, createdAt])
+  @@index([userId, earnKey])
+  @@index([userId, redeemKey])
+  @@index([whatsappMessageId])
+  @@index([whatsappStatus, nextRetryAt])
+}
+
+model LoyaltyOtp {
+  id                String    @id @default(cuid())
+  userId            String
+  normalizedPhone   String
+  programId         String?
+  orderRef          String?
+  amount            Float
+  codeHash          String
+  expiresAt         DateTime
+  resendAvailableAt DateTime
+  attempts          Int       @default(0)
+  verifiedAt        DateTime?
+  consumedAt        DateTime?
+  createdAt         DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, normalizedPhone, createdAt])
 }

@@ -790,3 +790,80 @@ export const planUpdateSchema = z.object({
 export const aiAssistantSchema = z.object({
   prompt: z.string().trim().min(2, "Please ask a question or request a campaign idea.").max(1500),
 });
+
+export const LOYALTY_REWARD_TYPES = ["PERCENT", "FIXED"] as const;
+export const LOYALTY_ORDER_TYPE_VALUES = ["DINE_IN", "TAKEAWAY", "DELIVERY", "INVOICE"] as const;
+export const LOYALTY_META_HEADER_SOURCES = ["BUSINESS_WHATSAPP", "CIELORA_BRAND"] as const;
+
+export const loyaltyProgramCreateSchema = z.object({
+  name: z.string().trim().min(2, "Program name is required.").max(120),
+  description: z.string().trim().max(600).optional().nullable(),
+  isActive: z.boolean().optional().default(true),
+  rewardType: z.enum(LOYALTY_REWARD_TYPES).default("PERCENT"),
+  cashbackValue: z.number().finite().positive("Cashback value must be greater than 0.").max(100_000),
+  minOrderAmount: z.number().finite().min(0).max(1_000_000).optional().default(0),
+  maxCashbackCap: z.number().finite().positive().max(1_000_000).optional().nullable(),
+  validFrom: z.string().datetime().optional().nullable(),
+  validUntil: z.string().datetime().optional().nullable(),
+  orderTypes: z
+    .array(z.enum(["DINE_IN", "TAKEAWAY", "DELIVERY"]))
+    .min(1, "Select at least one eligible order type.")
+    .optional()
+    .default(["DINE_IN", "TAKEAWAY", "DELIVERY"]),
+  whatsappEnabled: z.boolean().optional().default(true),
+  metaHeaderSource: z.enum(LOYALTY_META_HEADER_SOURCES).optional().default("BUSINESS_WHATSAPP"),
+  earnTemplateName: z
+    .string()
+    .trim()
+    .max(120)
+    .regex(/^[a-z0-9_]*$/i, "Template name can only contain letters, numbers, and underscores.")
+    .optional()
+    .nullable(),
+  redeemTemplateName: z
+    .string()
+    .trim()
+    .max(120)
+    .regex(/^[a-z0-9_]*$/i, "Template name can only contain letters, numbers, and underscores.")
+    .optional()
+    .nullable(),
+  otpTemplateName: z
+    .string()
+    .trim()
+    .max(120)
+    .regex(/^[a-z0-9_]*$/i, "Template name can only contain letters, numbers, and underscores.")
+    .optional()
+    .nullable(),
+  templateLanguage: z.string().trim().min(2).max(20).optional().default("en"),
+  messageTemplate: z.string().trim().max(1000).optional().nullable(),
+  termsText: z.string().trim().max(1000).optional().nullable(),
+});
+
+export const loyaltyProgramUpdateSchema = loyaltyProgramCreateSchema.partial();
+
+export const loyaltyOtpSendSchema = z.object({
+  phone: z.string().trim().min(7, "Enter a valid phone number.").max(24),
+  amount: z.number().finite().positive("Redemption amount must be greater than 0.").max(1_000_000),
+  programId: z.string().trim().max(64).optional().nullable(),
+  orderRef: z.string().trim().max(80).optional().nullable(),
+  customerName: z.string().trim().max(120).optional().nullable(),
+});
+
+export const loyaltyOtpVerifySchema = z.object({
+  phone: z.string().trim().min(7, "Enter a valid phone number.").max(24),
+  stageId: z.string().trim().min(1).max(64),
+  otp: z.string().trim().regex(/^\d{4}$/, "Enter the 4-digit OTP code."),
+});
+
+export const loyaltySettleOrderSchema = z.object({
+  orderRef: z.string().trim().min(1, "Order reference is required.").max(100),
+  customerPhone: z.string().trim().min(7, "Enter a valid phone number.").max(24),
+  customerName: z.string().trim().max(120).optional().nullable(),
+  orderAmount: z.number().finite().positive("Order amount must be greater than 0.").max(10_000_000),
+  orderType: z.enum(LOYALTY_ORDER_TYPE_VALUES).optional().default("DINE_IN"),
+  programId: z.string().trim().max(64).optional().nullable(),
+  loyaltyDiscountAmount: z.number().finite().min(0).max(1_000_000).optional().default(0),
+  loyaltyPointsRedeemed: z.number().finite().min(0).max(1_000_000).optional().default(0),
+  loyaltyStageId: z.string().trim().max(64).optional().nullable(),
+  requireVerifiedOtp: z.boolean().optional().default(false),
+  sendWhatsApp: z.boolean().optional().default(true),
+});

@@ -8,6 +8,7 @@ import {
   type ReplySuggestion,
 } from "@/lib/ai-reply-engine";
 import { makeCloudScopedJid } from "@/lib/whatsapp-link";
+import { handleLoyaltyWhatsAppWebhookStatus } from "@/lib/loyalty";
 
 export const runtime = "nodejs";
 
@@ -150,10 +151,17 @@ type WebhookContact = {
   profile?: { name?: string };
 };
 
+type WebhookStatus = {
+  id?: string;
+  status?: string;
+  errors?: Array<{ title?: string; message?: string }>;
+};
+
 type WebhookValue = {
   metadata?: { phone_number_id?: string };
   contacts?: WebhookContact[];
   messages?: WhatsAppMessage[];
+  statuses?: WebhookStatus[];
 };
 
 const AD_KEYWORD_RE =
@@ -586,6 +594,14 @@ export async function POST(request: NextRequest) {
         const value = change.value;
         const phoneNumberId = value?.metadata?.phone_number_id;
         if (!phoneNumberId) continue;
+        for (const st of value?.statuses ?? []) {
+          if (st.id && st.status) {
+            const errTitle = st.errors?.[0]?.title || st.errors?.[0]?.message || null;
+            await handleLoyaltyWhatsAppWebhookStatus(st.id, st.status, errTitle).catch(
+              () => undefined
+            );
+          }
+        }
         const contacts = value?.contacts ?? [];
         for (const message of value?.messages ?? []) {
           const matchedContact = contacts.find((c) => c.wa_id === message.from) ?? contacts[0];

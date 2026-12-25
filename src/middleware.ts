@@ -7,6 +7,7 @@ const PROTECTED_PREFIXES = [
   "/ads",
   "/messaging",
   "/gamification",
+  "/loyalty",
   "/wallet",
   "/leads",
   "/quotes",

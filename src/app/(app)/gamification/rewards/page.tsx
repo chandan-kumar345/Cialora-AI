@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -1116,12 +1117,14 @@ export default function RewardsDashboardPage() {
         </>
       )}
 
-      {/* Customer Reward Detail Drawer / Modal */}
-      {selectedEntry && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-xs"
-          onClick={() => setSelectedEntry(null)}
-        >
+      {/* Portaled Customer Reward Detail Drawer — sits cleanly above AppShell header */}
+      {typeof document !== "undefined" &&
+        selectedEntry &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[120] flex justify-end bg-slate-900/45 backdrop-blur-xs"
+            onClick={() => setSelectedEntry(null)}
+          >
           <div
             onClick={(e) => e.stopPropagation()}
             className="jelly-surface jelly-reward-pop flex h-full w-full max-w-md flex-col overflow-hidden rounded-none border-l-2 border-white sm:rounded-l-[30px]"
@@ -1432,7 +1435,8 @@ export default function RewardsDashboardPage() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

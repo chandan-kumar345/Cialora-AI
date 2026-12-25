@@ -11,6 +11,7 @@ import {
 import { prisma } from "@/lib/db";
 import { toMinorUnits } from "@/lib/format";
 import { apiError, apiOk } from "@/lib/security";
+import { awardPointsForCompletedOrder } from "@/lib/loyalty";
 
 export const runtime = "nodejs";
 type RouteParams = { params: Promise<{ id: string }> };
@@ -144,6 +145,27 @@ export async function PATCH(request: NextRequest, context: RouteParams) {
           data: { stage: "WON", estimatedValueCents: updated.totalCents },
         })
         .catch(() => undefined);
+    }
+
+    if (
+      nextStatus === "PAID" &&
+      existing.status !== "PAID" &&
+      updated.docType === "INVOICE" &&
+      updated.clientPhone &&
+      updated.totalCents > 0
+    ) {
+      awardPointsForCompletedOrder({
+        userId: user.id,
+        orderRef: `invoice:${updated.id}`,
+        customerPhone: updated.clientPhone,
+        customerName: updated.clientName,
+        orderAmount: updated.totalCents / 100,
+        orderType: "INVOICE",
+        loyaltyDiscountAmount: updated.loyaltyDiscountAmount || 0,
+        loyaltyPointsRedeemed: updated.loyaltyPointsRedeemed || 0,
+      }).catch((err) => {
+        console.error("[LOYALTY_INVOICE_AWARD_FAILED]", err);
+      });
     }
 
     return apiOk({ document: updated });
