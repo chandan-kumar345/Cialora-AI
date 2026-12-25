@@ -34,7 +34,7 @@ import {
   formatFamilyDetailsSummary,
   getUpcomingSpecialDates,
   type RewardRedemptionStatus,
-} from "@/lib/gamification";
+} from "@/lib/gamification-shared";
 
 interface RewardEntryRow {
   campaignId: string;

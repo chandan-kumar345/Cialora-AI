@@ -34,7 +34,11 @@ import {
 } from "lucide-react";
 import SpinWheelVisual from "@/components/gamification/SpinWheelVisual";
 import { useWorkspace } from "@/components/WorkspaceProvider";
-import { WHEEL_PRESETS, type SpinFormFieldsConfig, type SpinWheelPreset } from "@/lib/gamification";
+import {
+  WHEEL_PRESETS,
+  type SpinFormFieldsConfig,
+  type SpinWheelPreset,
+} from "@/lib/gamification-shared";
 import { encodeQrMatrix } from "@/lib/qr-encoder";
 import { spinAudio } from "@/lib/spin-audio";
 import { formatNumber } from "@/lib/format";
@@ -304,6 +308,7 @@ export default function GamificationPage() {
     buildCreateDraft(WHEEL_PRESETS[0], "Cielora AI")
   );
   const [showQrModal, setShowQrModal] = useState(false);
+  const [showPreviewDetailsModal, setShowPreviewDetailsModal] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   const [previewRot, setPreviewRot] = useState(0);
@@ -1488,13 +1493,13 @@ export default function GamificationPage() {
                 </div>
               </div>
 
-              {/* Sticky Live Wheel Preview */}
+              {/* Sticky Phone-Framed Live Customer Preview */}
               <aside className="xl:col-span-5">
-                <div className="sticky top-24 jelly-surface space-y-4 p-6 text-center">
-                  <div className="flex items-center justify-center gap-2">
+                <div className="sticky top-24 space-y-3">
+                  <div className="flex items-center justify-between px-1">
                     <span className="jelly-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10.5px] font-bold text-violet-800">
                       <Sparkles className="h-3 w-3 text-pink-500" />
-                      Interactive Wheel Preview
+                      Customer Screen Preview
                     </span>
                     <button
                       type="button"
@@ -1517,30 +1522,86 @@ export default function GamificationPage() {
                       {previewSoundOn ? "Sound" : "Muted"}
                     </button>
                   </div>
-                  <h3 className="jelly-text-display text-xl text-[#240B52]">
-                    {draftConfig.headline}
-                  </h3>
-                  <SpinWheelVisual
-                    slices={draftConfig.slices}
-                    rotationDeg={previewRot}
-                    spinId={previewSpinId}
-                    durationMs={4200}
-                    spinning={previewSpinning}
-                    soundEnabled={previewSoundOn}
-                    buttonLabel={draftConfig.buttonLabel}
-                    onSpinClick={triggerPreviewSpin}
-                    onSpinComplete={handlePreviewSpinComplete}
-                    size={300}
-                  />
-                  <button
-                    type="button"
-                    disabled={previewSpinning}
-                    onClick={triggerPreviewSpin}
-                    className="jelly-pill-active cursor-pointer rounded-full px-6 py-2 text-xs font-bold disabled:opacity-60"
+
+                  {/* Mock Customer Card mirroring /spin/[slug] */}
+                  <div
+                    className="mx-auto max-w-[360px] overflow-hidden rounded-[34px] border-[5px] border-white p-4 text-center shadow-[0_24px_50px_-18px_rgba(109,40,217,0.38)] space-y-3"
+                    style={{
+                      background:
+                        "radial-gradient(ellipse 75% 45% at 15% 0%, rgba(244,114,182,0.28) 0%, transparent 65%), radial-gradient(ellipse 70% 45% at 90% 96%, rgba(110,231,183,0.28) 0%, transparent 68%), linear-gradient(155deg, #FAF5FF 0%, #FDF2F8 52%, #ECFDF5 100%)",
+                    }}
                   >
-                    {previewSpinning ? "Spinning..." : "Test Spin & Sound"}
-                  </button>
-                  <p className="text-[11px] text-slate-500">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-extrabold text-[#240B52] shadow-xs">
+                        <Gift className="h-3 w-3 text-pink-500" />
+                        {draftConfig.businessName}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-1 text-[9.5px] font-bold text-violet-700">
+                        {previewSoundOn ? "🔊 Sound" : "🔇 Muted"}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <h3 className="jelly-text-display text-[19px] leading-tight text-[#240B52]">
+                        {draftConfig.headline}
+                      </h3>
+                      <p className="line-clamp-2 text-[10.5px] text-violet-950/70">
+                        {draftConfig.subtitle}
+                      </p>
+                    </div>
+
+                    <div className="rounded-[28px] border border-white bg-white/80 px-2 py-4 shadow-inner">
+                      <SpinWheelVisual
+                        slices={draftConfig.slices}
+                        rotationDeg={previewRot}
+                        spinId={previewSpinId}
+                        durationMs={4200}
+                        spinning={previewSpinning}
+                        soundEnabled={previewSoundOn}
+                        buttonLabel={draftConfig.buttonLabel}
+                        onSpinClick={triggerPreviewSpin}
+                        onSpinComplete={handlePreviewSpinComplete}
+                        size={248}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap justify-center gap-1">
+                      {draftConfig.slices
+                        .filter((s) => !s.isNoPrize)
+                        .slice(0, 4)
+                        .map((s) => (
+                          <span
+                            key={s.id}
+                            className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[9.5px] font-bold text-[#240B52] ring-1 ring-violet-100"
+                          >
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{ backgroundColor: s.color }}
+                            />
+                            {s.label}
+                          </span>
+                        ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        disabled={previewSpinning}
+                        onClick={triggerPreviewSpin}
+                        className="cielora-gradient-btn jelly-cta-pill cursor-pointer rounded-full px-4 py-2 text-[11px] font-bold text-white shadow-md disabled:opacity-60"
+                      >
+                        {previewSpinning ? "Spinning..." : "Test Spin"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowPreviewDetailsModal(true)}
+                        className="jelly-pill cursor-pointer rounded-full px-3.5 py-2 text-[11px] font-bold"
+                      >
+                        Preview Popup
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-center text-[10.5px] text-slate-500">
                     Preview only — does not record leads or send WhatsApp messages.
                   </p>
                 </div>
@@ -2335,6 +2396,86 @@ export default function GamificationPage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Preview of Customer Enter Details Popup */}
+      {showPreviewDetailsModal && draftConfig && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0B3E]/50 p-4 backdrop-blur-[4px]"
+          onClick={() => setShowPreviewDetailsModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="jelly-surface jelly-reward-pop w-full max-w-md overflow-hidden text-xs"
+          >
+            <div
+              className="relative px-6 pt-5 pb-4 text-center"
+              style={{
+                background:
+                  "linear-gradient(145deg, rgba(243,232,255,0.92) 0%, rgba(252,231,243,0.92) 100%)",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setShowPreviewDetailsModal(false)}
+                className="absolute top-3.5 right-3.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/90 text-slate-600 shadow-xs"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <span className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-500 via-violet-600 to-amber-400 text-white shadow-md">
+                <Gift className="h-5 w-5" />
+              </span>
+              <h3 className="jelly-text-display text-xl text-[#240B52]">
+                Enter Details to Spin
+              </h3>
+              <p className="mt-0.5 text-[11px] text-violet-900/75">
+                Live preview of the popup customers see when tapping {draftConfig.buttonLabel}.
+              </p>
+            </div>
+            <div className="space-y-3 px-6 py-4">
+              <div className="rounded-2xl border border-violet-200 bg-white px-3.5 py-2.5 text-slate-400">
+                Full Name *
+              </div>
+              <div className="rounded-2xl border border-violet-200 bg-white px-3.5 py-2.5 text-slate-400">
+                WhatsApp Number *
+              </div>
+              {draftConfig.formFields.showEmail && (
+                <div className="rounded-2xl border border-violet-100 bg-white px-3.5 py-2 text-slate-400">
+                  Email Address (optional)
+                </div>
+              )}
+              {(draftConfig.formFields.showBirthday || draftConfig.formFields.showAnniversary) && (
+                <div className="grid grid-cols-2 gap-2">
+                  {draftConfig.formFields.showBirthday && (
+                    <div className="rounded-2xl border border-violet-100 bg-white px-3 py-2 text-slate-400">
+                      Birthday (opt.)
+                    </div>
+                  )}
+                  {draftConfig.formFields.showAnniversary && (
+                    <div className="rounded-2xl border border-violet-100 bg-white px-3 py-2 text-slate-400">
+                      Anniversary (opt.)
+                    </div>
+                  )}
+                </div>
+              )}
+              {draftConfig.formFields.showFamilyDetails && (
+                <div className="rounded-2xl border border-violet-100 bg-violet-50/55 p-3 text-[11px] text-violet-900/70">
+                  Family Details (Spouse, Kids, Note — optional)
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPreviewDetailsModal(false);
+                  triggerPreviewSpin();
+                }}
+                className="cielora-gradient-btn jelly-cta-pill jelly-text-btn w-full cursor-pointer rounded-full py-3 text-sm text-white shadow-lg"
+              >
+                Unlock &amp; Spin Now! (Test)
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

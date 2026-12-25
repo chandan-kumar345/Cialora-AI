@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Cake,
@@ -13,10 +13,14 @@ import {
   Heart,
   Mail,
   MessageCircle,
+  ShieldCheck,
   Sparkles,
+  Ticket,
   Users,
   Volume2,
   VolumeX,
+  X,
+  Zap,
 } from "lucide-react";
 import SpinWheelVisual, {
   ConfettiBurst,
@@ -78,7 +82,6 @@ export default function PublicSpinExperience({
   };
   const isAvailable = campaign.availability ? campaign.availability.available : true;
 
-  const [step, setStep] = useState<"form" | "wheel" | "result">("form");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -88,6 +91,9 @@ export default function PublicSpinExperience({
   const [kidsCount, setKidsCount] = useState("");
   const [familyNote, setFamilyNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  const [showDetailsModal, setShowDetailsModal] = useState(false);
+  const [showResultModal, setShowResultModal] = useState(false);
 
   const [soundOn, setSoundOn] = useState(campaign.soundEnabled !== false);
   const soundOnRef = useRef(soundOn);
@@ -102,6 +108,17 @@ export default function PublicSpinExperience({
   const [showConfetti, setShowConfetti] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  // Close popups cleanly with Escape key
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      if (showDetailsModal && !requesting) setShowDetailsModal(false);
+      if (showResultModal) setShowResultModal(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showDetailsModal, showResultModal, requesting]);
+
   const handleToggleSound = () => {
     const next = !soundOn;
     setSoundOn(next);
@@ -111,26 +128,15 @@ export default function PublicSpinExperience({
     }
   };
 
-  const handleContinueToWheel = (e: React.FormEvent) => {
-    e.preventDefault();
+  const openDetailsOrResult = () => {
+    if (!isAvailable || spinning || requesting) return;
+    if (outcome) {
+      setShowResultModal(true);
+      return;
+    }
     setError(null);
-    if (name.trim().length < 2) {
-      setError("Please enter your full name.");
-      return;
-    }
-    const digits = phone.replace(/\D/g, "");
-    if (digits.length < 7 || digits.length > 15) {
-      setError("Please enter a valid WhatsApp phone number with country code.");
-      return;
-    }
-    if (fields.showEmail && email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setError("Please enter a valid email address or leave it blank.");
-      return;
-    }
-    if (soundOn) {
-      spinAudio.unlock();
-    }
-    setStep("wheel");
+    if (soundOn) spinAudio.unlock();
+    setShowDetailsModal(true);
   };
 
   const handleSpinComplete = useCallback(() => {
@@ -142,24 +148,42 @@ export default function PublicSpinExperience({
     pendingOutcomeRef.current = null;
     setSpinning(false);
     setOutcome(finalOutcome);
-    setStep("result");
+    setShowResultModal(true);
     if (finalOutcome.isNoPrize) {
       if (soundOnRef.current) spinAudio.playNoPrizeTone();
     } else {
       if (soundOnRef.current) spinAudio.playWinFanfare();
       setShowConfetti(true);
-      window.setTimeout(() => setShowConfetti(false), 2600);
+      window.setTimeout(() => setShowConfetti(false), 2800);
     }
   }, []);
 
-  const handleSpin = async () => {
+  const handleSubmitAndSpin = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (spinning || requesting || outcome) return;
     setError(null);
 
-    // Unlock Web Audio synchronously inside user gesture so ticks & fanfare work on mobile
+    if (name.trim().length < 2) {
+      setError("Please enter your full name.");
+      return;
+    }
+    const digits = phone.replace(/\D/g, "");
+    if (digits.length < 7 || digits.length > 15) {
+      setError("Please enter a valid WhatsApp phone number with country code.");
+      return;
+    }
+    if (
+      fields.showEmail &&
+      email.trim() &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+    ) {
+      setError("Please enter a valid email address or leave it blank.");
+      return;
+    }
+
+    // Unlock Web Audio synchronously inside user gesture so ticks & fanfare play on mobile
     if (soundOn) {
       spinAudio.unlock();
-      spinAudio.playSpinStart();
     }
 
     setRequesting(true);
@@ -203,8 +227,11 @@ export default function PublicSpinExperience({
         waStatus: data.waStatus || "NOT_CONFIGURED",
       };
 
+      // Close popup and immediately launch the wheel!
       setRequesting(false);
+      setShowDetailsModal(false);
       setSpinning(true);
+      if (soundOnRef.current) spinAudio.playSpinStart();
       setRotationDeg(finalRotation);
       setSpinId((prev) => prev + 1);
     } catch {
@@ -224,47 +251,85 @@ export default function PublicSpinExperience({
     }
   };
 
+  const spinRuleBadge = campaign.oneTimePerPhone
+    ? "1 spin per customer"
+    : campaign.cooldownHours > 0
+      ? `1 spin / ${campaign.cooldownHours}h`
+      : "Free instant play";
+
+  const prizeChips = campaign.slices.filter((s) => !s.isNoPrize).slice(0, 6);
+
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#F3E8FF] via-[#FCE7F3] to-[#ECFDF5] px-4 py-8 sm:py-12">
+    <div
+      className="relative flex min-h-screen flex-col items-center justify-center overflow-x-clip px-4 py-6 sm:px-6 sm:py-10"
+      style={{
+        background:
+          "radial-gradient(ellipse 68% 45% at 10% 8%, rgba(244,114,182,0.28) 0%, transparent 65%), radial-gradient(ellipse 60% 50% at 92% 10%, rgba(167,139,250,0.34) 0%, transparent 68%), radial-gradient(ellipse 60% 45% at 80% 94%, rgba(110,231,183,0.3) 0%, transparent 68%), linear-gradient(155deg, #FAF5FF 0%, #FDF2F8 46%, #ECFDF5 100%)",
+      }}
+    >
+      {/* Static lightweight decorative candy orbs (zero heavy blur animation) */}
+      <div
+        aria-hidden="true"
+        className="animate-jelly-float pointer-events-none absolute top-14 left-[6%] hidden h-16 w-16 rounded-full border-2 border-white/80 opacity-80 lg:block"
+        style={{
+          background:
+            "radial-gradient(circle at 30% 28%, #FFFFFF 0%, #F9A8D4 45%, #EC4899 100%)",
+          boxShadow: "0 18px 34px -10px rgba(236,72,153,0.38)",
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="animate-jelly-float pointer-events-none absolute right-[7%] bottom-14 hidden h-20 w-20 rounded-full border-2 border-white/80 opacity-80 lg:block"
+        style={{
+          animationDelay: "1.4s",
+          background:
+            "radial-gradient(circle at 30% 28%, #FFFFFF 0%, #DDD6FE 42%, #7C3AED 100%)",
+          boxShadow: "0 18px 34px -10px rgba(124,58,237,0.36)",
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-[54%] left-[3%] hidden h-10 w-10 rounded-full border-2 border-white/85 opacity-75 xl:block"
+        style={{
+          background:
+            "radial-gradient(circle at 30% 28%, #FFFFFF 0%, #FDE68A 48%, #F59E0B 100%)",
+        }}
+      />
+
       <ConfettiBurst active={showConfetti} />
 
-      <div className="jelly-studio-canvas w-full max-w-lg space-y-5">
-        {/* Header Badge + Sound Toggle */}
-        <div className="relative space-y-2 text-center">
+      <div className="relative z-10 w-full max-w-5xl space-y-5">
+        {/* Minimal Floating Top Bar */}
+        <header className="flex items-center justify-between gap-3">
+          <div className="jelly-pill inline-flex min-w-0 items-center gap-2 rounded-full px-4 py-2 text-xs font-extrabold text-[#240B52]">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-violet-600 text-white">
+              <Gift className="h-3.5 w-3.5" />
+            </span>
+            <span className="truncate">{campaign.businessName}</span>
+          </div>
+
           <button
             type="button"
             onClick={handleToggleSound}
             aria-label={soundOn ? "Mute wheel sounds" : "Enable wheel sounds"}
-            title={soundOn ? "Sound On" : "Sound Off"}
-            className="jelly-pill absolute top-0 right-0 inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-[10.5px] font-bold text-violet-800"
+            className="jelly-pill inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-[11.5px] font-bold text-violet-900"
           >
             {soundOn ? (
-              <Volume2 className="h-3.5 w-3.5 text-emerald-600" />
+              <Volume2 className="h-4 w-4 text-emerald-600" />
             ) : (
-              <VolumeX className="h-3.5 w-3.5 text-slate-500" />
+              <VolumeX className="h-4 w-4 text-slate-500" />
             )}
-            <span className="hidden sm:inline">{soundOn ? "Sound On" : "Muted"}</span>
+            <span>{soundOn ? "Sound On" : "Muted"}</span>
           </button>
+        </header>
 
-          <span className="jelly-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-bold text-violet-800">
-            <Gift className="h-3.5 w-3.5 text-pink-500" />
-            <span>{campaign.businessName}</span>
-          </span>
-          <h1 className="jelly-text-display text-[28px] leading-tight text-[#240B52] sm:text-[32px]">
-            {campaign.headline}
-          </h1>
-          <p className="mx-auto max-w-sm text-xs leading-relaxed text-violet-900/75">
-            {campaign.subtitle}
-          </p>
-        </div>
-
-        {/* Unavailable / Scheduled / Ended / Limit Reached State */}
+        {/* Main Showcase Stage */}
         {!isAvailable ? (
-          <div className="jelly-surface space-y-3 p-7 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-amber-700">
-              <Clock className="h-7 w-7" />
+          <div className="jelly-surface mx-auto max-w-md space-y-3 p-8 text-center">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-amber-100 text-amber-700 shadow-inner">
+              <Clock className="h-8 w-8" />
             </div>
-            <h2 className="jelly-text-display text-xl text-[#240B52]">
+            <h1 className="jelly-text-display text-2xl text-[#240B52]">
               {campaign.availability?.status === "SCHEDULED"
                 ? "Coming Soon!"
                 : campaign.availability?.status === "ENDED"
@@ -272,169 +337,25 @@ export default function PublicSpinExperience({
                   : campaign.availability?.status === "LIMIT_REACHED"
                     ? "All Rewards Claimed"
                     : "Temporarily Paused"}
-            </h2>
+            </h1>
             <p className="text-xs leading-relaxed text-slate-600">
-              {campaign.availability?.message || "This Spin & Win wheel is not active right now."}
+              {campaign.availability?.message ||
+                "This Spin & Win wheel is not active right now."}
             </p>
           </div>
         ) : (
-          <>
-            {error && (
+          <main className="jelly-studio-canvas grid grid-cols-1 items-center gap-6 p-5 sm:p-8 lg:grid-cols-12 lg:gap-8">
+            {/* Right on Desktop, Below Headline on Mobile: Centerpiece Wheel Stage */}
+            <div className="order-1 flex flex-col items-center lg:order-2 lg:col-span-6">
               <div
-                role="alert"
-                className="jelly-card-rose flex items-start gap-2 rounded-2xl px-4 py-3 text-xs font-semibold text-rose-800"
+                className="relative flex w-full max-w-[400px] flex-col items-center rounded-[38px] border-2 border-white/95 px-4 py-6 sm:p-7"
+                style={{
+                  background:
+                    "radial-gradient(ellipse 80% 42% at 22% 0%, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0) 70%), linear-gradient(155deg, rgba(255,255,255,0.88) 0%, rgba(250,245,255,0.82) 55%, rgba(253,242,248,0.86) 100%)",
+                  boxShadow:
+                    "inset 0 3px 0 rgba(255,255,255,1), 0 26px 54px -22px rgba(109,40,217,0.34)",
+                }}
               >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            {/* STEP 1: Customer Registration Form */}
-            {step === "form" && (
-              <form
-                onSubmit={handleContinueToWheel}
-                className="jelly-surface space-y-4 p-5 text-xs sm:p-6"
-              >
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block font-bold text-[#240B52]">
-                      Full Name <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="Enter your name"
-                      className="w-full rounded-2xl border border-violet-200 bg-white px-3.5 py-2.5 text-sm focus:border-violet-500 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#240B52]">
-                      WhatsApp Number <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+91 98765 43210"
-                      className="w-full rounded-2xl border border-violet-200 bg-white px-3.5 py-2.5 text-sm focus:border-violet-500 focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                {fields.showEmail && (
-                  <div>
-                    <label className="mb-1 flex items-center gap-1 font-bold text-slate-700">
-                      <Mail className="h-3.5 w-3.5 text-sky-500" />
-                      Email Address (optional)
-                    </label>
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      className="w-full rounded-2xl border border-violet-100 bg-white/90 px-3.5 py-2 text-xs"
-                    />
-                  </div>
-                )}
-
-                {(fields.showBirthday || fields.showAnniversary) && (
-                  <div
-                    className={`grid grid-cols-1 gap-3 ${
-                      fields.showBirthday && fields.showAnniversary ? "sm:grid-cols-2" : ""
-                    }`}
-                  >
-                    {fields.showBirthday && (
-                      <div>
-                        <label className="mb-1 flex items-center gap-1 font-bold text-slate-700">
-                          <Cake className="h-3.5 w-3.5 text-pink-500" />
-                          Birthday (optional)
-                        </label>
-                        <input
-                          type="date"
-                          value={birthday}
-                          onChange={(e) => setBirthday(e.target.value)}
-                          className="w-full rounded-2xl border border-violet-100 bg-white/90 px-3 py-2 text-xs"
-                        />
-                      </div>
-                    )}
-                    {fields.showAnniversary && (
-                      <div>
-                        <label className="mb-1 flex items-center gap-1 font-bold text-slate-700">
-                          <Heart className="h-3.5 w-3.5 text-rose-500" />
-                          Anniversary (optional)
-                        </label>
-                        <input
-                          type="date"
-                          value={anniversary}
-                          onChange={(e) => setAnniversary(e.target.value)}
-                          className="w-full rounded-2xl border border-violet-100 bg-white/90 px-3 py-2 text-xs"
-                        />
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {fields.showFamilyDetails && (
-                  <div className="space-y-2.5 rounded-2xl border border-violet-100 bg-violet-50/50 p-3.5">
-                    <p className="flex items-center gap-1.5 font-extrabold text-[#240B52]">
-                      <Users className="h-3.5 w-3.5 text-violet-600" />
-                      Family Details (optional — for special family offers!)
-                    </p>
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                      <input
-                        type="text"
-                        value={spouseName}
-                        onChange={(e) => setSpouseName(e.target.value)}
-                        placeholder="Spouse name"
-                        className="rounded-xl border border-violet-100 bg-white px-3 py-2 sm:col-span-2"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        max={20}
-                        value={kidsCount}
-                        onChange={(e) => setKidsCount(e.target.value)}
-                        placeholder="Kids"
-                        className="rounded-xl border border-violet-100 bg-white px-3 py-2"
-                      />
-                    </div>
-                    <input
-                      type="text"
-                      maxLength={240}
-                      value={familyNote}
-                      onChange={(e) => setFamilyNote(e.target.value)}
-                      placeholder="Any note (e.g. family size, favourite item)"
-                      className="w-full rounded-xl border border-violet-100 bg-white px-3 py-2"
-                    />
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  className="cielora-gradient-btn jelly-cta-pill jelly-text-btn flex w-full cursor-pointer items-center justify-center gap-2 rounded-full py-3.5 text-sm text-white shadow-lg"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  <span>Unlock &amp; Spin the Wheel</span>
-                </button>
-
-                {campaign.termsText && (
-                  <p className="text-center text-[10.5px] leading-relaxed text-slate-500">
-                    {campaign.termsText}
-                  </p>
-                )}
-              </form>
-            )}
-
-            {/* STEP 2: Interactive Spin Wheel */}
-            {step === "wheel" && (
-              <div className="jelly-surface space-y-5 p-6 text-center">
-                <p className="text-xs font-bold text-violet-800">
-                  Hi <span className="text-pink-600">{name.split(/\s+/)[0]}</span>! Tap{" "}
-                  <strong>{campaign.buttonLabel}</strong> to reveal your reward.
-                </p>
                 <SpinWheelVisual
                   slices={campaign.slices}
                   rotationDeg={rotationDeg}
@@ -442,129 +363,451 @@ export default function PublicSpinExperience({
                   durationMs={4600}
                   spinning={spinning || requesting}
                   soundEnabled={soundOn}
-                  buttonLabel={campaign.buttonLabel}
-                  onSpinClick={() => void handleSpin()}
+                  buttonLabel={outcome ? "WON!" : campaign.buttonLabel}
+                  onSpinClick={openDetailsOrResult}
                   onSpinComplete={handleSpinComplete}
-                  size={310}
+                  size={330}
                 />
-                <div className="flex items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    disabled={spinning || requesting}
-                    onClick={() => void handleSpin()}
-                    className="cielora-gradient-btn jelly-cta-pill jelly-text-btn cursor-pointer rounded-full px-8 py-3 text-sm text-white shadow-lg disabled:opacity-60"
-                  >
-                    {requesting
-                      ? "Starting..."
-                      : spinning
-                        ? "Spinning..."
-                        : campaign.buttonLabel}
-                  </button>
-                </div>
-                {campaign.termsText && (
-                  <p className="text-[10.5px] text-slate-500">{campaign.termsText}</p>
-                )}
-              </div>
-            )}
 
-            {/* STEP 3: Reward Reveal Card */}
-            {step === "result" && outcome && (
-              <div className="jelly-surface jelly-reward-pop space-y-4 p-6 text-center">
-                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 via-pink-500 to-violet-600 text-white shadow-lg">
-                  <Gift className="h-8 w-8" />
-                </div>
-
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-pink-600">
-                    {outcome.isNoPrize ? "Thanks for Playing!" : "Congratulations! You Won"}
-                  </p>
-                  <h2 className="jelly-text-display mt-1 text-[30px] text-[#240B52]">
-                    {outcome.rewardLabel}
-                  </h2>
-                  {outcome.rewardDescription && (
-                    <p className="mt-1 text-xs text-slate-600">{outcome.rewardDescription}</p>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  {spinning ? (
+                    <span className="jelly-pill-active inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[11.5px] font-bold">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Good luck, {name.trim().split(/\s+/)[0] || "friend"}!
+                    </span>
+                  ) : outcome ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowResultModal(true)}
+                      className="jelly-pill-mint inline-flex cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold"
+                    >
+                      <Ticket className="h-3.5 w-3.5" />
+                      View Coupon: {outcome.couponCode}
+                    </button>
+                  ) : (
+                    <span className="rounded-full bg-white/90 px-3.5 py-1.5 text-[11px] font-bold text-violet-800 ring-1 ring-violet-200/80">
+                      Tap <strong>{campaign.buttonLabel}</strong> to enter details &amp; spin!
+                    </span>
                   )}
                 </div>
+              </div>
+            </div>
 
-                {!outcome.isNoPrize && (
-                  <div className="jelly-card-violet rounded-2xl p-4">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-violet-700">
-                      Your Coupon Code (valid {outcome.expiresDays} days)
-                    </p>
-                    <div className="mt-2 flex items-center justify-center gap-2">
-                      <span className="font-mono text-2xl font-black tracking-widest text-[#240B52]">
-                        {outcome.couponCode}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void copyCoupon()}
-                        className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold"
+            {/* Left on Desktop: Hero Copy, Prize Chips & Main CTA */}
+            <div className="order-2 space-y-5 text-center lg:order-1 lg:col-span-6 lg:text-left">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3.5 py-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-pink-600 shadow-xs ring-1 ring-pink-200/80">
+                <Zap className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                <span>Instant WhatsApp Rewards</span>
+              </div>
+
+              <div className="space-y-2.5">
+                <h1 className="jelly-text-display text-[32px] leading-[1.08] text-[#240B52] sm:text-[42px]">
+                  {campaign.headline}
+                </h1>
+                <p className="mx-auto max-w-md text-[13.5px] leading-relaxed font-medium text-violet-950/75 lg:mx-0">
+                  {campaign.subtitle}
+                </p>
+              </div>
+
+              {/* Prize Preview Pills */}
+              {prizeChips.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-violet-700/80">
+                    What You Can Win
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-2 lg:justify-start">
+                    {prizeChips.map((s) => (
+                      <span
+                        key={s.id}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-white bg-white/90 px-3 py-1.5 text-[11px] font-extrabold text-[#240B52] shadow-[0_6px_14px_-8px_rgba(109,40,217,0.22)]"
                       >
-                        {copied ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-emerald-600" />
-                            Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5" />
-                            Copy
-                          </>
-                        )}
-                      </button>
-                    </div>
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: s.color }}
+                        />
+                        {s.label}
+                      </span>
+                    ))}
                   </div>
-                )}
+                </div>
+              )}
 
-                {!outcome.isNoPrize && (
-                  <div
-                    className={`flex items-center justify-center gap-2 rounded-2xl px-4 py-3 text-xs font-semibold ${
-                      outcome.waStatus === "SENT"
-                        ? "jelly-card-mint text-emerald-900"
-                        : "jelly-card-amber text-amber-950"
-                    }`}
+              {/* Primary CTA */}
+              <div className="flex flex-col items-center gap-2.5 pt-1 sm:flex-row sm:justify-center lg:justify-start">
+                <button
+                  type="button"
+                  disabled={spinning || requesting}
+                  onClick={openDetailsOrResult}
+                  className="cielora-gradient-btn jelly-cta-pill jelly-text-btn inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full px-8 py-4 text-[15px] text-white shadow-xl disabled:opacity-70 sm:w-auto"
+                >
+                  {outcome ? (
+                    <>
+                      <Ticket className="h-5 w-5" />
+                      <span>View My Reward</span>
+                    </>
+                  ) : spinning ? (
+                    <>
+                      <Sparkles className="h-5 w-5" />
+                      <span>Spinning Wheel...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-5 w-5" />
+                      <span>{campaign.buttonLabel} &amp; Win</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Trust Strip */}
+              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 pt-1 text-[11px] font-semibold text-violet-900/70 lg:justify-start">
+                <span className="inline-flex items-center gap-1">
+                  <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                  Coupon on WhatsApp
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <ShieldCheck className="h-3.5 w-3.5 text-violet-600" />
+                  {spinRuleBadge}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="h-3.5 w-3.5 text-pink-500" />
+                  Valid {campaign.expiresDays} days
+                </span>
+              </div>
+
+              {campaign.termsText && (
+                <p className="text-[10.5px] leading-relaxed text-violet-900/55">
+                  {campaign.termsText}
+                </p>
+              )}
+            </div>
+          </main>
+        )}
+
+        <footer className="text-center text-[10.5px] font-semibold text-violet-900/45">
+          Powered by Cielora AI · Instant Rewards
+        </footer>
+      </div>
+
+      {/* POPUP 1: ENTER DETAILS TO SPIN */}
+      {showDetailsModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="spin-details-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0B3E]/50 p-4 backdrop-blur-[4px]"
+          onClick={() => !requesting && setShowDetailsModal(false)}
+        >
+          <form
+            onSubmit={handleSubmitAndSpin}
+            onClick={(e) => e.stopPropagation()}
+            className="jelly-surface jelly-reward-pop flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden text-xs"
+          >
+            {/* Popup Header */}
+            <div
+              className="relative px-6 pt-5 pb-4 text-center"
+              style={{
+                background:
+                  "linear-gradient(145deg, rgba(243,232,255,0.9) 0%, rgba(252,231,243,0.9) 100%)",
+              }}
+            >
+              <button
+                type="button"
+                disabled={requesting}
+                aria-label="Close details popup"
+                onClick={() => setShowDetailsModal(false)}
+                className="absolute top-3.5 right-3.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/90 text-slate-600 shadow-xs hover:bg-white disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <span className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-500 via-violet-600 to-amber-400 text-white shadow-md">
+                <Gift className="h-6 w-6" />
+              </span>
+              <h2
+                id="spin-details-title"
+                className="jelly-text-display text-[22px] leading-tight text-[#240B52]"
+              >
+                Enter Details to Spin
+              </h2>
+              <p className="mt-1 text-[11.5px] font-medium text-violet-900/75">
+                Fill your name &amp; WhatsApp number to unlock the wheel and receive your reward!
+              </p>
+            </div>
+
+            {/* Popup Body */}
+            <div className="space-y-3.5 overflow-y-auto px-5 py-4 sm:px-6">
+              {error && (
+                <div
+                  role="alert"
+                  className="jelly-card-rose flex items-start gap-2 rounded-2xl px-3.5 py-2.5 text-[11.5px] font-semibold text-rose-800"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block font-bold text-[#240B52]">
+                  Full Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Enter your full name"
+                  className="jelly-input w-full rounded-2xl px-3.5 py-2.5 text-base sm:text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-[#240B52]">
+                  WhatsApp Number <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+91 98765 43210"
+                  className="jelly-input w-full rounded-2xl px-3.5 py-2.5 text-base sm:text-sm"
+                />
+              </div>
+
+              {fields.showEmail && (
+                <div>
+                  <label className="mb-1 flex items-center gap-1 font-bold text-slate-700">
+                    <Mail className="h-3.5 w-3.5 text-sky-500" />
+                    Email Address <span className="font-normal text-slate-400">(optional)</span>
+                  </label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="jelly-input w-full rounded-2xl px-3.5 py-2 text-base sm:text-xs"
+                  />
+                </div>
+              )}
+
+              {(fields.showBirthday || fields.showAnniversary) && (
+                <div
+                  className={`grid grid-cols-1 gap-3 ${
+                    fields.showBirthday && fields.showAnniversary ? "sm:grid-cols-2" : ""
+                  }`}
+                >
+                  {fields.showBirthday && (
+                    <div>
+                      <label className="mb-1 flex items-center gap-1 font-bold text-slate-700">
+                        <Cake className="h-3.5 w-3.5 text-pink-500" />
+                        Birthday <span className="font-normal text-slate-400">(opt.)</span>
+                      </label>
+                      <input
+                        type="date"
+                        value={birthday}
+                        onChange={(e) => setBirthday(e.target.value)}
+                        className="jelly-input w-full rounded-2xl px-3 py-2 text-base sm:text-xs"
+                      />
+                    </div>
+                  )}
+                  {fields.showAnniversary && (
+                    <div>
+                      <label className="mb-1 flex items-center gap-1 font-bold text-slate-700">
+                        <Heart className="h-3.5 w-3.5 text-rose-500" />
+                        Anniversary <span className="font-normal text-slate-400">(opt.)</span>
+                      </label>
+                      <input
+                        type="date"
+                        value={anniversary}
+                        onChange={(e) => setAnniversary(e.target.value)}
+                        className="jelly-input w-full rounded-2xl px-3 py-2 text-base sm:text-xs"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {fields.showFamilyDetails && (
+                <div className="space-y-2 rounded-2xl border border-violet-200/70 bg-violet-50/55 p-3">
+                  <p className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#240B52]">
+                    <Users className="h-3.5 w-3.5 text-violet-600" />
+                    Family Details
+                    <span className="font-normal text-slate-500">(optional)</span>
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      value={spouseName}
+                      onChange={(e) => setSpouseName(e.target.value)}
+                      placeholder="Spouse name"
+                      className="col-span-2 rounded-xl border border-violet-100 bg-white px-3 py-2 text-base sm:text-xs"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={kidsCount}
+                      onChange={(e) => setKidsCount(e.target.value)}
+                      placeholder="Kids"
+                      className="rounded-xl border border-violet-100 bg-white px-2.5 py-2 text-base sm:text-xs"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={240}
+                    value={familyNote}
+                    onChange={(e) => setFamilyNote(e.target.value)}
+                    placeholder="Family note (e.g., family size, favourite offer)"
+                    className="w-full rounded-xl border border-violet-100 bg-white px-3 py-2 text-base sm:text-xs"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Popup Footer CTA */}
+            <div className="space-y-2 border-t border-violet-100 bg-white/75 px-5 py-4 sm:px-6">
+              <button
+                type="submit"
+                disabled={requesting}
+                className="cielora-gradient-btn jelly-cta-pill jelly-text-btn flex w-full cursor-pointer items-center justify-center gap-2 rounded-full py-3.5 text-sm text-white shadow-lg disabled:opacity-65"
+              >
+                <Sparkles className="h-4 w-4" />
+                <span>{requesting ? "Unlocking Wheel..." : "Unlock & Spin Now!"}</span>
+              </button>
+              {campaign.termsText && (
+                <p className="text-center text-[10px] text-slate-500">
+                  {campaign.termsText}
+                </p>
+              )}
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* POPUP 2: REWARD REVEAL MODAL */}
+      {showResultModal && outcome && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="spin-reward-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0B3E]/50 p-4 backdrop-blur-[4px]"
+          onClick={() => setShowResultModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="jelly-surface jelly-reward-pop relative w-full max-w-md space-y-4 overflow-hidden p-6 text-center"
+          >
+            <button
+              type="button"
+              aria-label="Close reward popup"
+              onClick={() => setShowResultModal(false)}
+              className="absolute top-3.5 right-3.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/90 text-slate-600 shadow-xs hover:bg-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 via-pink-500 to-violet-600 text-white shadow-lg">
+              <Gift className="h-8 w-8" />
+            </div>
+
+            <div>
+              <p className="text-[11px] font-extrabold uppercase tracking-widest text-pink-600">
+                {outcome.isNoPrize ? "Thanks for Playing!" : "Congratulations! You Won"}
+              </p>
+              <h2
+                id="spin-reward-title"
+                className="jelly-text-display mt-1 text-[32px] leading-tight text-[#240B52]"
+              >
+                {outcome.rewardLabel}
+              </h2>
+              {outcome.rewardDescription && (
+                <p className="mt-1 text-xs text-slate-600">{outcome.rewardDescription}</p>
+              )}
+            </div>
+
+            {!outcome.isNoPrize && (
+              <div className="jelly-card-violet rounded-2xl border-2 border-dashed border-violet-300 p-4">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-violet-700">
+                  Your Coupon Code · Valid {outcome.expiresDays} Days
+                </p>
+                <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                  <span className="font-mono text-2xl font-black tracking-widest text-[#240B52]">
+                    {outcome.couponCode}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void copyCoupon()}
+                    className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold"
                   >
-                    {outcome.waStatus === "SENT" ? (
+                    {copied ? (
                       <>
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                        <span>Reward coupon sent to {phone} on WhatsApp!</span>
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        Copied
                       </>
                     ) : (
                       <>
-                        <MessageCircle className="h-4 w-4 shrink-0 text-amber-700" />
-                        <span>
-                          Save or screenshot your coupon above to redeem it at{" "}
-                          {campaign.businessName}.
-                        </span>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy
                       </>
                     )}
-                  </div>
-                )}
+                  </button>
+                </div>
+              </div>
+            )}
 
-                {campaign.ctaLabel && isSafeHttpUrl(campaign.ctaUrl) && (
-                  <a
-                    href={campaign.ctaUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="jelly-pill-active inline-flex items-center justify-center gap-1.5 rounded-full px-6 py-2.5 text-xs font-bold text-white"
-                  >
-                    <span>{campaign.ctaLabel}</span>
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                )}
-
-                {campaign.termsText && (
-                  <p className="text-[10.5px] text-slate-500">{campaign.termsText}</p>
+            {!outcome.isNoPrize && (
+              <div
+                className={`flex items-center justify-center gap-2 rounded-2xl px-4 py-3 text-xs font-semibold ${
+                  outcome.waStatus === "SENT"
+                    ? "jelly-card-mint text-emerald-900"
+                    : "jelly-card-amber text-amber-950"
+                }`}
+              >
+                {outcome.waStatus === "SENT" ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <span>Coupon sent to {phone} on WhatsApp!</span>
+                  </>
+                ) : (
+                  <>
+                    <MessageCircle className="h-4 w-4 shrink-0 text-amber-700" />
+                    <span>
+                      Save or screenshot your coupon above to redeem at{" "}
+                      {campaign.businessName}.
+                    </span>
+                  </>
                 )}
               </div>
             )}
-          </>
-        )}
 
-        <p className="text-center text-[10.5px] font-medium text-violet-900/50">
-          Powered by Cielora AI · Instant Rewards
-        </p>
-      </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {campaign.ctaLabel && isSafeHttpUrl(campaign.ctaUrl) && (
+                <a
+                  href={campaign.ctaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="cielora-gradient-btn jelly-cta-pill inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-bold text-white shadow-md"
+                >
+                  <span>{campaign.ctaLabel}</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowResultModal(false)}
+                className="jelly-pill cursor-pointer rounded-full px-5 py-2.5 text-xs font-bold"
+              >
+                Done
+              </button>
+            </div>
+
+            {campaign.termsText && (
+              <p className="text-[10px] text-slate-500">{campaign.termsText}</p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
