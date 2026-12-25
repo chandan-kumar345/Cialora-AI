@@ -1,0 +1,567 @@
+import {
+  CAMPAIGN_CHANNELS,
+  CAMPAIGN_STATUSES,
+  CAMPAIGN_TYPES,
+} from "@/lib/validation";
+
+export type ChannelValue = (typeof CAMPAIGN_CHANNELS)[number];
+export type CampaignTypeValue = (typeof CAMPAIGN_TYPES)[number];
+export type CampaignStatusValue = (typeof CAMPAIGN_STATUSES)[number];
+export type ActionTypeValue = "VISIT_WEBSITE" | "CALL_PHONE" | "QUICK_REPLY";
+export type AudienceFilterValue =
+  | "ALL_LEADS"
+  | "NEW_LEADS"
+  | "CONTACTED_LEADS"
+  | "QUALIFIED_LEADS"
+  | "PROPOSAL_LEADS"
+  | "WON_LEADS"
+  | "TAG_FILTER"
+  | "SELECTED_LEADS"
+  | "CUSTOM_LIST";
+
+export interface CampaignActionDraft {
+  id: string;
+  type: ActionTypeValue;
+  label: string;
+  url: string;
+}
+
+export interface CampaignBroadcastSummary {
+  id: string;
+  title?: string;
+  status: string;
+  channel: string;
+  subject?: string | null;
+  body?: string;
+  audienceFilter: string;
+  tags?: string[];
+  leadIds?: string[];
+  customContactsText?: string | null;
+  providerMode: string;
+  deviceSessionId?: string | null;
+  messageCategory?: string;
+  templateName: string | null;
+  templateLanguage?: string | null;
+  templateParams?: string[];
+  templateHeaderHasImage?: boolean;
+  mediaUrl?: string | null;
+  footerText?: string | null;
+  links?: Array<{ label: string; url: string }>;
+  delayMs?: number;
+  skipDuplicates?: boolean;
+  invalidCount?: number;
+  duplicateCount?: number;
+  lastError?: string | null;
+  recipientCount: number;
+  deliveredCount: number;
+  failedCount: number;
+  pendingCount: number;
+  scheduledAt: string | null;
+  sentAt: string | null;
+  createdAt?: string;
+}
+
+export interface CampaignLeadSummary {
+  id: string;
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  company: string | null;
+  sourceChannel: string;
+  stage: string;
+  estimatedValueCents: number;
+  createdAt: string;
+}
+
+export interface CampaignDailyMetric {
+  id: string;
+  date: string;
+  sentCount: number;
+  deliveredCount: number;
+  clickCount: number;
+  leadCount: number;
+  revenueCents: number;
+  spendCents: number;
+  impressionsCount: number;
+}
+
+export interface CampaignHubItem {
+  id: string;
+  name: string;
+  description: string | null;
+  channel: string;
+  type: string;
+  status: string;
+  mediaType?: string;
+  mediaUrl?: string | null;
+  footerText?: string | null;
+  actionsJson?: string | null;
+  budgetCents: number;
+  sentCount: number;
+  deliveredCount: number;
+  clickCount: number;
+  leadCount: number;
+  revenueCents: number;
+  scheduledAt: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+  broadcastCount?: number;
+  linkedLeadsCount?: number;
+  latestBroadcast?: CampaignBroadcastSummary | null;
+}
+
+export interface CampaignDetailRecord extends CampaignHubItem {
+  metricsDaily: CampaignDailyMetric[];
+  bulkMessages: CampaignBroadcastSummary[];
+  leads: CampaignLeadSummary[];
+}
+
+export interface MessagingCapabilitiesPayload {
+  channels: {
+    whatsappCloud: {
+      connected: boolean;
+      displayName: string | null;
+      phoneNumberId: string | null;
+      wabaId: string | null;
+      subscribedAt: string | null;
+      webhookOverrideUrl: string | null;
+    };
+    whatsappQrDevices: Array<{
+      id: string;
+      label: string;
+      phoneLabel: string | null;
+    }>;
+    smsTwilio: {
+      connected: boolean;
+      displayName: string | null;
+      hasAccountSid: boolean;
+      fromPhone: string | null;
+    };
+    emailSendgrid: {
+      connected: boolean;
+      displayName: string | null;
+      fromEmail: string | null;
+    };
+  };
+  audience: {
+    totalLeads: number;
+    withPhone: number;
+    withEmail: number;
+    byStage: Record<string, number>;
+    tags: string[];
+  };
+  limits: {
+    maxRecipients: number;
+  };
+}
+
+export interface AudiencePreviewResponse {
+  recipientCount: number;
+  invalidCount: number;
+  duplicateCount: number;
+  truncatedCount: number;
+  samples: Array<{
+    name: string;
+    target: string;
+    company: string | null;
+    renderedBody: string;
+    renderedSubject: string;
+  }>;
+}
+
+export interface MetaTemplateOption {
+  id: string;
+  name: string;
+  language: string;
+  category: string;
+  status: string;
+  bodyText: string;
+  footerText: string | null;
+  hasImageHeader: boolean;
+  variableCount: number;
+  buttons: Array<{ type: string; text: string; url?: string }>;
+}
+
+export interface CrmLeadOption {
+  id: string;
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  company: string | null;
+  stage: string;
+  tags: string;
+}
+
+export const MESSAGING_CHANNEL_SET = new Set<string>([
+  "WHATSAPP",
+  "SMS",
+  "EMAIL",
+]);
+
+export const SOCIAL_CHANNEL_SET = new Set<string>([
+  "INSTAGRAM",
+  "FACEBOOK",
+  "LINKEDIN",
+]);
+
+export const AD_CHANNEL_SET = new Set<string>(["META_ADS", "GOOGLE_ADS"]);
+
+export function isMessagingChannel(ch: string): boolean {
+  return MESSAGING_CHANNEL_SET.has(ch);
+}
+
+export function isSocialChannel(ch: string): boolean {
+  return SOCIAL_CHANNEL_SET.has(ch);
+}
+
+export function isAdChannel(ch: string): boolean {
+  return AD_CHANNEL_SET.has(ch);
+}
+
+export const CHANNEL_CATALOG: Array<{
+  value: ChannelValue;
+  label: string;
+  group: "MESSAGING" | "SOCIAL" | "ADS";
+  tagline: string;
+  jellyCard: string;
+  badgeColor: string;
+}> = [
+  {
+    value: "WHATSAPP",
+    label: "WhatsApp",
+    group: "MESSAGING",
+    tagline: "Templates, media & buttons via Cloud API or QR phone",
+    jellyCard: "jelly-card-mint",
+    badgeColor: "bg-emerald-100 text-emerald-800 border-emerald-200",
+  },
+  {
+    value: "EMAIL",
+    label: "Email",
+    group: "MESSAGING",
+    tagline: "Personalized campaigns via SendGrid / SMTP",
+    jellyCard: "jelly-card-violet",
+    badgeColor: "bg-violet-100 text-violet-800 border-violet-200",
+  },
+  {
+    value: "SMS",
+    label: "SMS",
+    group: "MESSAGING",
+    tagline: "Instant text blasts via Twilio SMS",
+    jellyCard: "jelly-card-sky",
+    badgeColor: "bg-sky-100 text-sky-800 border-sky-200",
+  },
+  {
+    value: "INSTAGRAM",
+    label: "Instagram",
+    group: "SOCIAL",
+    tagline: "Feed drops & visual stories linked to Social Studio",
+    jellyCard: "jelly-card-rose",
+    badgeColor: "bg-pink-100 text-pink-800 border-pink-200",
+  },
+  {
+    value: "FACEBOOK",
+    label: "Facebook",
+    group: "SOCIAL",
+    tagline: "Page posts & offers synced to Publish Calendar",
+    jellyCard: "jelly-card-sky",
+    badgeColor: "bg-blue-100 text-blue-800 border-blue-200",
+  },
+  {
+    value: "LINKEDIN",
+    label: "LinkedIn",
+    group: "SOCIAL",
+    tagline: "B2B launches & executive thought leadership",
+    jellyCard: "jelly-card-violet",
+    badgeColor: "bg-cyan-100 text-cyan-800 border-cyan-200",
+  },
+  {
+    value: "META_ADS",
+    label: "Meta Ads",
+    group: "ADS",
+    tagline: "Instagram & Facebook paid campaigns + tracking",
+    jellyCard: "jelly-card-amber",
+    badgeColor: "bg-indigo-100 text-indigo-800 border-indigo-200",
+  },
+  {
+    value: "GOOGLE_ADS",
+    label: "Google Ads",
+    group: "ADS",
+    tagline: "Search & display campaigns with ROI tracking",
+    jellyCard: "jelly-card-lime",
+    badgeColor: "bg-amber-100 text-amber-800 border-amber-200",
+  },
+];
+
+export const CHANNEL_LABEL_MAP: Record<string, string> = Object.fromEntries(
+  CHANNEL_CATALOG.map((c) => [c.value, c.label])
+);
+
+export const GOAL_OPTIONS: Array<{
+  value: CampaignTypeValue;
+  label: string;
+  desc: string;
+  emoji: string;
+  cardClass: string;
+}> = [
+  {
+    value: "PROMOTIONAL",
+    label: "Promotional Offer",
+    desc: "Flash sales, festive discounts & limited drops",
+    emoji: "🎁",
+    cardClass: "jelly-card-rose",
+  },
+  {
+    value: "MARKETING",
+    label: "Product Launch",
+    desc: "Announce new collections, features & releases",
+    emoji: "🚀",
+    cardClass: "jelly-card-violet",
+  },
+  {
+    value: "AWARENESS",
+    label: "Brand Awareness",
+    desc: "Stay top-of-mind with stories & highlights",
+    emoji: "✨",
+    cardClass: "jelly-card-amber",
+  },
+  {
+    value: "UTILITY",
+    label: "Utility & Reminder",
+    desc: "Booking reminders, renewals & service alerts",
+    emoji: "🔔",
+    cardClass: "jelly-card-mint",
+  },
+  {
+    value: "TRANSACTIONAL",
+    label: "Order & Follow-Up",
+    desc: "Post-purchase updates, quotes & confirmations",
+    emoji: "✅",
+    cardClass: "jelly-card-sky",
+  },
+];
+
+export const AUDIENCE_PRESETS: Array<{
+  value: AudienceFilterValue;
+  label: string;
+  desc: string;
+  stageKey?: string;
+}> = [
+  {
+    value: "ALL_LEADS",
+    label: "All CRM Leads",
+    desc: "Everyone in your workspace with a valid contact",
+  },
+  {
+    value: "NEW_LEADS",
+    label: "New Leads",
+    desc: "Fresh inquiries ready for first touch",
+    stageKey: "NEW",
+  },
+  {
+    value: "CONTACTED_LEADS",
+    label: "Contacted",
+    desc: "Warm follow-ups already engaged",
+    stageKey: "CONTACTED",
+  },
+  {
+    value: "QUALIFIED_LEADS",
+    label: "Qualified",
+    desc: "High-intent prospects close to buying",
+    stageKey: "QUALIFIED",
+  },
+  {
+    value: "PROPOSAL_LEADS",
+    label: "Proposal Sent",
+    desc: "Decision-stage buyers with open quotes",
+    stageKey: "PROPOSAL",
+  },
+  {
+    value: "WON_LEADS",
+    label: "Won Customers",
+    desc: "Repeat buyers & loyalty announcements",
+    stageKey: "WON",
+  },
+  {
+    value: "TAG_FILTER",
+    label: "By CRM Tags",
+    desc: "Match leads tagged VIP, festive, retail, etc.",
+  },
+  {
+    value: "SELECTED_LEADS",
+    label: "Pick Specific Leads",
+    desc: "Hand-select contacts from your CRM list",
+  },
+  {
+    value: "CUSTOM_LIST",
+    label: "Paste / Upload CSV",
+    desc: "Send to an ad-hoc phone or email list",
+  },
+];
+
+export const AUDIENCE_FILTER_LABEL: Record<string, string> = Object.fromEntries(
+  AUDIENCE_PRESETS.map((a) => [a.value, a.label])
+);
+
+export const STUDIO_MEDIA_PRESETS = [
+  {
+    id: "festive",
+    label: "Festive Jewellery",
+    src: "/images/campaign-festive-jewellery.jpg",
+  },
+  {
+    id: "product",
+    label: "Product Launch",
+    src: "/images/campaign-product-launch.jpg",
+  },
+];
+
+export const EMOJI_PALETTE = [
+  "✨",
+  "🎉",
+  "🛍️",
+  "💎",
+  "🔥",
+  "🚀",
+  "💜",
+  "👋",
+  "🎁",
+  "⚡",
+  "🌟",
+  "✅",
+];
+
+export const STATUS_CARD_TINT: Record<string, string> = {
+  DRAFT: "jelly-card-violet",
+  SCHEDULED: "jelly-card-amber",
+  ACTIVE: "jelly-card-mint",
+  PAUSED: "jelly-card-rose",
+  COMPLETED: "jelly-card-sky",
+};
+
+export function parseCampaignActions(
+  actionsJson: string | null | undefined
+): CampaignActionDraft[] {
+  if (!actionsJson) return [];
+  try {
+    const parsed = JSON.parse(actionsJson) as Array<{
+      type?: string;
+      label?: string;
+      url?: string;
+    }>;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && typeof item.label === "string" && item.label.trim())
+      .slice(0, 3)
+      .map((item, idx) => ({
+        id: `action-${idx + 1}`,
+        type:
+          item.type === "CALL_PHONE" || item.type === "QUICK_REPLY"
+            ? item.type
+            : "VISIT_WEBSITE",
+        label: item.label!.trim(),
+        url: typeof item.url === "string" ? item.url.trim() : "",
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function getDefaultScheduleLocalInputs(timezone: string): {
+  date: string;
+  time: string;
+} {
+  const future = new Date(Date.now() + 2 * 60 * 60 * 1000);
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(future);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+    const hh = get("hour") === "24" ? "00" : get("hour");
+    return {
+      date: `${get("year")}-${get("month")}-${get("day")}`,
+      time: `${hh}:${get("minute")}`,
+    };
+  } catch {
+    return {
+      date: future.toISOString().slice(0, 10),
+      time: "10:00",
+    };
+  }
+}
+
+export function convertLocalDateTimeToIso(
+  dateStr: string,
+  timeStr: string,
+  timezone: string
+): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || !/^\d{2}:\d{2}$/.test(timeStr)) {
+    return null;
+  }
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const [hh, mm] = timeStr.split(":").map(Number);
+  const utcGuess = Date.UTC(y, m - 1, d, hh, mm, 0);
+
+  try {
+    // Compute the offset between UTC and target timezone at utcGuess
+    const fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
+    const parts = fmt.formatToParts(new Date(utcGuess));
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? "0");
+    const tzAsUtc = Date.UTC(
+      get("year"),
+      get("month") - 1,
+      get("day"),
+      get("hour") === 24 ? 0 : get("hour"),
+      get("minute"),
+      get("second")
+    );
+    const offsetMs = tzAsUtc - utcGuess;
+    return new Date(utcGuess - offsetMs).toISOString();
+  } catch {
+    return new Date(utcGuess).toISOString();
+  }
+}
+
+export function isoToLocalDateTimeInputs(
+  iso: string | null | undefined,
+  timezone: string
+): { date: string; time: string } | null {
+  if (!iso) return null;
+  const dt = new Date(iso);
+  if (!Number.isFinite(dt.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(dt);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+    const hh = get("hour") === "24" ? "00" : get("hour");
+    return {
+      date: `${get("year")}-${get("month")}-${get("day")}`,
+      time: `${hh}:${get("minute")}`,
+    };
+  } catch {
+    return { date: dt.toISOString().slice(0, 10), time: dt.toISOString().slice(11, 16) };
+  }
+}

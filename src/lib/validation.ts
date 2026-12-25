@@ -226,6 +226,78 @@ export const campaignEventSchema = z.object({
   impressionsCount: z.number().int().min(0).max(100_000_000).optional().default(0),
 });
 
+export const campaignLaunchModeSchema = z.enum(["DRAFT", "SCHEDULE", "SEND_NOW"]);
+
+export const campaignLaunchSchema = z.object({
+  campaignId: z.string().trim().min(1).max(64).optional().nullable(),
+  mode: campaignLaunchModeSchema.default("DRAFT"),
+  name: z.string().trim().min(2, "Campaign name is required.").max(140),
+  channel: z.enum(CAMPAIGN_CHANNELS),
+  type: z.enum(CAMPAIGN_TYPES),
+  budgetCents: z.number().int().min(0).max(1_000_000_000_000).optional().default(0),
+  description: z.string().trim().max(5000).optional().default(""),
+  subject: z.string().trim().max(200).optional().nullable(),
+  footerText: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .nullable()
+    .transform((v) => (!v ? undefined : v)),
+  mediaType: z.enum(CAMPAIGN_MEDIA_TYPES).optional().default("NONE"),
+  mediaUrl: campaignMediaUrlSchema,
+  actions: z.array(campaignActionSchema).max(3).optional().default([]),
+  scheduledAt: z.string().datetime().optional().nullable(),
+  // Audience & execution config (used for WHATSAPP, SMS, EMAIL)
+  audienceFilter: z
+    .enum([
+      "ALL_LEADS",
+      "NEW_LEADS",
+      "CONTACTED_LEADS",
+      "QUALIFIED_LEADS",
+      "PROPOSAL_LEADS",
+      "WON_LEADS",
+      "TAG_FILTER",
+      "SELECTED_LEADS",
+      "CUSTOM_LIST",
+    ])
+    .optional()
+    .default("ALL_LEADS"),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).optional().default([]),
+  leadIds: z.array(z.string().trim().min(1).max(64)).max(500).optional().default([]),
+  customContactsText: z.string().max(120_000).optional().nullable(),
+  skipDuplicates: z.boolean().optional().default(true),
+  providerMode: z.enum(["AUTO", "CLOUD_API", "QR_DEVICE"]).optional().default("AUTO"),
+  deviceSessionId: z.string().trim().max(80).optional().nullable(),
+  messageCategory: z.enum(["MARKETING", "UTILITY"]).optional().default("MARKETING"),
+  templateName: z
+    .string()
+    .trim()
+    .max(120)
+    .regex(/^[a-z0-9_]*$/i, "Template name can only contain letters, numbers, and underscores.")
+    .optional()
+    .nullable()
+    .transform((v) => (v ? v : null)),
+  templateLanguage: z.string().trim().max(20).optional().nullable(),
+  templateParams: z.array(z.string().max(400)).max(15).optional().default([]),
+  templateHeaderHasImage: z.boolean().optional().default(false),
+  delayMs: z.number().int().min(0).max(10_000).optional(),
+  // Optional handoff links for non-messaging channels
+  createLinkedSocialPost: z.boolean().optional().default(false),
+  createLinkedAd: z.boolean().optional().default(false),
+});
+
+export const campaignLifecycleActionSchema = z.object({
+  action: z.enum(["pause", "resume", "complete", "duplicate", "retry_failed"]),
+});
+
+export const campaignAiCopySchema = z.object({
+  name: z.string().trim().max(140).optional().default(""),
+  channel: z.enum(CAMPAIGN_CHANNELS),
+  type: z.enum(CAMPAIGN_TYPES),
+  prompt: z.string().trim().min(2, "Describe your offer or goal.").max(600),
+});
+
 export const SOCIAL_POST_TYPES = ["POST", "REEL", "CAROUSEL", "STORY"] as const;
 export const SOCIAL_MEDIA_TYPES = ["NONE", "IMAGE", "VIDEO"] as const;
 

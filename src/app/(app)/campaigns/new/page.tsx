@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { CreateCampaignStudio } from "@/components/CreateCampaignStudio";
+import { CampaignWizard } from "@/components/campaigns/CampaignWizard";
 
 export default function NewCampaignPage() {
-  return <CreateCampaignStudio />;
+  return <CampaignWizard mode="create" />;
 }

@@ -5,6 +5,7 @@ import {
   withProtectedRoute,
   writeAuditLog,
 } from "@/lib/auth";
+import { decodeBulkMeta } from "@/lib/bulk-messaging";
 import { apiOk } from "@/lib/security";
 import { campaignCreateSchema } from "@/lib/validation";
 
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest) {
       ? Math.min(Math.max(1, limitParam), 100)
       : 50;
 
-    const campaigns = await prisma.campaign.findMany({
+    const rawCampaigns = await prisma.campaign.findMany({
       where: {
         userId: user.id,
         ...(status && status !== "ALL" ? { status } : {}),
@@ -34,6 +35,56 @@ export async function GET(request: NextRequest) {
       },
       orderBy: { createdAt: "desc" },
       take: limit,
+      include: {
+        bulkMessages: {
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: {
+            id: true,
+            status: true,
+            channel: true,
+            audienceFilter: true,
+            recipientCount: true,
+            deliveredCount: true,
+            failedCount: true,
+            scheduledAt: true,
+            sentAt: true,
+          },
+        },
+        _count: {
+          select: {
+            bulkMessages: true,
+            leads: true,
+          },
+        },
+      },
+    });
+
+    const campaigns = rawCampaigns.map(({ bulkMessages, _count, ...camp }) => {
+      const latest = bulkMessages[0] ?? null;
+      const latestMeta = latest ? decodeBulkMeta(latest.audienceFilter) : null;
+      return {
+        ...camp,
+        broadcastCount: _count.bulkMessages,
+        linkedLeadsCount: _count.leads,
+        latestBroadcast: latest
+          ? {
+              id: latest.id,
+              status: latest.status,
+              channel: latest.channel,
+              audienceFilter: latestMeta?.filter ?? "ALL_LEADS",
+              providerMode: latestMeta?.providerMode ?? "AUTO",
+              templateName: latestMeta?.templateName ?? null,
+              recipientCount: latest.recipientCount,
+              deliveredCount: latest.deliveredCount,
+              failedCount: latest.failedCount,
+              pendingCount:
+                latestMeta?.recipients.filter((r) => r.status === "PENDING").length ?? 0,
+              scheduledAt: latest.scheduledAt ? latest.scheduledAt.toISOString() : null,
+              sentAt: latest.sentAt ? latest.sentAt.toISOString() : null,
+            }
+          : null,
+      };
     });
 
     return apiOk({ campaigns });

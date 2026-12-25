@@ -13,6 +13,7 @@ import {
   Eye,
   MoreHorizontal,
   MousePointerClick,
+  Pencil,
   Send,
   Sparkles,
   Target,
@@ -799,14 +800,13 @@ export function DashboardClient({
                         </td>
                         <td className="relative whitespace-nowrap py-2 pl-1 text-right">
                           <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
+                            <Link
+                              href={`/campaigns/${camp.id}`}
                               title="View campaign details"
-                              onClick={() => setDetailCampaign(camp)}
                               className="jelly-btn-icon cursor-pointer rounded-full p-1.5 text-violet-700"
                             >
                               <Eye className="h-4 w-4" />
-                            </button>
+                            </Link>
                             <button
                               type="button"
                               title="More actions"
@@ -822,6 +822,14 @@ export function DashboardClient({
                           </div>
                           {openMenuId === camp.id && (
                             <div className="jelly-surface absolute right-0 top-10 z-20 w-44 rounded-[20px] p-1.5 text-left backdrop-blur-md">
+                              <Link
+                                href={`/campaigns/${camp.id}/edit`}
+                                onClick={() => setOpenMenuId(null)}
+                                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-violet-50 hover:text-violet-700"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                <span>Edit in Studio</span>
+                              </Link>
                               <button
                                 type="button"
                                 onClick={() => {

@@ -5,6 +5,7 @@ import {
   withProtectedRoute,
   writeAuditLog,
 } from "@/lib/auth";
+import { decodeBulkMeta } from "@/lib/bulk-messaging";
 import { apiError, apiOk } from "@/lib/security";
 import { campaignUpdateSchema } from "@/lib/validation";
 
@@ -20,6 +21,31 @@ export async function GET(request: NextRequest, context: RouteParams) {
           orderBy: { date: "asc" },
           take: 90,
         },
+        bulkMessages: {
+          orderBy: { createdAt: "desc" },
+          take: 20,
+        },
+        leads: {
+          orderBy: { createdAt: "desc" },
+          take: 50,
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            company: true,
+            sourceChannel: true,
+            stage: true,
+            estimatedValueCents: true,
+            createdAt: true,
+          },
+        },
+        _count: {
+          select: {
+            leads: true,
+            bulkMessages: true,
+          },
+        },
       },
     });
 
@@ -27,7 +53,53 @@ export async function GET(request: NextRequest, context: RouteParams) {
       return apiError("Campaign not found.", 404);
     }
 
-    return apiOk({ campaign });
+    const { bulkMessages, _count, ...rest } = campaign;
+    const serializedBroadcasts = bulkMessages.map((bm) => {
+      const meta = decodeBulkMeta(bm.audienceFilter);
+      return {
+        id: bm.id,
+        title: bm.title,
+        channel: bm.channel,
+        subject: bm.subject,
+        body: bm.body,
+        status: bm.status,
+        recipientCount: bm.recipientCount,
+        deliveredCount: bm.deliveredCount,
+        failedCount: bm.failedCount,
+        pendingCount: meta.recipients.filter((r) => r.status === "PENDING").length,
+        scheduledAt: bm.scheduledAt ? bm.scheduledAt.toISOString() : null,
+        sentAt: bm.sentAt ? bm.sentAt.toISOString() : null,
+        createdAt: bm.createdAt.toISOString(),
+        audienceFilter: meta.filter,
+        tags: meta.tags ?? [],
+        leadIds: meta.leadIds ?? [],
+        customContactsText: meta.customContactsText ?? null,
+        providerMode: meta.providerMode,
+        deviceSessionId: meta.deviceSessionId ?? null,
+        messageCategory: meta.messageCategory || "MARKETING",
+        templateName: meta.templateName ?? null,
+        templateLanguage: meta.templateLanguage ?? null,
+        templateParams: meta.templateParams ?? [],
+        templateHeaderHasImage: Boolean(meta.templateHeaderHasImage),
+        mediaUrl: meta.mediaUrl ?? null,
+        footerText: meta.footerText ?? null,
+        links: meta.links ?? [],
+        delayMs: meta.delayMs,
+        skipDuplicates: meta.skipDuplicates,
+        invalidCount: meta.invalidCount ?? 0,
+        duplicateCount: meta.duplicateCount ?? 0,
+        lastError: meta.lastError ?? null,
+      };
+    });
+
+    return apiOk({
+      campaign: {
+        ...rest,
+        linkedLeadsCount: _count.leads,
+        broadcastCount: _count.bulkMessages,
+        bulkMessages: serializedBroadcasts,
+      },
+    });
   });
 }
 
