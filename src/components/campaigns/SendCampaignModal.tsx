@@ -138,10 +138,14 @@ export function SendCampaignModal({
           const cap = (await capRes.json()) as MessagingCapabilitiesPayload;
           setCapabilities(cap);
           if (cap.channels.whatsappQrDevices.length > 0) {
-            setDeviceSessionId((cur) => cur || cap.channels.whatsappQrDevices[0].id);
+            const preferredDev = campaign.metaTemplate?.deviceSessionId;
+            const matchedDev = cap.channels.whatsappQrDevices.find((d) => d.id === preferredDev);
+            setDeviceSessionId(matchedDev?.id || cap.channels.whatsappQrDevices[0].id);
           }
-          // Default to QR if template isn't approved or Cloud API isn't connected
-          if (
+          const savedMode = campaign.metaTemplate?.providerMode;
+          if (savedMode === "QR_DEVICE" && cap.channels.whatsappQrDevices.length > 0) {
+            setChannelMode("QR_DEVICE");
+          } else if (
             (!isApproved || !cap.channels.whatsappCloud.connected) &&
             cap.channels.whatsappQrDevices.length > 0
           ) {

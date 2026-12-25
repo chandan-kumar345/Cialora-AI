@@ -19,11 +19,13 @@ import {
   Italic,
   List,
   Loader2,
+  MessageCircle,
   Phone,
   Plus,
   Rocket,
   Save,
   ShieldCheck,
+  Smartphone,
   Smile,
   Sparkles,
   Strikethrough,
@@ -164,6 +166,8 @@ export function CampaignWizard({
   const [name, setName] = useState("");
   const [type, setType] = useState<CampaignTypeValue>("PROMOTIONAL");
   const [channel, setChannel] = useState<ChannelValue>("WHATSAPP");
+  const [providerMode, setProviderMode] = useState<"CLOUD_API" | "QR_DEVICE">("CLOUD_API");
+  const [deviceSessionId, setDeviceSessionId] = useState<string>("");
   const [budgetMajor, setBudgetMajor] = useState("0");
 
   // Step 2: Creative & Meta Template
@@ -238,13 +242,25 @@ export function CampaignWizard({
     fetch("/api/messaging/capabilities", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (active && data) setCapabilities(data as MessagingCapabilitiesPayload);
+        if (!active || !data) return;
+        const cap = data as MessagingCapabilitiesPayload;
+        setCapabilities(cap);
+        if (cap.channels.whatsappQrDevices.length > 0) {
+          setDeviceSessionId((cur) => cur || cap.channels.whatsappQrDevices[0].id);
+        }
+        if (
+          mode === "create" &&
+          !cap.channels.whatsappCloud.connected &&
+          cap.channels.whatsappQrDevices.length > 0
+        ) {
+          setProviderMode("QR_DEVICE");
+        }
       })
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, []);
+  }, [mode]);
 
   // Load existing campaign when editing
   useEffect(() => {
@@ -286,6 +302,14 @@ export function CampaignWizard({
           if (camp.metaTemplate.language) setTemplateLanguage(camp.metaTemplate.language);
           if (camp.metaTemplate.category === "UTILITY" || camp.metaTemplate.category === "MARKETING") {
             setMessageCategory(camp.metaTemplate.category);
+          }
+          if (camp.metaTemplate.providerMode === "QR_DEVICE") {
+            setProviderMode("QR_DEVICE");
+          } else if (camp.metaTemplate.providerMode === "CLOUD_API") {
+            setProviderMode("CLOUD_API");
+          }
+          if (camp.metaTemplate.deviceSessionId) {
+            setDeviceSessionId(camp.metaTemplate.deviceSessionId);
           }
         }
         const latestBm = camp.bulkMessages?.[0];
@@ -635,6 +659,11 @@ export function CampaignWizard({
           mediaUrl: mediaType === "IMAGE" && mediaUrl ? mediaUrl : undefined,
           actions: cleanedActions,
           messageCategory,
+          providerMode: isWhatsApp ? providerMode : "AUTO",
+          deviceSessionId:
+            isWhatsApp && providerMode === "QR_DEVICE"
+              ? deviceSessionId || null
+              : null,
           templateName: isWhatsApp ? derivedTemplateSlug : null,
           templateLanguage: isWhatsApp ? templateLanguage : null,
           createLinkedSocialPost: isSocial ? createLinkedSocialPost : false,
@@ -666,6 +695,9 @@ export function CampaignWizard({
   const smsStats = useMemo(() => computeSmsSegments(description), [description]);
   const senderStatus = channelStatusInfo(channel);
   const cloudConnected = Boolean(capabilities?.channels.whatsappCloud.connected);
+  const qrDevices = capabilities?.channels.whatsappQrDevices ?? [];
+  const usingQrChannel = isWhatsApp && providerMode === "QR_DEVICE";
+  const selectedQrDevice = qrDevices.find((d) => d.id === deviceSessionId) ?? qrDevices[0] ?? null;
   const usingDataUrlMedia = mediaType === "IMAGE" && mediaUrl.startsWith("data:");
   const budgetMinorPreview = (() => {
     const num = Number(budgetMajor || "0");
@@ -679,14 +711,26 @@ export function CampaignWizard({
       detail: name.trim() || "Missing name",
     },
     {
-      label: isWhatsApp ? "Meta Cloud API connection" : "Channel sender",
-      ok: !isWhatsApp || cloudConnected,
+      label: isWhatsApp
+        ? usingQrChannel
+          ? "Selected Linked QR Phone"
+          : "Meta Cloud API connection"
+        : "Channel sender",
+      ok: !isWhatsApp || (usingQrChannel ? Boolean(selectedQrDevice) : cloudConnected),
       detail: isWhatsApp
-        ? cloudConnected
-          ? "Connected — ready for Meta template review"
-          : "Not connected (you can still save as draft or send via QR Phone)"
+        ? usingQrChannel
+          ? selectedQrDevice
+            ? `${selectedQrDevice.label}${selectedQrDevice.phoneLabel ? ` (${selectedQrDevice.phoneLabel})` : ""} · Free, no Meta review needed`
+            : "No QR phone linked"
+          : cloudConnected
+            ? `${capabilities?.channels.whatsappCloud.displayName || "Official Cloud API"} · Ready for Meta review`
+            : "Not connected (connect under Integrations)"
         : senderStatus.badge,
-      href: !isWhatsApp ? senderStatus.setupHref : cloudConnected ? undefined : "/integrations",
+      href: !isWhatsApp
+        ? senderStatus.setupHref
+        : usingQrChannel
+          ? selectedQrDevice ? undefined : "/automation"
+          : cloudConnected ? undefined : "/integrations",
     },
     {
       label: "Message creative",
@@ -696,12 +740,12 @@ export function CampaignWizard({
         : "Add message copy or generate with AI",
     },
     {
-      label: isWhatsApp ? "Meta Header Image" : "Media attachment",
-      ok: mediaType === "NONE" || !usingDataUrlMedia || !isWhatsApp,
+      label: isWhatsApp ? "Header image" : "Media attachment",
+      ok: mediaType === "NONE" || !usingDataUrlMedia || !isWhatsApp || usingQrChannel,
       detail:
         mediaType === "NONE"
-          ? "Text-only template"
-          : usingDataUrlMedia && isWhatsApp
+          ? "Text-only message"
+          : usingDataUrlMedia && isWhatsApp && !usingQrChannel
             ? "Use a public HTTPS image URL for Meta review"
             : "Image ready",
     },
@@ -969,6 +1013,131 @@ export function CampaignWizard({
                   </div>
                 ))}
               </div>
+
+              {/* Explicit WhatsApp Channel Picker (shown when WhatsApp is selected) */}
+              {isWhatsApp && (
+                <div className="jelly-card-mint space-y-3 rounded-[24px] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="block text-xs font-extrabold uppercase tracking-wider text-emerald-950">
+                        Select WhatsApp Channel
+                      </span>
+                      <p className="text-[11px] text-emerald-900/80">
+                        Pick your Official WhatsApp Cloud API number or a paired Linked QR phone.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {/* Official Cloud API option */}
+                    <button
+                      type="button"
+                      onClick={() => setProviderMode("CLOUD_API")}
+                      className={`flex cursor-pointer flex-col gap-1.5 rounded-[20px] border-2 bg-white/90 p-3.5 text-left transition ${
+                        providerMode === "CLOUD_API"
+                          ? "border-emerald-600 ring-2 ring-emerald-500/35 shadow-sm"
+                          : "border-white hover:border-emerald-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                          <MessageCircle className="h-4 w-4 text-emerald-600" />
+                          <span>Official WhatsApp Cloud API</span>
+                        </span>
+                        {providerMode === "CLOUD_API" && (
+                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white">
+                            <Check className="h-3 w-3" strokeWidth={3} />
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-slate-600">
+                        {cloudConnected
+                          ? capabilities?.channels.whatsappCloud.displayName ||
+                            `Connected (${capabilities?.channels.whatsappCloud.phoneNumberId || "WABA"})`
+                          : "Not connected yet — connect under Integrations"}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            cloudConnected
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {cloudConnected ? "Connected" : "Setup needed"}
+                        </span>
+                        <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-700">
+                          Meta Approval + Wallet Billing
+                        </span>
+                      </div>
+                    </button>
+
+                    {/* Linked QR Phones */}
+                    {qrDevices.length > 0 ? (
+                      qrDevices.map((dev) => {
+                        const selected =
+                          providerMode === "QR_DEVICE" &&
+                          (deviceSessionId === dev.id || (!deviceSessionId && qrDevices[0]?.id === dev.id));
+                        return (
+                          <button
+                            key={dev.id}
+                            type="button"
+                            onClick={() => {
+                              setProviderMode("QR_DEVICE");
+                              setDeviceSessionId(dev.id);
+                            }}
+                            className={`flex cursor-pointer flex-col gap-1.5 rounded-[20px] border-2 bg-white/90 p-3.5 text-left transition ${
+                              selected
+                                ? "border-sky-600 ring-2 ring-sky-500/35 shadow-sm"
+                                : "border-white hover:border-sky-200"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                                <Smartphone className="h-4 w-4 text-sky-600" />
+                                <span className="truncate">{dev.label}</span>
+                              </span>
+                              {selected && (
+                                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sky-600 text-white">
+                                  <Check className="h-3 w-3" strokeWidth={3} />
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] text-slate-600">
+                              {dev.phoneLabel || "Linked WhatsApp Phone"}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                                Connected QR
+                              </span>
+                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                                Free · No Meta review
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <Link
+                        href="/automation"
+                        className="flex flex-col justify-between gap-1.5 rounded-[20px] border-2 border-dashed border-emerald-300 bg-white/60 p-3.5 text-left transition hover:bg-white"
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
+                          <Smartphone className="h-4 w-4 text-sky-600" />
+                          <span>Pair a WhatsApp QR Phone</span>
+                        </span>
+                        <span className="text-[11px] text-slate-600">
+                          No QR phone linked yet. Open Automation → Connect WhatsApp to link one.
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-sky-700">
+                          <span>Connect QR Phone</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </span>
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              )}
 
               <div className="jelly-card-violet flex flex-col gap-3 rounded-[24px] p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -1479,11 +1648,17 @@ export function CampaignWizard({
             <div className="jelly-surface space-y-5 p-5 sm:p-7">
               <div>
                 <h2 className="jelly-text-display text-xl text-slate-900">
-                  {isWhatsApp ? "Submit to Meta Message Templates" : "Review & Save Campaign"}
+                  {isWhatsApp
+                    ? usingQrChannel
+                      ? "Review & Save QR WhatsApp Campaign"
+                      : "Submit to Meta Message Templates"
+                    : "Review & Save Campaign"}
                 </h2>
                 <p className="text-xs font-medium text-slate-600">
                   {isWhatsApp
-                    ? "We do not ask who to send to yet! First submit your template for Meta review. Once Approved, click Send Campaign to choose a WhatsApp channel, enter numbers / CRM / groups, and pay per delivered message from your Wallet."
+                    ? usingQrChannel
+                      ? "QR Phone campaigns don't need Meta approval. Save now and pick Enter Numbers, CRM, or Groups to send directly."
+                      : "We do not ask who to send to yet! First submit your template for Meta review. Once Approved, click Send Campaign to choose a WhatsApp channel, enter numbers / CRM / groups, and pay per delivered message from your Wallet."
                     : "Verify your campaign summary before activating or saving as draft."}
                 </p>
               </div>
@@ -1613,19 +1788,27 @@ export function CampaignWizard({
                   <button
                     type="button"
                     disabled={saving}
-                    onClick={() => handleSubmit(isWhatsApp ? "SUBMIT_META" : "DRAFT")}
+                    onClick={() =>
+                      handleSubmit(
+                        isWhatsApp && !usingQrChannel ? "SUBMIT_META" : "DRAFT"
+                      )
+                    }
                     className="jelly-pill-mint inline-flex cursor-pointer items-center gap-2 rounded-full px-7 py-2.5 text-xs sm:text-sm disabled:opacity-60"
                   >
-                    {saving && savingMode === "SUBMIT_META" ? (
+                    {saving && (savingMode === "SUBMIT_META" || savingMode === "DRAFT") ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
                       <Rocket className="h-4 w-4" />
                     )}
                     <span>
                       {isWhatsApp
-                        ? saving
-                          ? "Submitting to Meta..."
-                          : "Submit to Meta for Approval"
+                        ? usingQrChannel
+                          ? saving
+                            ? "Saving..."
+                            : "Save QR Campaign"
+                          : saving
+                            ? "Submitting to Meta..."
+                            : "Submit to Meta for Approval"
                         : saving
                           ? "Saving..."
                           : "Save Campaign"}

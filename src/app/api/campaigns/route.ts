@@ -67,6 +67,8 @@ export async function GET(request: NextRequest) {
         language: string;
         category: string;
         status: string;
+        providerMode: string;
+        deviceSessionId: string | null;
         rejectionReason: string | null;
         hasImageHeader: boolean;
         variableCount: number;
@@ -89,6 +91,8 @@ export async function GET(request: NextRequest) {
             language: m.templateLanguage || "en_US",
             category: m.messageCategory || "MARKETING",
             status: m.metaTemplateStatus || "NOT_SUBMITTED",
+            providerMode: m.providerMode || "AUTO",
+            deviceSessionId: m.deviceSessionId ?? null,
             rejectionReason: m.metaRejectionReason ?? null,
             hasImageHeader: Boolean(m.templateHeaderHasImage),
             variableCount: m.templateParams?.length ?? 0,

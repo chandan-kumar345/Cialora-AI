@@ -70,6 +70,8 @@ export interface CampaignMetaTemplateInfo {
   language: string;
   category: string;
   status: string;
+  providerMode?: "AUTO" | "CLOUD_API" | "QR_DEVICE" | string;
+  deviceSessionId?: string | null;
   rejectionReason: string | null;
   hasImageHeader: boolean;
   variableCount: number;

@@ -61,6 +61,8 @@ export async function GET(request: NextRequest, context: RouteParams) {
       language: string;
       category: string;
       status: string;
+      providerMode: string;
+      deviceSessionId: string | null;
       rejectionReason: string | null;
       hasImageHeader: boolean;
       variableCount: number;
@@ -80,6 +82,8 @@ export async function GET(request: NextRequest, context: RouteParams) {
           language: meta.templateLanguage || "en_US",
           category: meta.messageCategory || "MARKETING",
           status: meta.metaTemplateStatus || "NOT_SUBMITTED",
+          providerMode: meta.providerMode || "AUTO",
+          deviceSessionId: meta.deviceSessionId ?? null,
           rejectionReason: meta.metaRejectionReason ?? null,
           hasImageHeader: Boolean(meta.templateHeaderHasImage),
           variableCount: meta.templateParams?.length ?? 0,
