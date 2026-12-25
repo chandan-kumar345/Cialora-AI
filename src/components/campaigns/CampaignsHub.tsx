@@ -30,10 +30,14 @@ import {
 } from "lucide-react";
 import { SendCampaignModal } from "@/components/campaigns/SendCampaignModal";
 import {
+  AD_SYNC_BADGE,
   CampaignHubItem,
   CHANNEL_LABEL_MAP,
   META_STATUS_BADGE,
+  SOCIAL_STATUS_BADGE,
   STATUS_CARD_TINT,
+  isAdChannel,
+  isSocialChannel,
 } from "@/components/campaigns/types";
 import { CampaignThumbnail } from "@/components/CampaignModals";
 import {
@@ -194,6 +198,57 @@ export function CampaignsHub() {
     }
   };
 
+  const handlePublishSocial = async (camp: CampaignHubItem) => {
+    const postId = camp.linkedSocialPost?.id;
+    if (!postId) {
+      router.push(`/campaigns/${camp.id}/edit`);
+      return;
+    }
+    setSyncingId(camp.id);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/social/dispatch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ postId }),
+      });
+      const data = await res.json();
+      const detail = data.details?.[0];
+      if (!res.ok) {
+        setNotice({ type: "err", text: data.error ?? "Could not publish post." });
+      } else if (detail?.outcome === "published") {
+        setNotice({ type: "ok", text: `Published "${camp.name}" to ${CHANNEL_LABEL_MAP[camp.channel] ?? camp.channel}!` });
+      } else if (detail?.outcome === "processing") {
+        setNotice({ type: "ok", text: detail.reason || "Media processing — will go live shortly." });
+      } else {
+        setNotice({ type: "err", text: detail?.reason || "Could not publish — check account connection in Integrations." });
+      }
+      await loadData();
+    } finally {
+      setSyncingId(null);
+    }
+  };
+
+  const handleSyncAd = async (camp: CampaignHubItem) => {
+    setSyncingId(camp.id);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/ads/sync", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setNotice({ type: "err", text: data.error ?? "Could not sync ad insights." });
+      } else {
+        setNotice({
+          type: "ok",
+          text: `Synced ${data.synced ?? 0} live ad(s)${data.google?.message ? ` · ${data.google.message}` : "."}`,
+        });
+      }
+      await loadData();
+    } finally {
+      setSyncingId(null);
+    }
+  };
+
   const handleLifecycle = async (
     id: string,
     action: "pause" | "resume" | "complete" | "duplicate"
@@ -281,6 +336,64 @@ export function CampaignsHub() {
           className="jelly-btn-rose inline-flex flex-1 items-center justify-center gap-1.5 rounded-full py-2.5 text-xs"
         >
           <span>Edit &amp; Resubmit</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+      );
+    }
+    if (isSocialChannel(camp.channel)) {
+      const sp = camp.linkedSocialPost;
+      if (!sp || sp.status === "DRAFT" || sp.status === "FAILED") {
+        return (
+          <button
+            type="button"
+            disabled={syncingId === camp.id}
+            onClick={() => handlePublishSocial(camp)}
+            className="jelly-pill-mint inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full py-2.5 text-xs"
+          >
+            {syncingId === camp.id ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Send className="h-3.5 w-3.5" />
+            )}
+            <span>{sp ? (sp.status === "FAILED" ? "Retry Publish" : "Publish Now") : "Setup Post"}</span>
+          </button>
+        );
+      }
+      return (
+        <Link
+          href={`/campaigns/${camp.id}`}
+          className="jelly-pill-active inline-flex flex-1 items-center justify-center gap-1.5 rounded-full py-2.5 text-xs text-white"
+        >
+          <span>{sp.status === "SCHEDULED" ? "Manage Schedule" : "View Post Stats"}</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+      );
+    }
+    if (isAdChannel(camp.channel)) {
+      const ad = camp.linkedAd;
+      if (ad?.metaCampaignId) {
+        return (
+          <button
+            type="button"
+            disabled={syncingId === camp.id}
+            onClick={() => handleSyncAd(camp)}
+            className="jelly-pill inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full py-2.5 text-xs"
+          >
+            {syncingId === camp.id ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5 text-violet-600" />
+            )}
+            <span>Sync Insights</span>
+          </button>
+        );
+      }
+      return (
+        <Link
+          href={`/campaigns/${camp.id}`}
+          className="jelly-btn-violet inline-flex flex-1 items-center justify-center gap-1.5 rounded-full py-2.5 text-xs text-white"
+        >
+          <span>Manage Ad ROI</span>
           <ArrowRight className="h-3.5 w-3.5" />
         </Link>
       );
@@ -565,20 +678,42 @@ export function CampaignsHub() {
       ) : viewMode === "grid" ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((camp) => {
+            const isSocial = isSocialChannel(camp.channel);
+            const isAd = isAdChannel(camp.channel);
+            const sp = camp.linkedSocialPost;
+            const ad = camp.linkedAd;
             const cardTint =
-              camp.metaTemplate?.status === "APPROVED"
+              isSocial && sp?.status === "PUBLISHED"
                 ? "jelly-card-mint"
-                : camp.metaTemplate?.status === "PENDING"
+                : isSocial && sp?.status === "SCHEDULED"
                   ? "jelly-card-amber"
-                  : camp.metaTemplate?.status === "REJECTED"
+                  : isSocial && sp?.status === "FAILED"
                     ? "jelly-card-rose"
-                    : STATUS_CARD_TINT[camp.status] ?? "jelly-card-violet";
+                    : isAd && ad?.syncStatus === "LIVE"
+                      ? "jelly-card-mint"
+                      : isAd && ad?.syncStatus === "ERROR"
+                        ? "jelly-card-rose"
+                        : camp.metaTemplate?.status === "APPROVED"
+                          ? "jelly-card-mint"
+                          : camp.metaTemplate?.status === "PENDING"
+                            ? "jelly-card-amber"
+                            : camp.metaTemplate?.status === "REJECTED"
+                              ? "jelly-card-rose"
+                              : STATUS_CARD_TINT[camp.status] ?? "jelly-card-violet";
             const metaBadge =
               camp.channel === "WHATSAPP"
                 ? META_STATUS_BADGE[camp.metaTemplate?.status || "NOT_SUBMITTED"] ??
                   META_STATUS_BADGE.NOT_SUBMITTED
-                : null;
+                : isSocial && sp
+                  ? SOCIAL_STATUS_BADGE[sp.status] ?? SOCIAL_STATUS_BADGE.DRAFT
+                  : isAd && ad
+                    ? AD_SYNC_BADGE[ad.syncStatus] ?? AD_SYNC_BADGE.LOCAL
+                    : null;
             const dateToShow = camp.startedAt ?? camp.createdAt;
+            const adRoas =
+              ad && ad.spendCents > 0
+                ? `${(Math.round((ad.revenueCents / ad.spendCents) * 100) / 100)}x`
+                : "—";
 
             return (
               <article
@@ -700,34 +835,78 @@ export function CampaignsHub() {
                     )}
                   </div>
 
-                  {camp.metaTemplate?.rejectionReason && (
+                  {(camp.metaTemplate?.rejectionReason || sp?.lastError || ad?.lastError) && (
                     <p className="rounded-xl bg-white/80 px-3 py-1.5 text-[11px] font-semibold text-rose-700">
-                      {camp.metaTemplate.rejectionReason}
+                      {camp.metaTemplate?.rejectionReason || sp?.lastError || ad?.lastError}
                     </p>
                   )}
 
-                  <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/90 bg-white/65 p-2.5 text-center">
-                    <div>
-                      <div className="text-[10px] font-bold uppercase text-slate-500">Delivered</div>
-                      <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
-                        {camp.deliveredCount > 0 ? formatNumber(camp.deliveredCount, user.locale) : "—"}
+                  {isSocial ? (
+                    <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/90 bg-white/65 p-2.5 text-center">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Reach</div>
+                        <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
+                          {(sp?.reachCount ?? 0) > 0 ? formatNumber(sp!.reachCount, user.locale) : "—"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Likes</div>
+                        <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
+                          {(sp?.likesCount ?? 0) > 0 ? formatNumber(sp!.likesCount, user.locale) : "—"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Format</div>
+                        <div className="mt-0.5 text-xs font-extrabold text-slate-900">
+                          {sp?.postType || "POST"}
+                        </div>
                       </div>
                     </div>
-                    <div>
-                      <div className="text-[10px] font-bold uppercase text-slate-500">Clicks</div>
-                      <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
-                        {camp.clickCount > 0 ? formatNumber(camp.clickCount, user.locale) : "—"}
+                  ) : isAd ? (
+                    <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/90 bg-white/65 p-2.5 text-center">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Spend</div>
+                        <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
+                          {(ad?.spendCents ?? 0) > 0 ? formatCurrency(ad!.spendCents, user.currency, user.locale) : "—"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Clicks</div>
+                        <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
+                          {(ad?.clicksCount ?? 0) > 0 ? formatNumber(ad!.clicksCount, user.locale) : "—"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">ROAS</div>
+                        <div className="mt-0.5 text-xs font-extrabold text-emerald-700 tabular-nums">
+                          {adRoas}
+                        </div>
                       </div>
                     </div>
-                    <div>
-                      <div className="text-[10px] font-bold uppercase text-slate-500">Billed</div>
-                      <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
-                        {(camp.totalChargedCents ?? 0) > 0
-                          ? formatCurrency(camp.totalChargedCents!, walletCurrency, user.locale)
-                          : "—"}
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/90 bg-white/65 p-2.5 text-center">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Delivered</div>
+                        <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
+                          {camp.deliveredCount > 0 ? formatNumber(camp.deliveredCount, user.locale) : "—"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Clicks</div>
+                        <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
+                          {camp.clickCount > 0 ? formatNumber(camp.clickCount, user.locale) : "—"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Billed</div>
+                        <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
+                          {(camp.totalChargedCents ?? 0) > 0
+                            ? formatCurrency(camp.totalChargedCents!, walletCurrency, user.locale)
+                            : "—"}
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 pt-1">

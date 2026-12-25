@@ -103,6 +103,57 @@ export interface CampaignDailyMetric {
   impressionsCount: number;
 }
 
+export interface LinkedSocialPostSummary {
+  id: string;
+  campaignId?: string | null;
+  platform: string;
+  postType?: string;
+  mediaType?: string;
+  title?: string;
+  content?: string;
+  mediaUrl?: string | null;
+  metaOptionsJson?: string | null;
+  status: string;
+  externalPostId?: string | null;
+  lastError?: string | null;
+  scheduledAt: string | null;
+  publishedAt: string | null;
+  likesCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  reachCount: number;
+}
+
+export interface LinkedAdCampaignSummary {
+  id: string;
+  campaignId?: string | null;
+  name?: string;
+  platform: string;
+  objective: string;
+  status: string;
+  billingMode: string;
+  syncStatus: string;
+  metaCampaignId: string | null;
+  placementsJson?: string | null;
+  headline?: string | null;
+  primaryText?: string | null;
+  destinationUrl?: string | null;
+  callToAction?: string | null;
+  mediaUrl?: string | null;
+  targetingJson?: string | null;
+  dailyBudgetCents: number;
+  lifetimeCapCents: number;
+  reservedCents?: number;
+  billedSpendCents?: number;
+  spendCents: number;
+  impressionsCount: number;
+  clicksCount: number;
+  conversionsCount: number;
+  revenueCents: number;
+  lastError: string | null;
+  lastSyncedAt?: string | null;
+}
+
 export interface CampaignHubItem {
   id: string;
   name: string;
@@ -127,15 +178,21 @@ export interface CampaignHubItem {
   updatedAt?: string;
   broadcastCount?: number;
   linkedLeadsCount?: number;
+  socialPostCount?: number;
+  adCampaignCount?: number;
   totalChargedCents?: number;
   metaTemplate?: CampaignMetaTemplateInfo | null;
   latestBroadcast?: CampaignBroadcastSummary | null;
+  linkedSocialPost?: LinkedSocialPostSummary | null;
+  linkedAd?: LinkedAdCampaignSummary | null;
 }
 
 export interface CampaignDetailRecord extends CampaignHubItem {
   metricsDaily: CampaignDailyMetric[];
   bulkMessages: CampaignBroadcastSummary[];
   sendRuns?: CampaignBroadcastSummary[];
+  socialPosts?: LinkedSocialPostSummary[];
+  adCampaigns?: LinkedAdCampaignSummary[];
   leads: CampaignLeadSummary[];
 }
 
@@ -164,6 +221,50 @@ export interface MessagingCapabilitiesPayload {
       connected: boolean;
       displayName: string | null;
       fromEmail: string | null;
+    };
+  };
+  social?: {
+    instagram: {
+      connected: boolean;
+      displayName: string | null;
+      accountId: string | null;
+    };
+    facebook: {
+      connected: boolean;
+      displayName: string | null;
+      accountId: string | null;
+    };
+    linkedin: {
+      connected: boolean;
+      displayName: string | null;
+      accountId: string | null;
+    };
+    blobUploadConfigured: boolean;
+  };
+  ads?: {
+    metaAds: {
+      ownAccountConfigured: boolean;
+      ownAccountId: string | null;
+      ownAccountPageReady: boolean;
+      facebookConnected: boolean;
+      facebookName: string | null;
+      instagramConnected: boolean;
+      instagramName: string | null;
+      prepaidMasterReady: boolean;
+      prepaidMasterAccountId: string | null;
+      razorpayConfigured: boolean;
+      stripeConfigured: boolean;
+      platformFeePercent: number;
+      safetyBufferCents: number;
+      walletBalanceCents: number;
+      walletReservedCents: number;
+      walletCurrency: string;
+    };
+    googleAds: {
+      connected: boolean;
+      displayName: string | null;
+      customerId: string | null;
+      apiReady: boolean;
     };
   };
   audience: {
@@ -649,3 +750,109 @@ export function isoToLocalDateTimeInputs(
     return { date: dt.toISOString().slice(0, 10), time: dt.toISOString().slice(11, 16) };
   }
 }
+
+export function buildClientUtmUrl(input: {
+  destinationUrl: string;
+  platform: string;
+  campaignName: string;
+  medium?: string;
+}): string {
+  const raw = input.destinationUrl.trim();
+  if (!raw || !/^https?:\/\//i.test(raw)) return "";
+  try {
+    const url = new URL(raw);
+    const sourceMap: Record<string, string> = {
+      GOOGLE_ADS: "google",
+      META_ADS: "meta",
+      INSTAGRAM: "instagram",
+      FACEBOOK: "facebook",
+      LINKEDIN: "linkedin",
+    };
+    const slug = slugifyTemplateLabel(input.campaignName || "campaign");
+    if (!url.searchParams.has("utm_source")) {
+      url.searchParams.set(
+        "utm_source",
+        sourceMap[input.platform] || input.platform.toLowerCase()
+      );
+    }
+    if (!url.searchParams.has("utm_medium")) {
+      url.searchParams.set(
+        "utm_medium",
+        input.medium || (isAdChannel(input.platform) ? "cpc" : "social")
+      );
+    }
+    if (!url.searchParams.has("utm_campaign") && slug) {
+      url.searchParams.set("utm_campaign", slug);
+    }
+    return url.toString();
+  } catch {
+    return raw;
+  }
+}
+
+export const SOCIAL_STATUS_BADGE: Record<
+  string,
+  { label: string; cls: string; dot: string }
+> = {
+  DRAFT: {
+    label: "Studio Draft",
+    cls: "bg-slate-100 text-slate-700 border-slate-200",
+    dot: "bg-slate-400",
+  },
+  SCHEDULED: {
+    label: "Scheduled",
+    cls: "bg-amber-100 text-amber-800 border-amber-200",
+    dot: "bg-amber-500",
+  },
+  PROCESSING: {
+    label: "Processing",
+    cls: "bg-sky-100 text-sky-800 border-sky-200",
+    dot: "bg-sky-500",
+  },
+  PUBLISHING: {
+    label: "Publishing",
+    cls: "bg-sky-100 text-sky-800 border-sky-200",
+    dot: "bg-sky-500",
+  },
+  PUBLISHED: {
+    label: "Published Live",
+    cls: "bg-emerald-100 text-emerald-800 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
+  FAILED: {
+    label: "Publish Failed",
+    cls: "bg-rose-100 text-rose-700 border-rose-200",
+    dot: "bg-rose-500",
+  },
+};
+
+export const AD_SYNC_BADGE: Record<
+  string,
+  { label: string; cls: string; dot: string }
+> = {
+  LIVE: {
+    label: "Live Synced",
+    cls: "bg-emerald-100 text-emerald-800 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
+  LOCAL: {
+    label: "Track Only",
+    cls: "bg-violet-100 text-violet-800 border-violet-200",
+    dot: "bg-violet-500",
+  },
+  PAUSED_LOW_BALANCE: {
+    label: "Low Balance Pause",
+    cls: "bg-amber-100 text-amber-800 border-amber-200",
+    dot: "bg-amber-500",
+  },
+  ERROR: {
+    label: "Sync Error",
+    cls: "bg-rose-100 text-rose-700 border-rose-200",
+    dot: "bg-rose-500",
+  },
+  COMPLETED: {
+    label: "Completed",
+    cls: "bg-slate-100 text-slate-700 border-slate-200",
+    dot: "bg-slate-400",
+  },
+};

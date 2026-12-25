@@ -848,6 +848,217 @@ async function publishToInstagram(input: {
   }
 }
 
+async function resolveLinkedInAuthorUrn(
+  accessToken: string,
+  accountId: string | null
+): Promise<string | null> {
+  const clean = accountId?.trim() || "";
+  if (clean.startsWith("urn:li:")) return clean;
+
+  // Try OpenID Connect /v2/userinfo to resolve member URN cleanly
+  try {
+    const res = await fetch("https://api.linkedin.com/v2/userinfo", {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { sub?: string };
+      if (body.sub && typeof body.sub === "string") {
+        return `urn:li:person:${body.sub.trim()}`;
+      }
+    }
+  } catch {
+    // Fall back to configured accountId if present
+  }
+
+  if (clean) {
+    return /^\d+$/.test(clean)
+      ? `urn:li:organization:${clean}`
+      : `urn:li:person:${clean}`;
+  }
+  return null;
+}
+
+async function uploadLinkedInImageAsset(
+  accessToken: string,
+  authorUrn: string,
+  imageUrl: string
+): Promise<{ assetUrn: string } | { error: string }> {
+  const regRes = await fetch("https://api.linkedin.com/v2/assets?action=registerUpload", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+      "X-Restli-Protocol-Version": "2.0.0",
+    },
+    body: JSON.stringify({
+      registerUploadRequest: {
+        recipes: ["urn:li:digitalmediaRecipe:feedshare-image"],
+        owner: authorUrn,
+        serviceRelationships: [
+          {
+            relationshipType: "OWNER",
+            identifier: "urn:li:userGeneratedContent",
+          },
+        ],
+      },
+    }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(15_000),
+  });
+  const regBody = (await regRes.json().catch(() => ({}))) as {
+    value?: {
+      asset?: string;
+      uploadMechanism?: {
+        "com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest"?: {
+          uploadUrl?: string;
+        };
+      };
+    };
+    message?: string;
+  };
+  const uploadUrl =
+    regBody.value?.uploadMechanism?.[
+      "com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest"
+    ]?.uploadUrl;
+  const assetUrn = regBody.value?.asset;
+
+  if (!regRes.ok || !uploadUrl || !assetUrn) {
+    return {
+      error:
+        regBody.message ||
+        `LinkedIn image upload registration failed (HTTP ${regRes.status}).`,
+    };
+  }
+
+  const imgRes = await fetch(imageUrl, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!imgRes.ok) {
+    return {
+      error: `Could not download image URL for LinkedIn upload (HTTP ${imgRes.status}).`,
+    };
+  }
+  const imgBytes = await imgRes.arrayBuffer();
+  const contentType = imgRes.headers.get("content-type") || "image/jpeg";
+
+  const putRes = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": contentType,
+    },
+    body: imgBytes,
+    cache: "no-store",
+    signal: AbortSignal.timeout(25_000),
+  });
+  if (!putRes.ok) {
+    return { error: `LinkedIn image binary upload failed (HTTP ${putRes.status}).` };
+  }
+  return { assetUrn };
+}
+
+async function publishToLinkedIn(input: {
+  accountId: string | null;
+  accessToken: string;
+  mediaType: "NONE" | "IMAGE" | "VIDEO";
+  title: string;
+  message: string;
+  mediaUrl: string | null;
+  options: SocialMetaOptions;
+}): Promise<PublishResult> {
+  try {
+    const authorUrn = await resolveLinkedInAuthorUrn(
+      input.accessToken,
+      input.accountId
+    );
+    if (!authorUrn) {
+      return {
+        state: "failed",
+        error:
+          "Could not resolve LinkedIn author URN. Add your urn:li:person:... or urn:li:organization:... ID in Integrations.",
+      };
+    }
+
+    let shareMediaCategory: "NONE" | "ARTICLE" | "IMAGE" = "NONE";
+    let media: Array<Record<string, unknown>> | undefined;
+
+    if (input.mediaType === "IMAGE" && isPublicHttpsUrl(input.mediaUrl)) {
+      const uploaded = await uploadLinkedInImageAsset(
+        input.accessToken,
+        authorUrn,
+        input.mediaUrl
+      );
+      if ("error" in uploaded) {
+        return { state: "failed", error: uploaded.error };
+      }
+      shareMediaCategory = "IMAGE";
+      media = [
+        {
+          status: "READY",
+          media: uploaded.assetUrn,
+          title: { text: input.title.slice(0, 200) },
+          ...(input.options.altText?.trim()
+            ? { description: { text: input.options.altText.trim().slice(0, 400) } }
+            : {}),
+        },
+      ];
+    } else if (input.options.linkUrl && isPublicHttpsUrl(input.options.linkUrl)) {
+      shareMediaCategory = "ARTICLE";
+      media = [
+        {
+          status: "READY",
+          originalUrl: input.options.linkUrl,
+          title: { text: input.title.slice(0, 200) },
+        },
+      ];
+    }
+
+    const res = await fetch("https://api.linkedin.com/v2/ugcPosts", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${input.accessToken}`,
+        "Content-Type": "application/json",
+        "X-Restli-Protocol-Version": "2.0.0",
+      },
+      body: JSON.stringify({
+        author: authorUrn,
+        lifecycleState: "PUBLISHED",
+        specificContent: {
+          "com.linkedin.ugc.ShareContent": {
+            shareCommentary: { text: input.message.slice(0, 3000) },
+            shareMediaCategory,
+            ...(media ? { media } : {}),
+          },
+        },
+        visibility: {
+          "com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC",
+        },
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
+    });
+
+    const body = (await res.json().catch(() => ({}))) as {
+      id?: string;
+      message?: string;
+    };
+    if (!res.ok) {
+      return {
+        state: "failed",
+        error: body.message || `LinkedIn API returned HTTP ${res.status}.`,
+      };
+    }
+
+    const externalId = res.headers.get("x-restli-id") || body.id || undefined;
+    return { state: "published", externalId };
+  } catch {
+    return { state: "failed", error: "Could not reach LinkedIn API." };
+  }
+}
+
 /**
  * Publishes due SCHEDULED/PROCESSING social posts for one user (or across all users when userId is null).
  * Uses optimistic status claiming so concurrent cron + daemon ticks never double-publish.
@@ -888,7 +1099,7 @@ export async function dispatchDueSocialPosts(
   const connections = await prisma.integrationConnection.findMany({
     where: {
       userId: { in: userIds },
-      provider: { in: ["INSTAGRAM", "FACEBOOK"] },
+      provider: { in: ["INSTAGRAM", "FACEBOOK", "LINKEDIN"] },
       status: "CONNECTED",
     },
   });
@@ -926,7 +1137,11 @@ export async function dispatchDueSocialPosts(
       continue;
     }
 
-    if (post.platform !== "INSTAGRAM" && post.platform !== "FACEBOOK") {
+    if (
+      post.platform !== "INSTAGRAM" &&
+      post.platform !== "FACEBOOK" &&
+      post.platform !== "LINKEDIN"
+    ) {
       summary.attempted += 1;
       summary.skippedNoConnection += 1;
       summary.details.push({
@@ -935,7 +1150,7 @@ export async function dispatchDueSocialPosts(
         postType: resolvedPostType,
         title: post.title,
         outcome: "skipped_no_connection",
-        reason: `Auto-dispatch supports Instagram & Facebook (${post.platform} requires manual publishing).`,
+        reason: `Auto-dispatch supports Instagram, Facebook & LinkedIn (${post.platform} requires manual publishing).`,
       });
       continue;
     }
@@ -946,12 +1161,21 @@ export async function dispatchDueSocialPosts(
     );
     const resolvedAccountId = conn?.providerAccountId || accountId;
 
-    if (!conn || !accessToken || !resolvedAccountId) {
+    const missingMetaAccount =
+      post.platform !== "LINKEDIN" && !resolvedAccountId;
+    if (!conn || !accessToken || missingMetaAccount) {
       summary.attempted += 1;
       summary.skippedNoConnection += 1;
-      const reason = `Connect ${
-        post.platform === "INSTAGRAM" ? "Instagram Business" : "Facebook Page"
-      } in Integrations via Continue with Facebook (or paste a real Page token & ID).`;
+      const platformLabel =
+        post.platform === "INSTAGRAM"
+          ? "Instagram Business"
+          : post.platform === "FACEBOOK"
+            ? "Facebook Page"
+            : "LinkedIn";
+      const reason =
+        post.platform === "LINKEDIN"
+          ? "Connect LinkedIn in Integrations with an OAuth Access Token (w_member_social or w_organization_social)."
+          : `Connect ${platformLabel} in Integrations via Continue with Facebook (or paste a real Page token & ID).`;
       await prisma.socialPost.update({
         where: { id: post.id },
         data: { lastError: reason },
@@ -983,7 +1207,7 @@ export async function dispatchDueSocialPosts(
     const result: PublishResult =
       post.platform === "FACEBOOK"
         ? await publishToFacebook({
-            pageId: resolvedAccountId,
+            pageId: resolvedAccountId!,
             accessToken,
             postType: resolvedPostType,
             mediaType: resolvedMediaType,
@@ -992,21 +1216,36 @@ export async function dispatchDueSocialPosts(
             mediaUrl: post.mediaUrl,
             options: metaOptions,
           })
-        : await publishToInstagram({
-            igUserId: resolvedAccountId,
-            accessToken,
-            postType: resolvedPostType,
-            mediaType: resolvedMediaType,
-            caption: messageText,
-            mediaUrl: post.mediaUrl,
-            existingContainerId: post.containerId,
-            options: metaOptions,
-          });
+        : post.platform === "LINKEDIN"
+          ? await publishToLinkedIn({
+              accountId: resolvedAccountId,
+              accessToken,
+              mediaType: resolvedMediaType,
+              title: post.title,
+              message: messageText,
+              mediaUrl: post.mediaUrl,
+              options: metaOptions,
+            })
+          : await publishToInstagram({
+              igUserId: resolvedAccountId!,
+              accessToken,
+              postType: resolvedPostType,
+              mediaType: resolvedMediaType,
+              caption: messageText,
+              mediaUrl: post.mediaUrl,
+              existingContainerId: post.containerId,
+              options: metaOptions,
+            });
 
     if (result.state === "published") {
-      // Auto-post First Comment (and hashtags when placed in First Comment)
+      // Auto-post First Comment (Meta IG/FB only; LinkedIn does not use IG first-comment pattern here)
       const firstCommentText = buildFirstComment(metaOptions);
-      if (result.externalId && firstCommentText && resolvedPostType !== "STORY") {
+      if (
+        result.externalId &&
+        firstCommentText &&
+        resolvedPostType !== "STORY" &&
+        post.platform !== "LINKEDIN"
+      ) {
         await postFirstComment(
           GRAPH_VERSION(),
           result.externalId,
@@ -1029,11 +1268,15 @@ export async function dispatchDueSocialPosts(
         data: {
           userId: post.userId,
           title: `Published ${resolvedPostType} to ${
-            post.platform === "INSTAGRAM" ? "Instagram" : "Facebook"
+            post.platform === "INSTAGRAM"
+              ? "Instagram"
+              : post.platform === "FACEBOOK"
+                ? "Facebook"
+                : "LinkedIn"
           }`,
           message: `"${post.title}" went live automatically.`,
           category: "AUTOMATION",
-          actionUrl: "/automation",
+          actionUrl: post.campaignId ? `/campaigns/${post.campaignId}` : "/social",
         },
       });
       await writeAuditLog({

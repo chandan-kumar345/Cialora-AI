@@ -25,6 +25,14 @@ export async function GET(request: NextRequest, context: RouteParams) {
           orderBy: { createdAt: "desc" },
           take: 20,
         },
+        socialPosts: {
+          orderBy: { createdAt: "desc" },
+          take: 20,
+        },
+        adCampaigns: {
+          orderBy: { createdAt: "desc" },
+          take: 20,
+        },
         leads: {
           orderBy: { createdAt: "desc" },
           take: 50,
@@ -53,7 +61,7 @@ export async function GET(request: NextRequest, context: RouteParams) {
       return apiError("Campaign not found.", 404);
     }
 
-    const { bulkMessages, _count, ...rest } = campaign;
+    const { bulkMessages, socialPosts, adCampaigns, _count, ...rest } = campaign;
     let totalChargedCents = 0;
     let metaTemplate: {
       id: string | null;
@@ -139,6 +147,10 @@ export async function GET(request: NextRequest, context: RouteParams) {
         ...rest,
         linkedLeadsCount: _count.leads,
         broadcastCount: _count.bulkMessages,
+        socialPosts,
+        adCampaigns,
+        linkedSocialPost: socialPosts[0] ?? null,
+        linkedAd: adCampaigns[0] ?? null,
         totalChargedCents,
         metaTemplate,
         sendRuns,

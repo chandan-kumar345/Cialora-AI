@@ -19,6 +19,11 @@ const PROVIDER_CATALOG: Record<
     description: "Connect your Facebook Page to manage and automate your posts.",
     category: "Social",
   },
+  LINKEDIN: {
+    name: "LinkedIn",
+    description: "Connect your LinkedIn profile or Company Page to publish B2B posts & articles.",
+    category: "Social",
+  },
   WHATSAPP_CLOUD: {
     name: "WhatsApp Cloud API",
     description: "Official Meta Cloud API for marketing, utility & template broadcasts.",

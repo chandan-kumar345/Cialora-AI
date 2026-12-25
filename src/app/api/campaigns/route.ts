@@ -51,16 +51,58 @@ export async function GET(request: NextRequest) {
             sentAt: true,
           },
         },
+        socialPosts: {
+          orderBy: { createdAt: "desc" },
+          take: 5,
+          select: {
+            id: true,
+            platform: true,
+            postType: true,
+            status: true,
+            externalPostId: true,
+            lastError: true,
+            scheduledAt: true,
+            publishedAt: true,
+            likesCount: true,
+            commentsCount: true,
+            sharesCount: true,
+            reachCount: true,
+          },
+        },
+        adCampaigns: {
+          orderBy: { createdAt: "desc" },
+          take: 5,
+          select: {
+            id: true,
+            platform: true,
+            objective: true,
+            status: true,
+            billingMode: true,
+            syncStatus: true,
+            metaCampaignId: true,
+            dailyBudgetCents: true,
+            lifetimeCapCents: true,
+            spendCents: true,
+            impressionsCount: true,
+            clicksCount: true,
+            conversionsCount: true,
+            revenueCents: true,
+            lastError: true,
+          },
+        },
         _count: {
           select: {
             bulkMessages: true,
             leads: true,
+            socialPosts: true,
+            adCampaigns: true,
           },
         },
       },
     });
 
-    const campaigns = rawCampaigns.map(({ bulkMessages, _count, ...camp }) => {
+    const campaigns = rawCampaigns.map(
+      ({ bulkMessages, socialPosts, adCampaigns, _count, ...camp }) => {
       let metaTemplate: {
         id: string | null;
         name: string;
@@ -110,6 +152,10 @@ export async function GET(request: NextRequest) {
         ...camp,
         broadcastCount: _count.bulkMessages,
         linkedLeadsCount: _count.leads,
+        socialPostCount: _count.socialPosts,
+        adCampaignCount: _count.adCampaigns,
+        linkedSocialPost: socialPosts[0] ?? null,
+        linkedAd: adCampaigns[0] ?? null,
         totalChargedCents,
         metaTemplate,
         latestBroadcast: latestSendRun

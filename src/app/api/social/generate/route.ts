@@ -10,9 +10,9 @@ const generateSchema = z.object({
   topic: z.string().trim().min(2, "Enter a short topic or idea for the AI.").max(800),
   postType: z.enum(["POST", "REEL", "CAROUSEL", "STORY"]).optional().default("POST"),
   platforms: z
-    .array(z.enum(["INSTAGRAM", "FACEBOOK"]))
+    .array(z.enum(["INSTAGRAM", "FACEBOOK", "LINKEDIN"]))
     .min(1)
-    .max(2)
+    .max(3)
     .optional()
     .default(["INSTAGRAM", "FACEBOOK"]),
   tone: z
@@ -74,7 +74,7 @@ const RESPONSE_SCHEMA = {
 };
 
 const SYSTEM_INSTRUCTION = [
-  "You are a senior Instagram & Facebook creative director, short-form Reel scriptwriter, and social growth strategist.",
+  "You are a senior Instagram, Facebook & LinkedIn creative director, short-form Reel scriptwriter, and social growth strategist.",
   "Your job is to turn a brief user topic into ready-to-publish, high-retention social content that sounds 100% human — never robotic or generic AI copy.",
   "",
   "STRICT ANTI-CLICHÉ & QUALITY RULES:",
@@ -88,6 +88,7 @@ const SYSTEM_INSTRUCTION = [
   "- HINGLISH: Authentic, natural Indian creator/brand Hinglish written in Latin script (e.g. 'Agar aap bhi...', 'Comment karo INFO', 'Save kar lo kaam aayega'). Never awkward literal translation.",
   "- HINDI: Natural modern conversational Hindi in Devanagari script.",
   "- Limit emojis strictly (2-5 tasteful, relevant emojis across the caption, never spammy emoji walls).",
+  "- For LINKEDIN specifically: adopt a credible, insightful B2B executive voice, short 1-2 line paragraphs with crisp takeaways, zero hype/spammy emojis (0-2 max), and 3-5 focused industry hashtags when LinkedIn is the only selected platform.",
   "",
   "FORMAT-SPECIFIC PLAYBOOKS:",
   "1. POST (Feed Photo / Video / Text):",

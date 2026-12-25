@@ -25,10 +25,15 @@ import {
 import { CampaignPreviewPhone } from "@/components/campaigns/CampaignPreviewPhone";
 import { SendCampaignModal } from "@/components/campaigns/SendCampaignModal";
 import {
+  AD_SYNC_BADGE,
   AUDIENCE_FILTER_LABEL,
   CHANNEL_LABEL_MAP,
   CampaignDetailRecord,
   META_STATUS_BADGE,
+  SOCIAL_STATUS_BADGE,
+  buildClientUtmUrl,
+  isAdChannel,
+  isSocialChannel,
   parseCampaignActions,
 } from "@/components/campaigns/types";
 import { CampaignThumbnail, RecordTelemetryModal } from "@/components/CampaignModals";
@@ -116,8 +121,119 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
   }, [campaignId, selectedRunId, user.currency]);
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const noticeParam = new URLSearchParams(window.location.search).get("notice");
+    if (noticeParam) {
+      setActionNotice(noticeParam);
+      window.history.replaceState({}, "", `/campaigns/${campaignId}`);
+    }
+  }, [campaignId]);
+
+  useEffect(() => {
     loadDetail();
   }, [loadDetail]);
+
+  const handleDispatchSocialPost = async (postId: string) => {
+    setBusyAction("dispatch_social");
+    setError(null);
+    setActionNotice(null);
+    try {
+      const res = await fetch("/api/social/dispatch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ postId }),
+      });
+      const data = await res.json();
+      const detail = data.details?.[0];
+      if (!res.ok) {
+        setError(data.error ?? "Could not publish post.");
+      } else if (detail?.outcome === "published") {
+        setActionNotice(
+          `Published live to ${detail.platform}${detail.externalPostId ? ` (ID: ${detail.externalPostId})` : ""}!`
+        );
+      } else if (detail?.outcome === "processing") {
+        setActionNotice(detail.reason || "Media processing — will publish automatically.");
+      } else {
+        setError(detail?.reason || "Post could not publish. Check Integrations.");
+      }
+      await loadDetail();
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSyncSocialMetrics = async (postId: string) => {
+    setBusyAction("sync_social_metrics");
+    setError(null);
+    setActionNotice(null);
+    try {
+      const res = await fetch("/api/social/sync-metrics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ postId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Could not sync social metrics.");
+      } else if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+        setActionNotice(`Synced ${data.synced ?? 0} post(s). ${data.warnings.join(" ")}`);
+      } else {
+        setActionNotice(`Synced live engagement metrics (${data.synced ?? 0} updated).`);
+      }
+      await loadDetail();
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleAdStatusUpdate = async (
+    adId: string,
+    nextStatus: "ACTIVE" | "PAUSED" | "COMPLETED"
+  ) => {
+    setBusyAction(`ad_${nextStatus}`);
+    setError(null);
+    setActionNotice(null);
+    try {
+      const res = await fetch(`/api/ads/${adId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Could not update ad status.");
+      } else {
+        setActionNotice(
+          nextStatus === "COMPLETED"
+            ? "Ad completed — any unspent prepaid reserve returned to Wallet."
+            : `Ad status updated to ${nextStatus}.`
+        );
+      }
+      await loadDetail();
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSyncAllAds = async () => {
+    setBusyAction("sync_ads");
+    setError(null);
+    setActionNotice(null);
+    try {
+      const res = await fetch("/api/ads/sync", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Could not sync ad insights.");
+      } else {
+        setActionNotice(
+          `Synced ${data.synced ?? 0} live ad(s)${data.google?.message ? ` · ${data.google.message}` : "."}`
+        );
+      }
+      await loadDetail();
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   const handleSubmitToMeta = async () => {
     setBusyAction("submit_meta");
@@ -244,13 +360,51 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
   }
 
   const isWa = campaign.channel === "WHATSAPP";
+  const isSocial = isSocialChannel(campaign.channel);
+  const isAd = isAdChannel(campaign.channel);
+  const linkedSocialPost = campaign.linkedSocialPost ?? campaign.socialPosts?.[0] ?? null;
+  const linkedAd = campaign.linkedAd ?? campaign.adCampaigns?.[0] ?? null;
   const metaTpl = campaign.metaTemplate;
   const metaStatus = metaTpl?.status?.toUpperCase() || "NOT_SUBMITTED";
   const metaBadge = META_STATUS_BADGE[metaStatus] ?? META_STATUS_BADGE.NOT_SUBMITTED;
+  const socialBadge = linkedSocialPost
+    ? SOCIAL_STATUS_BADGE[linkedSocialPost.status] ?? SOCIAL_STATUS_BADGE.DRAFT
+    : null;
+  const adBadge = linkedAd
+    ? AD_SYNC_BADGE[linkedAd.syncStatus] ?? AD_SYNC_BADGE.LOCAL
+    : null;
   const isApproved = metaStatus === "APPROVED";
   const sendRuns = campaign.sendRuns ?? [];
   const deliveryRate =
     campaign.sentCount > 0 ? Math.round((campaign.deliveredCount / campaign.sentCount) * 1000) / 10 : 0;
+  const adCtr =
+    linkedAd && linkedAd.impressionsCount > 0
+      ? Math.round((linkedAd.clicksCount / linkedAd.impressionsCount) * 1000) / 10
+      : 0;
+  const adRoas =
+    linkedAd && linkedAd.spendCents > 0
+      ? Math.round((linkedAd.revenueCents / linkedAd.spendCents) * 100) / 100
+      : 0;
+  const adUtmUrl =
+    linkedAd?.destinationUrl
+      ? buildClientUtmUrl({
+          destinationUrl: linkedAd.destinationUrl,
+          platform: linkedAd.platform,
+          campaignName: campaign.name,
+        })
+      : "";
+  const parsedSocialOpts = useMemo(() => {
+    if (!linkedSocialPost?.metaOptionsJson) return {};
+    try {
+      return JSON.parse(linkedSocialPost.metaOptionsJson) as {
+        hashtags?: string[];
+        firstComment?: string;
+        linkUrl?: string;
+      };
+    } catch {
+      return {};
+    }
+  }, [linkedSocialPost?.metaOptionsJson]);
 
   return (
     <div className="space-y-5 pb-12">
@@ -279,6 +433,16 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
                   <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold ${metaBadge.cls}`}>
                     <span className={`h-2 w-2 rounded-full ${metaBadge.dot}`} />
                     <span>{metaBadge.label}</span>
+                  </span>
+                ) : socialBadge ? (
+                  <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold ${socialBadge.cls}`}>
+                    <span className={`h-2 w-2 rounded-full ${socialBadge.dot}`} />
+                    <span>{socialBadge.label}</span>
+                  </span>
+                ) : adBadge ? (
+                  <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold ${adBadge.cls}`}>
+                    <span className={`h-2 w-2 rounded-full ${adBadge.dot}`} />
+                    <span>{adBadge.label}</span>
                   </span>
                 ) : (
                   <CampaignStatusPill status={campaign.status} />
@@ -445,6 +609,71 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
         )}
 
         {/* KPI Cards */}
+        {isSocial ? (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="jelly-card-sky rounded-[24px] p-4">
+              <div className="text-[11px] font-extrabold uppercase text-slate-600">Reach</div>
+              <div className="mt-1.5 text-2xl font-black text-slate-900 tabular-nums">
+                {formatNumber(linkedSocialPost?.reachCount ?? 0, user.locale)}
+              </div>
+            </div>
+            <div className="jelly-card-rose rounded-[24px] p-4">
+              <div className="text-[11px] font-extrabold uppercase text-slate-600">Likes</div>
+              <div className="mt-1.5 text-2xl font-black text-slate-900 tabular-nums">
+                {formatNumber(linkedSocialPost?.likesCount ?? 0, user.locale)}
+              </div>
+            </div>
+            <div className="jelly-card-violet rounded-[24px] p-4">
+              <div className="text-[11px] font-extrabold uppercase text-slate-600">Comments</div>
+              <div className="mt-1.5 text-2xl font-black text-slate-900 tabular-nums">
+                {formatNumber(linkedSocialPost?.commentsCount ?? 0, user.locale)}
+              </div>
+            </div>
+            <div className="jelly-card-mint rounded-[24px] p-4">
+              <div className="text-[11px] font-extrabold uppercase text-slate-600">Shares</div>
+              <div className="mt-1.5 text-2xl font-black text-slate-900 tabular-nums">
+                {formatNumber(linkedSocialPost?.sharesCount ?? 0, user.locale)}
+              </div>
+            </div>
+          </div>
+        ) : isAd ? (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <div className="jelly-card-rose rounded-[24px] p-4">
+              <div className="text-[11px] font-extrabold uppercase text-slate-600">Spend</div>
+              <div className="mt-1.5 text-2xl font-black text-slate-900 tabular-nums">
+                {formatCurrency(linkedAd?.spendCents ?? 0, user.currency, user.locale)}
+              </div>
+            </div>
+            <div className="jelly-card-violet rounded-[24px] p-4">
+              <div className="text-[11px] font-extrabold uppercase text-slate-600">Impressions</div>
+              <div className="mt-1.5 text-2xl font-black text-slate-900 tabular-nums">
+                {formatNumber(linkedAd?.impressionsCount ?? 0, user.locale)}
+              </div>
+            </div>
+            <div className="jelly-card-sky rounded-[24px] p-4">
+              <div className="text-[11px] font-extrabold uppercase text-slate-600">Clicks</div>
+              <div className="mt-1.5 text-2xl font-black text-slate-900 tabular-nums">
+                {formatNumber(linkedAd?.clicksCount ?? 0, user.locale)}
+              </div>
+              <div className="mt-0.5 text-[10.5px] font-semibold text-sky-700">{adCtr}% CTR</div>
+            </div>
+            <div className="jelly-card-amber rounded-[24px] p-4">
+              <div className="text-[11px] font-extrabold uppercase text-slate-600">Conversions</div>
+              <div className="mt-1.5 text-2xl font-black text-slate-900 tabular-nums">
+                {formatNumber(linkedAd?.conversionsCount ?? 0, user.locale)}
+              </div>
+            </div>
+            <div className="jelly-card-mint rounded-[24px] p-4">
+              <div className="text-[11px] font-extrabold uppercase text-slate-600">ROAS</div>
+              <div className="mt-1.5 text-2xl font-black text-emerald-800 tabular-nums">
+                {adRoas}x
+              </div>
+              <div className="mt-0.5 text-[10.5px] font-semibold text-emerald-700">
+                Rev: {formatCurrency(linkedAd?.revenueCents ?? 0, user.currency, user.locale)}
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <div className="jelly-card-violet rounded-[24px] p-4">
             <div className="flex items-center justify-between text-[11px] font-extrabold uppercase text-slate-600">
@@ -500,6 +729,7 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {actionNotice && (
@@ -541,7 +771,242 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
             />
           </div>
 
-          {/* Send Runs & Delivery Log */}
+          {/* Channel-Specific Control Panel: Social Studio OR Ads Manager OR Messaging Send History */}
+          {isSocial ? (
+            <div className="jelly-surface space-y-4 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="jelly-text-display text-xl text-slate-900">Social Studio Sync</h2>
+                  <p className="text-xs text-slate-500">
+                    Manage publishing, calendar schedule, and live engagement metrics for this {CHANNEL_LABEL_MAP[campaign.channel]} post.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Link href="/social" className="jelly-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs">
+                    <span>Open Studio</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </Link>
+                  <Link href="/social?view=calendar" className="jelly-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs">
+                    <span>Publish Calendar</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              </div>
+
+              {!linkedSocialPost ? (
+                <div className="rounded-2xl border-2 border-dashed border-violet-200 bg-violet-50/40 px-5 py-8 text-center text-xs font-semibold text-slate-600">
+                  No linked post found yet. <Link href={`/campaigns/${campaign.id}/edit`} className="font-bold text-violet-700 underline">Edit campaign</Link> to sync it with Content Studio.
+                </div>
+              ) : (
+                <div className="jelly-card-violet space-y-3 rounded-[24px] p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-white px-2.5 py-0.5 font-extrabold text-violet-700 ring-1 ring-violet-200">
+                        {linkedSocialPost.postType || "POST"}
+                      </span>
+                      {socialBadge && (
+                        <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-bold ${socialBadge.cls}`}>
+                          <span className={`h-1.5 w-1.5 rounded-full ${socialBadge.dot}`} />
+                          <span>{socialBadge.label}</span>
+                        </span>
+                      )}
+                      {linkedSocialPost.externalPostId && (
+                        <span className="font-mono text-[10.5px] text-slate-500">
+                          ID: {linkedSocialPost.externalPostId}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {linkedSocialPost.status !== "PUBLISHED" && (
+                        <button
+                          type="button"
+                          disabled={busyAction !== null}
+                          onClick={() => handleDispatchSocialPost(linkedSocialPost.id)}
+                          className="jelly-pill-mint inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-xs"
+                        >
+                          {busyAction === "dispatch_social" ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Send className="h-3.5 w-3.5" />
+                          )}
+                          <span>{linkedSocialPost.status === "FAILED" ? "Retry Publish" : "Publish Now"}</span>
+                        </button>
+                      )}
+                      {linkedSocialPost.status === "PUBLISHED" && linkedSocialPost.externalPostId && (
+                        <button
+                          type="button"
+                          disabled={busyAction !== null}
+                          onClick={() => handleSyncSocialMetrics(linkedSocialPost.id)}
+                          className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-xs"
+                        >
+                          {busyAction === "sync_social_metrics" ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <RefreshCw className="h-3.5 w-3.5 text-violet-600" />
+                          )}
+                          <span>Sync Live Metrics</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {linkedSocialPost.scheduledAt && linkedSocialPost.status === "SCHEDULED" && (
+                    <p className="font-semibold text-amber-800">
+                      Scheduled for {formatDate(linkedSocialPost.scheduledAt, user.timezone, user.locale)} ({user.timezone})
+                    </p>
+                  )}
+                  {linkedSocialPost.publishedAt && (
+                    <p className="font-semibold text-emerald-800">
+                      Published {formatDate(linkedSocialPost.publishedAt, user.timezone, user.locale)}
+                    </p>
+                  )}
+                  {linkedSocialPost.lastError && (
+                    <p className="rounded-xl bg-rose-50 px-3 py-2 font-semibold text-rose-700">
+                      {linkedSocialPost.lastError}
+                    </p>
+                  )}
+                  {parsedSocialOpts.hashtags && parsedSocialOpts.hashtags.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {parsedSocialOpts.hashtags.map((t) => (
+                        <span key={t} className="rounded-full bg-white/85 px-2 py-0.5 text-[10.5px] font-bold text-violet-700">
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : isAd ? (
+            <div className="jelly-surface space-y-4 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="jelly-text-display text-xl text-slate-900">Ads Manager Sync</h2>
+                  <p className="text-xs text-slate-500">
+                    Billing, live status controls, insights sync &amp; UTM tracking for {CHANNEL_LABEL_MAP[campaign.channel]}.
+                  </p>
+                </div>
+                <Link href="/ads" className="jelly-pill inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs">
+                  <span>Open Ads Manager</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+
+              {!linkedAd ? (
+                <div className="rounded-2xl border-2 border-dashed border-amber-200 bg-amber-50/40 px-5 py-8 text-center text-xs font-semibold text-slate-600">
+                  No linked ad record yet. <Link href={`/campaigns/${campaign.id}/edit`} className="font-bold text-violet-700 underline">Edit campaign</Link> to configure billing &amp; UTM tracking.
+                </div>
+              ) : (
+                <div className="jelly-card-amber space-y-3 rounded-[24px] p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-white px-2.5 py-0.5 font-extrabold text-slate-800">
+                        {linkedAd.billingMode.replaceAll("_", " ")}
+                      </span>
+                      {adBadge && (
+                        <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-bold ${adBadge.cls}`}>
+                          <span className={`h-1.5 w-1.5 rounded-full ${adBadge.dot}`} />
+                          <span>{adBadge.label}</span>
+                        </span>
+                      )}
+                      {linkedAd.metaCampaignId && (
+                        <span className="font-mono text-[10.5px] text-slate-600">
+                          ID: {linkedAd.metaCampaignId}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={handleSyncAllAds}
+                        className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs"
+                      >
+                        {busyAction === "sync_ads" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5 text-violet-600" />
+                        )}
+                        <span>Sync Insights</span>
+                      </button>
+                      {linkedAd.status !== "COMPLETED" && (
+                        <button
+                          type="button"
+                          disabled={busyAction !== null}
+                          onClick={() =>
+                            handleAdStatusUpdate(
+                              linkedAd.id,
+                              linkedAd.status === "ACTIVE" ? "PAUSED" : "ACTIVE"
+                            )
+                          }
+                          className="jelly-btn-violet inline-flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-xs text-white"
+                        >
+                          <span>{linkedAd.status === "ACTIVE" ? "Pause Ad" : "Resume Ad"}</span>
+                        </button>
+                      )}
+                      {linkedAd.billingMode === "PREPAID_WALLET" && linkedAd.status !== "COMPLETED" && (
+                        <button
+                          type="button"
+                          disabled={busyAction !== null}
+                          onClick={() => handleAdStatusUpdate(linkedAd.id, "COMPLETED")}
+                          className="jelly-pill-mint inline-flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-xs"
+                        >
+                          <span>Complete &amp; Refund</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 rounded-2xl bg-white/80 p-3 sm:grid-cols-3">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-500">Objective</span>
+                      <div className="font-extrabold text-slate-900">{linkedAd.objective}</div>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-500">Daily Budget</span>
+                      <div className="font-extrabold text-slate-900">
+                        {formatCurrency(linkedAd.dailyBudgetCents, user.currency, user.locale)}
+                      </div>
+                    </div>
+                    {linkedAd.lifetimeCapCents > 0 && (
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-slate-500">Spend / Cap</span>
+                        <div className="font-extrabold text-slate-900">
+                          {formatCurrency(linkedAd.spendCents, user.currency, user.locale)} /{" "}
+                          {formatCurrency(linkedAd.lifetimeCapCents, user.currency, user.locale)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {adUtmUrl && (
+                    <div className="space-y-1">
+                      <span className="text-[10.5px] font-extrabold text-slate-700">UTM Tracking URL</span>
+                      <div className="flex items-center gap-2 rounded-xl bg-white/90 px-3 py-2 font-mono text-[11px] text-slate-700">
+                        <span className="min-w-0 flex-1 truncate">{adUtmUrl}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(adUtmUrl);
+                            setActionNotice("UTM tracking URL copied!");
+                          }}
+                          className="shrink-0 cursor-pointer rounded-full bg-violet-100 px-2.5 py-0.5 font-sans font-bold text-violet-700"
+                        >
+                          Copy
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {linkedAd.lastError && (
+                    <p className="rounded-xl bg-rose-50 px-3 py-2 font-semibold text-rose-700">
+                      {linkedAd.lastError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+          /* Send Runs & Delivery Log */
           <div className="jelly-surface space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -646,6 +1111,7 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
               </>
             )}
           </div>
+          )}
 
           {/* Attributed Leads */}
           <div className="jelly-surface space-y-3 p-5">
@@ -703,6 +1169,11 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
               locale={user.locale}
               timezone={user.timezone}
               templateName={metaTpl?.name ?? null}
+              socialPostType={isSocial ? (linkedSocialPost?.postType ?? "POST") : undefined}
+              hashtags={isSocial ? parsedSocialOpts.hashtags : undefined}
+              adHeadline={isAd ? (linkedAd?.headline ?? undefined) : undefined}
+              adDestinationUrl={isAd ? (linkedAd?.destinationUrl ?? undefined) : undefined}
+              adCtaLabel={campaign.channel === "META_ADS" ? (linkedAd?.callToAction ?? undefined) : undefined}
             />
           </div>
         </div>

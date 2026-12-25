@@ -27,11 +27,21 @@ export async function POST(request: NextRequest) {
       new Set(data.platforms?.length ? data.platforms : [data.platform])
     );
 
+    let verifiedCampaignId: string | null = null;
+    if (data.campaignId) {
+      const parent = await prisma.campaign.findFirst({
+        where: { id: data.campaignId, userId: user.id },
+        select: { id: true },
+      });
+      verifiedCampaignId = parent?.id ?? null;
+    }
+
     const posts = await prisma.$transaction(
       targetPlatforms.map((platform) =>
         prisma.socialPost.create({
           data: {
             userId: user.id,
+            campaignId: verifiedCampaignId,
             platform,
             postType: data.postType,
             mediaType: data.mediaType,

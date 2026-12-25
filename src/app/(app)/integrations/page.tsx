@@ -37,6 +37,7 @@ import {
 import {
   FacebookBrandBadge,
   InstagramBrandBadge,
+  LinkedInBrandBadge,
   MetaBrandEmblem,
 } from "@/components/SocialBrandIcons";
 import WhatsAppSignup from "@/components/WhatsAppSignup";
@@ -136,6 +137,20 @@ const PROVIDER_META: Record<string, ProviderMeta> = {
     accountPlaceholder: "100000000000000",
     accountOptional: false,
     ctaLabel: "Connect Facebook",
+  },
+  LINKEDIN: {
+    group: "social",
+    methodLabel: "OAuth Token",
+    methodTone: "key",
+    highlights: ["Publish B2B posts, articles & images", "Auto-resolves personal URN via OpenID"],
+    setupHint: "Paste a LinkedIn OAuth access token with w_member_social (or w_organization_social) scope. Optionally enter urn:li:organization:... for a Company Page.",
+    labelPlaceholder: "LinkedIn Profile / Company Page",
+    keyLabel: "LinkedIn OAuth Access Token",
+    keyPlaceholder: "AQV...",
+    accountLabel: "Author URN or Page ID (optional)",
+    accountPlaceholder: "urn:li:organization:12345678",
+    accountOptional: true,
+    ctaLabel: "Connect LinkedIn",
   },
   WHATSAPP_CLOUD: {
     group: "messaging",
@@ -297,6 +312,7 @@ const META_OAUTH_ERROR_MESSAGES: Record<string, string> = {
 function ProviderIcon({ provider, size = "md" }: { provider: string; size?: "sm" | "md" | "lg" }) {
   if (provider === "INSTAGRAM") return <InstagramBrandBadge size={size} />;
   if (provider === "FACEBOOK") return <FacebookBrandBadge size={size} />;
+  if (provider === "LINKEDIN") return <LinkedInBrandBadge size={size} />;
 
   const box =
     size === "sm"
@@ -659,7 +675,10 @@ export default function IntegrationsPage() {
     return [
       {
         label: "Social",
-        active: connectedSet.has("INSTAGRAM") || connectedSet.has("FACEBOOK"),
+        active:
+          connectedSet.has("INSTAGRAM") ||
+          connectedSet.has("FACEBOOK") ||
+          connectedSet.has("LINKEDIN"),
       },
       {
         label: "WhatsApp",

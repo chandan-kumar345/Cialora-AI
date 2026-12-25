@@ -255,7 +255,7 @@ export async function syncUserSocialMetrics(
       userId,
       status: "PUBLISHED",
       externalPostId: { not: null },
-      platform: { in: ["INSTAGRAM", "FACEBOOK"] },
+      platform: { in: ["INSTAGRAM", "FACEBOOK", "LINKEDIN"] },
       ...(options?.postId ? { id: options.postId } : {}),
     },
     orderBy: [{ publishedAt: "desc" }, { updatedAt: "desc" }],
@@ -276,7 +276,7 @@ export async function syncUserSocialMetrics(
   const conns = await prisma.integrationConnection.findMany({
     where: {
       userId,
-      provider: { in: ["INSTAGRAM", "FACEBOOK"] },
+      provider: { in: ["INSTAGRAM", "FACEBOOK", "LINKEDIN"] },
       status: "CONNECTED",
     },
   });
@@ -298,13 +298,83 @@ export async function syncUserSocialMetrics(
     const token = tokenByProvider.get(post.platform);
     if (!token) {
       skippedNoConnection += 1;
+      const label =
+        post.platform === "INSTAGRAM"
+          ? "Instagram"
+          : post.platform === "FACEBOOK"
+            ? "Facebook"
+            : "LinkedIn";
       details.push({
         postId: post.id,
         platform: post.platform,
         externalPostId: extId,
         outcome: "skipped_no_connection",
-        warning: `Connect ${post.platform === "INSTAGRAM" ? "Instagram" : "Facebook"} in Integrations to sync metrics.`,
+        warning: `Connect ${label} in Integrations to sync metrics.`,
       });
+      continue;
+    }
+
+    if (post.platform === "LINKEDIN") {
+      try {
+        const res = await fetch(
+          `https://api.linkedin.com/v2/socialActions/${encodeURIComponent(extId)}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "X-Restli-Protocol-Version": "2.0.0",
+            },
+            cache: "no-store",
+            signal: AbortSignal.timeout(12_000),
+          }
+        );
+        if (!res.ok) {
+          warningSet.add(
+            "LinkedIn engagement metrics need r_organization_social / Community Management API access."
+          );
+          details.push({
+            postId: post.id,
+            platform: post.platform,
+            externalPostId: extId,
+            outcome: "failed",
+            error: `LinkedIn socialActions returned HTTP ${res.status}.`,
+          });
+          failed += 1;
+          continue;
+        }
+        const body = (await res.json().catch(() => ({}))) as {
+          likesSummary?: { totalLikes?: number };
+          commentsSummary?: { totalFirstLevelComments?: number };
+        };
+        const likesCount = toSafeInt(body.likesSummary?.totalLikes);
+        const commentsCount = toSafeInt(body.commentsSummary?.totalFirstLevelComments);
+        const updateData: { likesCount?: number; commentsCount?: number } = {};
+        if (likesCount !== undefined) updateData.likesCount = likesCount;
+        if (commentsCount !== undefined) updateData.commentsCount = commentsCount;
+        if (Object.keys(updateData).length > 0) {
+          await prisma.socialPost.update({
+            where: { id: post.id },
+            data: updateData,
+          });
+        }
+        synced += 1;
+        details.push({
+          postId: post.id,
+          platform: post.platform,
+          externalPostId: extId,
+          outcome: "synced",
+          likesCount: likesCount ?? post.likesCount,
+          commentsCount: commentsCount ?? post.commentsCount,
+        });
+      } catch (err) {
+        failed += 1;
+        details.push({
+          postId: post.id,
+          platform: post.platform,
+          externalPostId: extId,
+          outcome: "failed",
+          error: err instanceof Error ? err.message : "LinkedIn metric sync error.",
+        });
+      }
       continue;
     }
 

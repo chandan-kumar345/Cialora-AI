@@ -144,7 +144,7 @@ export const CAMPAIGN_STATUSES = [
   "COMPLETED",
 ] as const;
 
-export const CAMPAIGN_MEDIA_TYPES = ["NONE", "IMAGE"] as const;
+export const CAMPAIGN_MEDIA_TYPES = ["NONE", "IMAGE", "VIDEO"] as const;
 
 export const CAMPAIGN_ACTION_TYPES = [
   "VISIT_WEBSITE",
@@ -290,6 +290,74 @@ export const campaignLaunchSchema = z.object({
   // Optional handoff links for non-messaging channels
   createLinkedSocialPost: z.boolean().optional().default(false),
   createLinkedAd: z.boolean().optional().default(false),
+  // Rich Social Studio & Paid Ads configuration persisted when creating/updating campaigns
+  socialConfig: z
+    .object({
+      postType: z.enum(["POST", "REEL", "CAROUSEL", "STORY"]).optional().default("POST"),
+      mediaType: z.enum(["NONE", "IMAGE", "VIDEO"]).optional().default("NONE"),
+      hashtags: z.array(z.string().trim().min(1).max(60)).max(30).optional().default([]),
+      hashtagPlacement: z.enum(["CAPTION", "FIRST_COMMENT"]).optional().default("CAPTION"),
+      firstComment: z.string().trim().max(2200).optional(),
+      shareToFeed: z.boolean().optional().default(true),
+      coverUrl: optionalSafeUrlSchema,
+      altText: z.string().trim().max(500).optional(),
+      locationName: z.string().trim().max(120).optional(),
+      linkUrl: optionalSafeUrlSchema,
+      collaborators: z.array(z.string().trim().min(1).max(40)).max(3).optional().default([]),
+      carouselUrls: z
+        .array(
+          z.string().trim().max(1000).refine((val) => isSafeHttpUrl(val), {
+            message: "Each carousel item must be an http(s) URL.",
+          })
+        )
+        .max(10)
+        .optional()
+        .default([]),
+    })
+    .optional(),
+  adConfig: z
+    .object({
+      billingMode: z.enum(["TRACK_ONLY", "OWN_ACCOUNT", "PREPAID_WALLET"]).optional().default("TRACK_ONLY"),
+      objective: z
+        .enum(["CONVERSIONS", "TRAFFIC", "LEAD_GENERATION", "BRAND_AWARENESS"])
+        .optional(),
+      dailyBudgetCents: z.number().int().min(0).max(1_000_000_000_000).optional(),
+      lifetimeCapCents: z.number().int().min(0).max(1_000_000_000_000).optional().default(0),
+      launchStatus: z.enum(["ACTIVE", "PAUSED"]).optional().default("ACTIVE"),
+      placements: z.array(z.enum(["INSTAGRAM", "FACEBOOK"])).min(1).max(2).optional(),
+      headline: z.string().trim().max(120).optional().nullable(),
+      primaryText: z.string().trim().max(2000).optional().nullable(),
+      destinationUrl: optionalSafeUrlSchema,
+      callToAction: z
+        .enum([
+          "LEARN_MORE",
+          "SHOP_NOW",
+          "SIGN_UP",
+          "CONTACT_US",
+          "BOOK_NOW",
+          "APPLY_NOW",
+          "DOWNLOAD",
+          "WHATSAPP_MESSAGE",
+        ])
+        .optional()
+        .default("LEARN_MORE"),
+      targeting: z
+        .object({
+          countries: z
+            .array(z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/))
+            .min(1)
+            .max(25)
+            .default(["US"]),
+          ageMin: z.number().int().min(18).max(65).default(18),
+          ageMax: z.number().int().min(18).max(65).default(65),
+          googleCampaignFormat: z
+            .enum(["SEARCH", "DISPLAY", "PERFORMANCE_MAX"])
+            .optional(),
+          keywords: z.string().trim().max(1000).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
 });
 
 export const campaignSendSchema = z.object({
@@ -403,6 +471,7 @@ export const socialMetaOptionsSchema = z.object({
 });
 
 export const socialPostCreateSchema = z.object({
+  campaignId: z.string().trim().min(1).max(64).optional().nullable(),
   platform: z.enum(["INSTAGRAM", "FACEBOOK", "LINKEDIN", "X", "YOUTUBE"]),
   platforms: z
     .array(z.enum(["INSTAGRAM", "FACEBOOK", "LINKEDIN", "X", "YOUTUBE"]))
@@ -454,9 +523,36 @@ export const adTargetingSchema = z.object({
     .default(["US"]),
   ageMin: z.number().int().min(18).max(65).default(18),
   ageMax: z.number().int().min(18).max(65).default(65),
+  genders: z.array(z.number().int().min(1).max(2)).max(2).optional(),
+  interests: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(64),
+        name: z.string().trim().min(1).max(120),
+      })
+    )
+    .max(20)
+    .optional(),
+  instagramPositions: z
+    .array(z.enum(["stream", "story", "reels", "explore"]))
+    .max(4)
+    .optional(),
+  facebookPositions: z
+    .array(z.enum(["feed", "story", "facebook_reels", "marketplace", "right_hand_column"]))
+    .max(5)
+    .optional(),
 });
 
+export const AD_SPECIAL_CATEGORIES = [
+  "NONE",
+  "HOUSING",
+  "EMPLOYMENT",
+  "CREDIT",
+  "ISSUES_ELECTIONS_POLITICS",
+] as const;
+
 export const adCampaignCreateSchema = z.object({
+  campaignId: z.string().trim().min(1).max(64).optional().nullable(),
   name: z.string().trim().min(2).max(140),
   platform: z.enum(["META_ADS", "GOOGLE_ADS", "LINKEDIN_ADS", "TIKTOK_ADS"]),
   objective: z.enum([
@@ -467,8 +563,18 @@ export const adCampaignCreateSchema = z.object({
   ]),
   billingMode: z.enum(AD_BILLING_MODES).optional().default("TRACK_ONLY"),
   status: z.enum(["DRAFT", "ACTIVE", "PAUSED", "COMPLETED"]).optional().default("DRAFT"),
+  budgetType: z.enum(["DAILY", "LIFETIME"]).optional().default("DAILY"),
   dailyBudgetCents: z.number().int().min(0).max(1_000_000_000_000).optional().default(0),
+  lifetimeBudgetCents: z.number().int().min(0).max(1_000_000_000_000).optional().default(0),
   lifetimeCapCents: z.number().int().min(0).max(1_000_000_000_000).optional().default(0),
+  startTime: z.string().datetime().optional().nullable(),
+  endTime: z.string().datetime().optional().nullable(),
+  specialAdCategories: z.array(z.enum(AD_SPECIAL_CATEGORIES)).max(4).optional(),
+  pixelId: z.string().trim().max(64).optional().nullable(),
+  customEventType: z
+    .enum(["PURCHASE", "LEAD", "COMPLETE_REGISTRATION", "ADD_TO_CART", "INITIATE_CHECKOUT", "CONTACT"])
+    .optional()
+    .nullable(),
   spendCents: z.number().int().min(0).max(1_000_000_000_000).optional().default(0),
   impressionsCount: z.number().int().min(0).max(1_000_000_000).optional().default(0),
   clicksCount: z.number().int().min(0).max(100_000_000).optional().default(0),
@@ -477,10 +583,25 @@ export const adCampaignCreateSchema = z.object({
   placements: z.array(z.enum(["INSTAGRAM", "FACEBOOK"])).min(1).max(2).optional(),
   headline: z.string().trim().max(120).optional().nullable(),
   primaryText: z.string().trim().max(2000).optional().nullable(),
+  description: z.string().trim().max(300).optional().nullable(),
   destinationUrl: optionalSafeUrlSchema,
+  destinationType: z.enum(["WEBSITE", "WHATSAPP"]).optional(),
   callToAction: z.enum(AD_CALL_TO_ACTIONS).optional(),
   mediaUrl: optionalSafeUrlSchema,
   targeting: adTargetingSchema.optional(),
+});
+
+export const adAiCopySchema = z.object({
+  prompt: z.string().trim().min(2, "Describe what you want to advertise.").max(600),
+  objective: z
+    .enum(["CONVERSIONS", "TRAFFIC", "LEAD_GENERATION", "BRAND_AWARENESS"])
+    .optional()
+    .default("TRAFFIC"),
+  tone: z
+    .enum(["PROMOTIONAL", "FRIENDLY", "URGENT", "PROFESSIONAL", "LUXURY"])
+    .optional()
+    .default("PROMOTIONAL"),
+  language: z.enum(["ENGLISH", "HINGLISH", "HINDI"]).optional().default("ENGLISH"),
 });
 
 export const adCampaignUpdateSchema = adCampaignCreateSchema.partial();
@@ -631,6 +752,7 @@ export const automationUpdateSchema = automationCreateSchema.partial();
 export const INTEGRATION_PROVIDERS = [
   "INSTAGRAM",
   "FACEBOOK",
+  "LINKEDIN",
   "WHATSAPP_CLOUD",
   "META_MARKETING",
   "GOOGLE_ADS",

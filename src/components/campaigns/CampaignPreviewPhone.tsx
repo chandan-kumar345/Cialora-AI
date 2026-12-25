@@ -98,6 +98,13 @@ export function CampaignPreviewPhone({
   timezone,
   sampleRecipient,
   templateName,
+  socialPostType,
+  hashtags,
+  carouselCount,
+  adHeadline,
+  adDestinationUrl,
+  adCtaLabel,
+  googleFormat,
 }: {
   workspaceName: string;
   channel: ChannelValue | string;
@@ -113,6 +120,13 @@ export function CampaignPreviewPhone({
   timezone: string;
   sampleRecipient?: { name: string; company: string | null; target: string } | null;
   templateName?: string | null;
+  socialPostType?: string;
+  hashtags?: string[];
+  carouselCount?: number;
+  adHeadline?: string;
+  adDestinationUrl?: string;
+  adCtaLabel?: string;
+  googleFormat?: string;
 }) {
   const previewTime = useMemo(() => {
     try {
@@ -149,7 +163,30 @@ export function CampaignPreviewPhone({
   const isAd = channel === "META_ADS" || channel === "GOOGLE_ADS";
 
   const showImage =
-    mediaType === "IMAGE" || (Boolean(mediaUrl) && mediaType !== "NONE");
+    mediaType === "IMAGE" ||
+    mediaType === "VIDEO" ||
+    (Boolean(mediaUrl) && mediaType !== "NONE");
+  const isVideoMedia =
+    mediaType === "VIDEO" ||
+    socialPostType === "REEL" ||
+    Boolean(mediaUrl && /\.(mp4|mov|m4v|webm)(\?.*)?$/i.test(mediaUrl));
+  const isGoogleAd = channel === "GOOGLE_ADS";
+  const displayDomain = useMemo(() => {
+    const raw =
+      adDestinationUrl?.trim() ||
+      visibleActions.find((a) => a.type === "VISIT_WEBSITE" && a.url)?.url ||
+      "";
+    if (!raw) return "yourbrand.com";
+    try {
+      return new URL(raw).hostname.replace(/^www\./, "");
+    } catch {
+      return "yourbrand.com";
+    }
+  }, [adDestinationUrl, visibleActions]);
+  const tagLine = (hashtags ?? [])
+    .slice(0, 6)
+    .map((t) => (t.startsWith("#") ? t : `#${t}`))
+    .join(" ");
 
   return (
     <div className="mx-auto w-full max-w-[308px] select-none">
@@ -342,22 +379,131 @@ export function CampaignPreviewPhone({
                 )}
               </div>
             </div>
+          ) : isGoogleAd ? (
+            <div className="flex-1 overflow-y-auto bg-[#F8FAFC] p-3">
+              {/* Google Search Bar mock */}
+              <div className="mb-3 flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[10.5px] text-slate-500 shadow-2xs">
+                <span className="font-black text-[#4285F4]">G</span>
+                <span className="truncate">
+                  {name.trim() || "search query for your offer"}
+                </span>
+              </div>
+              <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-extrabold text-slate-900">
+                    Sponsored
+                  </span>
+                  {googleFormat && (
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[9px] font-bold text-amber-800">
+                      {googleFormat.replaceAll("_", " ")}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 pt-0.5">
+                  <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-violet-50 ring-1 ring-violet-100">
+                    <img
+                      src="/images/cielora-mark.png"
+                      alt=""
+                      aria-hidden="true"
+                      className="h-4 w-4 object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0 leading-tight">
+                    <div className="truncate text-[10.5px] font-semibold text-slate-800">
+                      {workspaceName || "Cielora AI"}
+                    </div>
+                    <div className="truncate text-[9.5px] text-slate-500">
+                      https://{displayDomain}
+                    </div>
+                  </div>
+                </div>
+                <div className="text-[13px] font-bold leading-snug text-[#1A0DAB]">
+                  {adHeadline?.trim() || name.trim() || "Your Google Search Ad Headline"}
+                </div>
+                <p className="text-[11px] leading-relaxed text-[#4D5156] break-words">
+                  {personalizedBody.trim() ||
+                    "Write compelling search ad copy highlighting your core benefit and offer."}
+                </p>
+                {showImage && mediaUrl && googleFormat === "DISPLAY" && (
+                  <img
+                    src={mediaUrl}
+                    alt={adHeadline || name || "Display ad"}
+                    className="mt-2 h-[120px] w-full rounded-xl object-cover"
+                  />
+                )}
+                {visibleActions.length > 0 && (
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-slate-100 pt-2 text-[10.5px] font-semibold text-[#1A0DAB]">
+                    {visibleActions.slice(0, 3).map((act) => (
+                      <span key={act.id} className="hover:underline">
+                        {act.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           ) : isSocial || isAd ? (
             <div className="flex-1 overflow-y-auto bg-[#FAF7FF] p-3">
               <div className="overflow-hidden rounded-2xl border border-violet-100 bg-white shadow-sm">
+                {/* Social Platform Mini Header */}
+                <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-black text-white ${
+                        channel === "LINKEDIN"
+                          ? "bg-[#0A66C2]"
+                          : channel === "FACEBOOK"
+                            ? "bg-[#1877F2]"
+                            : channel === "INSTAGRAM"
+                              ? "bg-gradient-to-tr from-amber-500 via-pink-500 to-violet-600"
+                              : "bg-indigo-600"
+                      }`}
+                    >
+                      {(workspaceName || "C").charAt(0).toUpperCase()}
+                    </div>
+                    <div className="leading-tight">
+                      <div className="text-[11px] font-bold text-slate-900">
+                        {workspaceName || "Cielora AI"}
+                      </div>
+                      <div className="text-[9px] text-slate-400">
+                        {isAd
+                          ? `Sponsored · ${displayDomain}`
+                          : socialPostType
+                            ? `${socialPostType} · ${channelLabel}`
+                            : channelLabel}
+                      </div>
+                    </div>
+                  </div>
+                  {channel === "LINKEDIN" && (
+                    <span className="text-[10px] font-bold text-[#0A66C2]">+ Follow</span>
+                  )}
+                </div>
+
                 {showImage && (
                   <div className="relative overflow-hidden">
                     {mediaUrl ? (
-                      <img
-                        src={mediaUrl}
-                        alt={name || "Creative visual"}
-                        className="h-[178px] w-full object-cover"
-                      />
+                      isVideoMedia ? (
+                        <video
+                          src={mediaUrl}
+                          muted
+                          playsInline
+                          controls={false}
+                          className="h-[190px] w-full bg-black object-cover"
+                        />
+                      ) : (
+                        <img
+                          src={mediaUrl}
+                          alt={name || "Creative visual"}
+                          className="h-[178px] w-full object-cover"
+                        />
+                      )
                     ) : (
                       <div className="flex h-[154px] w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-violet-50 via-pink-50 to-amber-50 px-4 text-center">
                         <ImageIcon className="h-6 w-6 text-violet-400" />
                         <span className="text-[11px] font-medium text-violet-600">
-                          Upload or pick a creative graphic
+                          {isVideoMedia
+                            ? "Upload or paste an HTTPS MP4 video"
+                            : "Upload or pick a creative graphic"}
                         </span>
                       </div>
                     )}
@@ -366,13 +512,28 @@ export function CampaignPreviewPhone({
                         Sponsored
                       </span>
                     )}
+                    {socialPostType === "REEL" && (
+                      <span className="absolute top-2.5 right-2.5 rounded-full bg-black/70 px-2 py-0.5 text-[9px] font-bold text-white">
+                        REEL 9:16
+                      </span>
+                    )}
+                    {socialPostType === "STORY" && (
+                      <span className="absolute top-2.5 right-2.5 rounded-full bg-pink-600/85 px-2 py-0.5 text-[9px] font-bold text-white">
+                        STORY
+                      </span>
+                    )}
+                    {socialPostType === "CAROUSEL" && (carouselCount ?? 0) > 0 && (
+                      <span className="absolute top-2.5 right-2.5 rounded-full bg-black/70 px-2 py-0.5 text-[9px] font-bold text-white">
+                        1/{carouselCount}
+                      </span>
+                    )}
                   </div>
                 )}
 
                 <div className="space-y-2 p-3">
-                  {name.trim() && (
+                  {(adHeadline?.trim() || name.trim()) && (
                     <div className="text-[12.5px] font-extrabold leading-snug text-slate-900">
-                      {name}
+                      {isAd && adHeadline?.trim() ? adHeadline : name}
                     </div>
                   )}
                   {formattedLines.length > 0 ? (
@@ -387,13 +548,33 @@ export function CampaignPreviewPhone({
                     </p>
                   )}
 
+                  {tagLine && isSocial && (
+                    <p className="text-[10.5px] font-semibold text-[#00376B]">
+                      {tagLine}
+                    </p>
+                  )}
+
                   {footerText?.trim() && (
                     <p className="text-[10px] font-medium text-violet-500">
                       {footerText}
                     </p>
                   )}
 
-                  {visibleActions.length > 0 && (
+                  {(isAd && adCtaLabel) ? (
+                    <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-slate-200/80">
+                      <div className="min-w-0">
+                        <div className="truncate text-[9px] uppercase text-slate-400">
+                          {displayDomain}
+                        </div>
+                        <div className="truncate text-[11px] font-bold text-slate-900">
+                          {adHeadline?.trim() || name.trim() || "Learn more"}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3 py-1.5 text-[10px] font-bold text-white">
+                        {adCtaLabel.replaceAll("_", " ")}
+                      </span>
+                    </div>
+                  ) : visibleActions.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {visibleActions.map((act, idx) => (
                         <span
@@ -411,7 +592,7 @@ export function CampaignPreviewPhone({
                         </span>
                       ))}
                     </div>
-                  )}
+                  ) : null}
 
                   {isSocial && (
                     <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-slate-500">
@@ -421,6 +602,12 @@ export function CampaignPreviewPhone({
                             <Heart className="h-4 w-4" />
                             <MessageCircle className="h-4 w-4" />
                             <Send className="h-4 w-4" />
+                          </>
+                        ) : channel === "LINKEDIN" ? (
+                          <>
+                            <ThumbsUp className="h-3.5 w-3.5" />
+                            <MessageSquare className="h-3.5 w-3.5" />
+                            <Share2 className="h-3.5 w-3.5" />
                           </>
                         ) : (
                           <>

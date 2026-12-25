@@ -15,12 +15,14 @@ import {
   resolveBulkRecipientsForUser,
   validateWhatsAppMediaUrl,
 } from "@/lib/bulk-messaging";
+import { launchLiveMetaAdForUser } from "@/lib/meta-ads";
 import {
   convertCopyToMetaTemplateBody,
   resolveWhatsAppCloudAuth,
   slugifyMetaTemplateName,
   submitMetaMessageTemplate,
 } from "@/lib/meta-templates";
+import { dispatchDueSocialPosts } from "@/lib/social-scheduler";
 import { apiError, apiOk, isSafeHttpUrl } from "@/lib/security";
 import { campaignLaunchSchema } from "@/lib/validation";
 
@@ -87,17 +89,36 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (isSocial && (data.mode === "SEND_NOW" || data.mode === "SCHEDULE")) {
+      if (data.description.trim().length < 2) {
+        return apiError(
+          "Write your post caption before scheduling or publishing.",
+          400
+        );
+      }
+    }
+
     const scheduledAtDate =
       data.mode === "SCHEDULE" && data.scheduledAt
         ? new Date(data.scheduledAt)
-        : null;
+        : isSocial && data.mode === "SEND_NOW"
+          ? now
+          : null;
 
+    // For Social SEND_NOW, keep campaign DRAFT until real API dispatch confirms published/processing
     const targetCampaignStatus =
       data.mode === "DRAFT" || data.mode === "SUBMIT_META"
         ? "DRAFT"
         : data.mode === "SCHEDULE"
           ? "SCHEDULED"
-          : "ACTIVE";
+          : isSocial
+            ? "DRAFT"
+            : isAd &&
+                data.channel === "META_ADS" &&
+                data.adConfig?.billingMode &&
+                data.adConfig.billingMode !== "TRACK_ONLY"
+              ? "DRAFT"
+              : "ACTIVE";
 
     const actionsPayload =
       data.actions && data.actions.length > 0 ? data.actions : [];
@@ -152,7 +173,80 @@ export async function POST(request: NextRequest) {
       ? convertCopyToMetaTemplateBody(data.description || data.name)
       : null;
 
-    // 1. Persist Campaign (+ template record BulkMessage for WhatsApp / draft messaging)
+    // Derive Social meta options cleanly
+    const socialCfg = data.socialConfig;
+    const publicSocialMedia =
+      data.mediaType !== "NONE" && data.mediaUrl && isSafeHttpUrl(data.mediaUrl)
+        ? data.mediaUrl
+        : null;
+    const socialPostType = socialCfg?.postType ?? "POST";
+    const resolvedSocialMediaType: "NONE" | "IMAGE" | "VIDEO" =
+      socialPostType === "REEL"
+        ? "VIDEO"
+        : socialCfg?.mediaType === "VIDEO" || data.mediaType === "VIDEO"
+          ? "VIDEO"
+          : publicSocialMedia
+            ? "IMAGE"
+            : "NONE";
+    const firstWebsiteUrl =
+      socialCfg?.linkUrl ||
+      actionsPayload.find((a) => a.type === "VISIT_WEBSITE" && a.url && isSafeHttpUrl(a.url))
+        ?.url ||
+      undefined;
+    const socialMetaOptions = socialCfg
+      ? {
+          hashtags: socialCfg.hashtags ?? [],
+          hashtagPlacement: socialCfg.hashtagPlacement ?? "CAPTION",
+          ...(socialCfg.firstComment?.trim()
+            ? { firstComment: socialCfg.firstComment.trim() }
+            : {}),
+          shareToFeed: socialCfg.shareToFeed !== false,
+          ...(socialCfg.coverUrl ? { coverUrl: socialCfg.coverUrl } : {}),
+          ...(socialCfg.altText?.trim() ? { altText: socialCfg.altText.trim() } : {}),
+          ...(socialCfg.locationName?.trim()
+            ? { locationName: socialCfg.locationName.trim() }
+            : {}),
+          ...(firstWebsiteUrl ? { linkUrl: firstWebsiteUrl } : {}),
+          ...(socialCfg.collaborators?.length
+            ? { collaborators: socialCfg.collaborators }
+            : {}),
+          ...(socialCfg.carouselUrls?.length
+            ? { carouselUrls: socialCfg.carouselUrls }
+            : {}),
+        }
+      : firstWebsiteUrl
+        ? { linkUrl: firstWebsiteUrl }
+        : null;
+
+    // Derive Ad fields cleanly
+    const adCfg = data.adConfig;
+    const adBillingMode = adCfg?.billingMode ?? "TRACK_ONLY";
+    const adObjective =
+      adCfg?.objective ?? TYPE_TO_AD_OBJECTIVE[data.type] ?? "CONVERSIONS";
+    const adDailyBudgetCents =
+      typeof adCfg?.dailyBudgetCents === "number"
+        ? adCfg.dailyBudgetCents
+        : data.budgetCents;
+    const adDestinationUrl =
+      adCfg?.destinationUrl ||
+      actionsPayload.find((a) => a.type === "VISIT_WEBSITE" && a.url && isSafeHttpUrl(a.url))
+        ?.url ||
+      null;
+    const adHeadline = adCfg?.headline?.trim() || data.name.slice(0, 120);
+    const adPrimaryText =
+      adCfg?.primaryText?.trim() || data.description.trim() || null;
+    const adPlacements =
+      adCfg?.placements && adCfg.placements.length > 0
+        ? adCfg.placements
+        : data.channel === "META_ADS"
+          ? (["INSTAGRAM", "FACEBOOK"] as Array<"INSTAGRAM" | "FACEBOOK">)
+          : null;
+    const adMediaUrl =
+      data.mediaType === "IMAGE" && data.mediaUrl && isSafeHttpUrl(data.mediaUrl)
+        ? data.mediaUrl
+        : null;
+
+    // 1. Persist Campaign (+ linked Broadcast / SocialPost / AdCampaign)
     const txResult = await prisma.$transaction(async (tx) => {
       const campaignData = {
         name: data.name,
@@ -161,12 +255,15 @@ export async function POST(request: NextRequest) {
         type: data.type,
         status: targetCampaignStatus,
         mediaType: data.mediaType,
-        mediaUrl: data.mediaType === "IMAGE" ? (data.mediaUrl ?? null) : null,
+        mediaUrl: data.mediaType !== "NONE" ? (data.mediaUrl ?? null) : null,
         footerText: data.footerText ?? null,
         actionsJson:
           actionsPayload.length > 0 ? JSON.stringify(actionsPayload) : null,
-        budgetCents: data.budgetCents,
-        scheduledAt: scheduledAtDate,
+        budgetCents: isAd ? adDailyBudgetCents : data.budgetCents,
+        scheduledAt:
+          data.mode === "SCHEDULE" && data.scheduledAt
+            ? new Date(data.scheduledAt)
+            : null,
         startedAt:
           targetCampaignStatus === "ACTIVE"
             ? (existingCampaign?.startedAt ?? now)
@@ -301,56 +398,286 @@ export async function POST(request: NextRequest) {
             });
       }
 
-      let linkedSocialPost: { id: string; platform: string; status: string } | null = null;
-      if (isSocial && data.createLinkedSocialPost && data.description.trim().length >= 2) {
-        const publicMedia =
-          data.mediaType === "IMAGE" && data.mediaUrl && isSafeHttpUrl(data.mediaUrl)
-            ? data.mediaUrl
-            : null;
-        linkedSocialPost = await tx.socialPost.create({
-          data: {
-            userId: user.id,
-            platform: data.channel,
-            postType: "POST",
-            mediaType: publicMedia ? "IMAGE" : "NONE",
-            title: data.name,
-            content: data.description.trim(),
-            mediaUrl: publicMedia,
-            status: data.mode === "SCHEDULE" ? "SCHEDULED" : "DRAFT",
-            scheduledAt: scheduledAtDate,
-          },
-          select: { id: true, platform: true, status: true },
-        });
+      // Social Post upsert (prevents duplicates on edit!)
+      let linkedSocialPost: {
+        id: string;
+        platform: string;
+        status: string;
+        postType: string;
+        scheduledAt: Date | null;
+      } | null = null;
+      const shouldSyncSocial =
+        isSocial &&
+        (data.createLinkedSocialPost || data.mode === "SCHEDULE" || data.mode === "SEND_NOW") &&
+        data.description.trim().length >= 2;
+
+      if (shouldSyncSocial) {
+        const existingPost = existingCampaign
+          ? await tx.socialPost.findFirst({
+              where: {
+                userId: user.id,
+                campaignId: campaign.id,
+                status: { in: ["DRAFT", "SCHEDULED", "FAILED"] },
+              },
+              orderBy: { createdAt: "desc" },
+              select: { id: true },
+            })
+          : null;
+
+        const postData = {
+          campaignId: campaign.id,
+          platform: data.channel,
+          postType: socialPostType,
+          mediaType: resolvedSocialMediaType,
+          title: data.name,
+          content: data.description.trim(),
+          mediaUrl: publicSocialMedia,
+          metaOptionsJson: socialMetaOptions
+            ? JSON.stringify(socialMetaOptions)
+            : null,
+          status:
+            data.mode === "SCHEDULE" || data.mode === "SEND_NOW"
+              ? "SCHEDULED"
+              : "DRAFT",
+          scheduledAt: scheduledAtDate,
+          lastError: null,
+          containerId: null,
+        };
+
+        linkedSocialPost = existingPost
+          ? await tx.socialPost.update({
+              where: { id: existingPost.id },
+              data: postData,
+              select: {
+                id: true,
+                platform: true,
+                status: true,
+                postType: true,
+                scheduledAt: true,
+              },
+            })
+          : await tx.socialPost.create({
+              data: { userId: user.id, ...postData },
+              select: {
+                id: true,
+                platform: true,
+                status: true,
+                postType: true,
+                scheduledAt: true,
+              },
+            });
       }
 
-      let linkedAd: { id: string; platform: string; status: string } | null = null;
-      if (isAd && data.createLinkedAd) {
-        linkedAd = await tx.adCampaign.create({
-          data: {
-            userId: user.id,
+      // AdCampaign upsert (for TRACK_ONLY or pre-launch draft; live Meta launch runs right after tx)
+      let linkedAd: {
+        id: string;
+        platform: string;
+        status: string;
+        billingMode: string;
+        syncStatus: string;
+        metaCampaignId: string | null;
+      } | null = null;
+      const shouldSyncAd =
+        isAd &&
+        (data.createLinkedAd ||
+          data.mode === "SEND_NOW" ||
+          data.mode === "SCHEDULE" ||
+          Boolean(adCfg));
+
+      const shouldLaunchLiveMetaNow =
+        isAd &&
+        data.channel === "META_ADS" &&
+        adBillingMode !== "TRACK_ONLY" &&
+        data.mode === "SEND_NOW";
+
+      if (shouldSyncAd) {
+        const existingAd = existingCampaign
+          ? await tx.adCampaign.findFirst({
+              where: { userId: user.id, campaignId: campaign.id },
+              orderBy: { createdAt: "desc" },
+              select: {
+                id: true,
+                metaCampaignId: true,
+                billingMode: true,
+                syncStatus: true,
+                status: true,
+              },
+            })
+          : null;
+
+        if (!existingAd?.metaCampaignId) {
+          const adData = {
+            campaignId: campaign.id,
             name: data.name,
             platform: data.channel,
-            objective: TYPE_TO_AD_OBJECTIVE[data.type] ?? "CONVERSIONS",
-            billingMode: "TRACK_ONLY",
-            syncStatus: "LOCAL",
-            status: data.mode === "SEND_NOW" ? "ACTIVE" : "DRAFT",
-            dailyBudgetCents: data.budgetCents,
-            headline: data.name.slice(0, 120),
-            primaryText: data.description.trim() || null,
-            mediaUrl:
-              data.mediaType === "IMAGE" && data.mediaUrl && isSafeHttpUrl(data.mediaUrl)
-                ? data.mediaUrl
-                : null,
-            startDate: data.mode === "SEND_NOW" ? now : scheduledAtDate,
-          },
-          select: { id: true, platform: true, status: true },
-        });
+            objective: adObjective,
+            billingMode: shouldLaunchLiveMetaNow ? adBillingMode : adBillingMode,
+            syncStatus: shouldLaunchLiveMetaNow ? "PENDING_LAUNCH" : "LOCAL",
+            status: shouldLaunchLiveMetaNow
+              ? "DRAFT"
+              : data.mode === "SEND_NOW"
+                ? "ACTIVE"
+                : "DRAFT",
+            dailyBudgetCents: adDailyBudgetCents,
+            lifetimeCapCents:
+              adBillingMode === "PREPAID_WALLET"
+                ? (adCfg?.lifetimeCapCents ?? 0)
+                : 0,
+            placementsJson: adPlacements ? JSON.stringify(adPlacements) : null,
+            headline: adHeadline,
+            primaryText: adPrimaryText,
+            destinationUrl: adDestinationUrl,
+            callToAction: adCfg?.callToAction ?? "LEARN_MORE",
+            mediaUrl: adMediaUrl,
+            targetingJson: adCfg?.targeting
+              ? JSON.stringify(adCfg.targeting)
+              : null,
+            startDate:
+              data.mode === "SEND_NOW" && !shouldLaunchLiveMetaNow
+                ? now
+                : scheduledAtDate,
+          };
+
+          linkedAd = existingAd
+            ? await tx.adCampaign.update({
+                where: { id: existingAd.id },
+                data: adData,
+                select: {
+                  id: true,
+                  platform: true,
+                  status: true,
+                  billingMode: true,
+                  syncStatus: true,
+                  metaCampaignId: true,
+                },
+              })
+            : await tx.adCampaign.create({
+                data: { userId: user.id, ...adData },
+                select: {
+                  id: true,
+                  platform: true,
+                  status: true,
+                  billingMode: true,
+                  syncStatus: true,
+                  metaCampaignId: true,
+                },
+              });
+        } else {
+          // Existing live Meta ad — only update safe metadata fields
+          linkedAd = await tx.adCampaign.update({
+            where: { id: existingAd.id },
+            data: { name: data.name, headline: adHeadline },
+            select: {
+              id: true,
+              platform: true,
+              status: true,
+              billingMode: true,
+              syncStatus: true,
+              metaCampaignId: true,
+            },
+          });
+        }
       }
 
       return { campaign, broadcastRecord, linkedSocialPost, linkedAd };
     });
 
-    // 2. If SUBMIT_META on WhatsApp, submit immediately to Meta Message Templates API
+    let finalCampaign = txResult.campaign;
+    let finalSocialPost = txResult.linkedSocialPost;
+    let finalAd = txResult.linkedAd;
+
+    // 2. If Social SEND_NOW, dispatch immediately via Social Scheduler (Instagram / Facebook / LinkedIn)
+    let socialDispatch: Awaited<ReturnType<typeof dispatchDueSocialPosts>> | null = null;
+    let warning: string | null = null;
+    if (isSocial && data.mode === "SEND_NOW" && finalSocialPost) {
+      socialDispatch = await dispatchDueSocialPosts(user.id, {
+        postId: finalSocialPost.id,
+        actorEmail: user.email,
+      });
+      const detail = socialDispatch.details[0];
+      const refreshedPost = await prisma.socialPost.findUnique({
+        where: { id: finalSocialPost.id },
+        select: {
+          id: true,
+          platform: true,
+          status: true,
+          postType: true,
+          scheduledAt: true,
+        },
+      });
+      if (refreshedPost) finalSocialPost = refreshedPost;
+
+      if (detail?.outcome === "published" || detail?.outcome === "processing") {
+        finalCampaign = await prisma.campaign.update({
+          where: { id: finalCampaign.id },
+          data: { status: "ACTIVE", startedAt: finalCampaign.startedAt ?? now },
+        });
+      } else {
+        warning =
+          detail?.reason ||
+          "Post saved as draft. Connect this social account in Integrations to publish automatically.";
+      }
+    }
+
+    // 3. If live Meta Ads launch requested (OWN_ACCOUNT or PREPAID_WALLET)
+    if (
+      isAd &&
+      data.channel === "META_ADS" &&
+      adBillingMode !== "TRACK_ONLY" &&
+      data.mode === "SEND_NOW" &&
+      finalAd &&
+      !finalAd.metaCampaignId
+    ) {
+      const liveRes = await launchLiveMetaAdForUser({
+        userId: user.id,
+        currency: user.currency,
+        locale: user.locale,
+        country: user.country,
+        campaignId: finalCampaign.id,
+        existingAdId: finalAd.id,
+        name: data.name,
+        objective: adObjective,
+        billingMode: adBillingMode,
+        status: adCfg?.launchStatus ?? "ACTIVE",
+        dailyBudgetCents: adDailyBudgetCents,
+        lifetimeCapCents: adCfg?.lifetimeCapCents ?? 0,
+        placements: adPlacements ?? ["INSTAGRAM", "FACEBOOK"],
+        headline: adHeadline,
+        primaryText: adPrimaryText ?? "",
+        destinationUrl: adDestinationUrl ?? "",
+        callToAction: adCfg?.callToAction ?? "LEARN_MORE",
+        mediaUrl: adMediaUrl,
+        targeting: adCfg?.targeting
+          ? {
+              countries: adCfg.targeting.countries,
+              ageMin: adCfg.targeting.ageMin,
+              ageMax: adCfg.targeting.ageMax,
+            }
+          : undefined,
+      });
+
+      if (!liveRes.ok) {
+        return apiError(liveRes.error, liveRes.status);
+      }
+
+      finalAd = {
+        id: liveRes.ad.id,
+        platform: liveRes.ad.platform,
+        status: liveRes.ad.status,
+        billingMode: liveRes.ad.billingMode,
+        syncStatus: liveRes.ad.syncStatus,
+        metaCampaignId: liveRes.ad.metaCampaignId,
+      };
+      finalCampaign = await prisma.campaign.update({
+        where: { id: finalCampaign.id },
+        data: {
+          status: liveRes.ad.status === "PAUSED" ? "PAUSED" : "ACTIVE",
+          startedAt: finalCampaign.startedAt ?? now,
+        },
+      });
+    }
+
+    // 4. If SUBMIT_META on WhatsApp, submit immediately to Meta Message Templates API
     let metaSubmission: {
       ok: boolean;
       status?: string;
@@ -453,21 +780,24 @@ export async function POST(request: NextRequest) {
           };
         }
       }
-    } else if (data.mode === "DRAFT") {
+    } else if (data.mode === "DRAFT" || (isSocial && data.mode === "SCHEDULE")) {
       await prisma.notification.create({
         data: {
           userId: user.id,
-          title: "Campaign draft saved",
-          message: `"${txResult.campaign.name}" (${txResult.campaign.channel}) is saved as draft.`,
+          title:
+            data.mode === "SCHEDULE" ? "Post scheduled" : "Campaign draft saved",
+          message:
+            data.mode === "SCHEDULE"
+              ? `"${finalCampaign.name}" (${finalCampaign.channel}) is scheduled in Publish Calendar.`
+              : `"${finalCampaign.name}" (${finalCampaign.channel}) is saved as draft.`,
           category: "CAMPAIGN",
-          actionUrl: `/campaigns/${txResult.campaign.id}`,
+          actionUrl: `/campaigns/${finalCampaign.id}`,
         },
       });
     }
 
-    // 3. Optional immediate dispatch for legacy direct SEND_NOW
+    // 5. Optional immediate dispatch for legacy direct SEND_NOW on messaging channels
     let dispatchResult: Awaited<ReturnType<typeof dispatchBulkMessage>> | null = null;
-    let finalCampaign = txResult.campaign;
     if (isMessaging && data.mode === "SEND_NOW" && txResult.broadcastRecord) {
       dispatchResult = await dispatchBulkMessage(txResult.broadcastRecord.id, user.id, {
         requireWalletBalance: true,
@@ -500,6 +830,8 @@ export async function POST(request: NextRequest) {
         channel: finalCampaign.channel,
         mode: data.mode,
         metaStatus: metaSubmission?.status ?? null,
+        socialOutcome: socialDispatch?.details[0]?.outcome ?? null,
+        adSyncStatus: finalAd?.syncStatus ?? null,
       },
     });
 
@@ -528,8 +860,10 @@ export async function POST(request: NextRequest) {
           : null,
         metaSubmission,
         dispatch: dispatchResult,
-        linkedSocialPost: txResult.linkedSocialPost,
-        linkedAd: txResult.linkedAd,
+        socialDispatch,
+        linkedSocialPost: finalSocialPost,
+        linkedAd: finalAd,
+        ...(warning ? { warning } : {}),
       },
       existingCampaign ? 200 : 201
     );

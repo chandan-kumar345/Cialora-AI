@@ -73,6 +73,31 @@ export async function POST(request: NextRequest, context: RouteParams) {
         },
       });
 
+      const existingTrackAd = await tx.adCampaign.findFirst({
+        where: {
+          userId: user.id,
+          campaignId: campaign.id,
+          billingMode: "TRACK_ONLY",
+        },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      });
+
+      if (existingTrackAd) {
+        await tx.adCampaign.update({
+          where: { id: existingTrackAd.id },
+          data: {
+            spendCents: { increment: data.spendCents },
+            impressionsCount: { increment: data.impressionsCount },
+            clicksCount: { increment: data.clickCount },
+            conversionsCount: { increment: data.leadCount },
+            revenueCents: { increment: data.revenueCents },
+            status: "ACTIVE",
+            lastSyncedAt: new Date(),
+          },
+        });
+      }
+
       return { updatedCampaign, dailyMetric };
     });
 

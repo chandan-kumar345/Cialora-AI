@@ -103,3 +103,31 @@ export function MetaBrandEmblem({
     </svg>
   );
 }
+
+export function LinkedInBrandBadge({
+  size = "md",
+  className = "",
+}: {
+  size?: "xs" | "sm" | "md" | "lg";
+  className?: string;
+}) {
+  const dim =
+    size === "xs"
+      ? "h-5 w-5 rounded-md"
+      : size === "sm"
+        ? "h-7 w-7 rounded-lg"
+        : size === "lg"
+          ? "h-14 w-14 rounded-2xl"
+          : "h-9 w-9 rounded-xl";
+
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center justify-center bg-[#0A66C2] text-white shadow-xs ${dim} ${className}`}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 24 24" fill="currentColor" className="h-[62%] w-[62%]">
+        <path d="M6.94 8.5H3.56V19.5H6.94V8.5ZM5.25 3.5C4.14 3.5 3.25 4.39 3.25 5.5C3.25 6.6 4.14 7.5 5.25 7.5C6.35 7.5 7.25 6.6 7.25 5.5C7.25 4.39 6.35 3.5 5.25 3.5ZM20.44 13.02C20.44 9.88 18.76 8.22 16.06 8.22C14.34 8.22 13.43 9.18 12.96 9.93V8.5H9.6C9.64 9.48 9.6 19.5 9.6 19.5H12.98V13.36C12.98 13.02 13.01 12.69 13.11 12.45C13.38 11.78 13.99 11.09 15.02 11.09C16.37 11.09 16.95 12.11 16.95 13.6V19.5H20.33L20.44 13.02Z" />
+      </svg>
+    </span>
+  );
+}
