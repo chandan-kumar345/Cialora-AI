@@ -7,6 +7,7 @@ import {
   GAMIFICATION_SPIN_ACTION,
   generateCouponCode,
   getPublicSpinCampaignBySlug,
+  getSpinCampaignAvailability,
   pickWeightedSlice,
   sendGamificationWhatsAppReward,
   upsertGamificationLead,
@@ -21,6 +22,14 @@ type RouteParams = { params: Promise<{ slug: string }> };
 const spinSubmitSchema = z.object({
   name: z.string().trim().min(2, "Please enter your full name.").max(100),
   phone: z.string().trim().min(7, "Please enter a valid WhatsApp phone number.").max(24),
+  email: z
+    .string()
+    .trim()
+    .email("Please enter a valid email address.")
+    .max(160)
+    .or(z.literal(""))
+    .optional()
+    .nullable(),
   birthday: z
     .string()
     .trim()
@@ -41,10 +50,19 @@ const spinSubmitSchema = z.object({
 export async function GET(_request: NextRequest, context: RouteParams) {
   const { slug } = await context.params;
   const found = await getPublicSpinCampaignBySlug(slug);
-  if (!found || !found.config.isActive) {
+  if (!found) {
     return apiError("This Spin & Win wheel is not active right now.", 404);
   }
-  const { config } = found;
+  const { campaign, config } = found;
+  const totalSpins = await prisma.auditLog.count({
+    where: {
+      userId: campaign.userId,
+      action: GAMIFICATION_SPIN_ACTION,
+      entityType: "Campaign",
+      entityId: campaign.id,
+    },
+  });
+  const availability = getSpinCampaignAvailability(config, totalSpins);
   return apiOk({
     slug: config.slug,
     businessName: config.businessName,
@@ -52,7 +70,14 @@ export async function GET(_request: NextRequest, context: RouteParams) {
     subtitle: config.subtitle,
     buttonLabel: config.buttonLabel,
     expiresDays: config.expiresDays,
+    oneTimePerPhone: config.oneTimePerPhone,
     cooldownHours: config.cooldownHours,
+    termsText: config.termsText,
+    soundEnabled: config.soundEnabled,
+    ctaLabel: config.ctaLabel,
+    ctaUrl: config.ctaUrl,
+    formFields: config.formFields,
+    availability,
     slices: config.slices.map((s) => ({
       id: s.id,
       label: s.label,
@@ -92,17 +117,35 @@ export async function POST(request: NextRequest, context: RouteParams) {
   }
 
   const { campaign, config } = found;
-  const existingLogs = await prisma.auditLog.findMany({
-    where: {
-      userId: campaign.userId,
-      action: GAMIFICATION_SPIN_ACTION,
-      entityType: "Campaign",
-      entityId: campaign.id,
-    },
-    orderBy: { createdAt: "desc" },
-    take: 500,
-    select: { metadataJson: true, createdAt: true },
-  });
+  const [totalSpins, existingLogs] = await Promise.all([
+    prisma.auditLog.count({
+      where: {
+        userId: campaign.userId,
+        action: GAMIFICATION_SPIN_ACTION,
+        entityType: "Campaign",
+        entityId: campaign.id,
+      },
+    }),
+    prisma.auditLog.findMany({
+      where: {
+        userId: campaign.userId,
+        action: GAMIFICATION_SPIN_ACTION,
+        entityType: "Campaign",
+        entityId: campaign.id,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 2000,
+      select: { metadataJson: true, createdAt: true },
+    }),
+  ]);
+
+  const availability = getSpinCampaignAvailability(config, totalSpins);
+  if (!availability.available) {
+    return apiError(
+      availability.message || "This Spin & Win wheel is not accepting spins right now.",
+      availability.status === "ENDED" ? 410 : 409
+    );
+  }
 
   const usedCountsBySliceId: Record<string, number> = {};
   const cooldownMs = config.cooldownHours * 60 * 60 * 1000;
@@ -117,14 +160,22 @@ export async function POST(request: NextRequest, context: RouteParams) {
         usedCountsBySliceId[e.rewardSliceId] =
           (usedCountsBySliceId[e.rewardSliceId] || 0) + 1;
       }
-      if (cooldownMs > 0 && e.phone && e.phone.replace(/\D/g, "") === phoneDigits) {
-        const ageMs = nowMs - row.createdAt.getTime();
-        if (ageMs < cooldownMs) {
-          const remainingHours = Math.max(1, Math.ceil((cooldownMs - ageMs) / 3_600_000));
+      if (e.phone && e.phone.replace(/\D/g, "") === phoneDigits) {
+        if (config.oneTimePerPhone) {
           return apiError(
-            `You already spun this wheel with ${normalizedPhone}! Your previous reward was "${e.rewardLabel}" (${e.couponCode}). Try again in ${remainingHours}h.`,
+            `You already claimed your spin with ${normalizedPhone}! Your reward was "${e.rewardLabel}" (${e.couponCode}).`,
             409
           );
+        }
+        if (cooldownMs > 0) {
+          const ageMs = nowMs - row.createdAt.getTime();
+          if (ageMs < cooldownMs) {
+            const remainingHours = Math.max(1, Math.ceil((cooldownMs - ageMs) / 3_600_000));
+            return apiError(
+              `You already spun this wheel with ${normalizedPhone}! Your previous reward was "${e.rewardLabel}" (${e.couponCode}). Try again in ${remainingHours}h.`,
+              409
+            );
+          }
         }
       }
     } catch {
@@ -152,12 +203,15 @@ export async function POST(request: NextRequest, context: RouteParams) {
         }
       : null;
 
+  const cleanEmail = parsed.data.email?.trim() || null;
+
   const isNewLead = await upsertGamificationLead({
     userId: campaign.userId,
     campaignId: campaign.id,
     slug: config.slug,
     name: parsed.data.name,
     phone: normalizedPhone,
+    email: cleanEmail,
     birthday: parsed.data.birthday || null,
     anniversary: parsed.data.anniversary || null,
     familyDetails,
@@ -165,25 +219,34 @@ export async function POST(request: NextRequest, context: RouteParams) {
     couponCode,
   });
 
-  // Real WhatsApp reward dispatch (never fake-sends)
-  const waResult = slice.isNoPrize
-    ? { status: "NOT_CONFIGURED" as const, provider: null, messageId: null, error: null }
-    : await sendGamificationWhatsAppReward({
-        userId: campaign.userId,
-        phone: normalizedPhone,
-        name: parsed.data.name,
-        rewardLabel: slice.label,
-        couponCode,
-        birthday: parsed.data.birthday || null,
-        anniversary: parsed.data.anniversary || null,
-        config,
-      });
+  // Real WhatsApp reward dispatch (honors autoSendWhatsApp setting; never fake-sends)
+  const waResult =
+    slice.isNoPrize || !config.autoSendWhatsApp
+      ? {
+          status: "NOT_CONFIGURED" as const,
+          provider: null,
+          messageId: null,
+          error: !config.autoSendWhatsApp && !slice.isNoPrize
+            ? "Auto-send disabled in wheel settings."
+            : null,
+        }
+      : await sendGamificationWhatsAppReward({
+          userId: campaign.userId,
+          phone: normalizedPhone,
+          name: parsed.data.name,
+          rewardLabel: slice.label,
+          couponCode,
+          birthday: parsed.data.birthday || null,
+          anniversary: parsed.data.anniversary || null,
+          config,
+        });
 
   const entryRecord: SpinEntryRecord = {
     entryId,
     slug: config.slug,
     name: parsed.data.name,
     phone: normalizedPhone,
+    email: cleanEmail,
     birthday: parsed.data.birthday || null,
     anniversary: parsed.data.anniversary || null,
     familyDetails,

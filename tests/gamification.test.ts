@@ -1,13 +1,19 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEFAULT_FORM_FIELDS,
   DEFAULT_WHEEL_SLICES,
+  WHEEL_PRESETS,
   decodeSpinConfig,
   encodeSpinConfig,
   formatFamilyDetailsSummary,
   generateCouponCode,
+  getRewardRedemptionStatus,
+  getSpinCampaignAvailability,
+  getUpcomingSpecialDates,
   pickWeightedSlice,
   renderGamificationMessage,
+  sanitizePublicCtaUrl,
   slugifySpinSlug,
 } from "../src/lib/gamification";
 
@@ -44,8 +50,18 @@ describe("Spin & Win Gamification helpers", () => {
       headline: "Spin to Save!",
       subtitle: "Win instant deals",
       buttonLabel: "SPIN",
+      oneTimePerPhone: true,
       cooldownHours: 48,
       expiresDays: 14,
+      startsAt: "2026-12-01T00:00:00.000Z",
+      endsAt: "2026-12-31T23:59:00.000Z",
+      maxTotalSpins: 250,
+      termsText: "One coupon per visit.",
+      soundEnabled: false,
+      autoSendWhatsApp: true,
+      ctaLabel: "Follow us",
+      ctaUrl: "https://instagram.com/cielora",
+      formFields: { ...DEFAULT_FORM_FIELDS, showEmail: true },
       rewardMessageTemplate: "Hi {{first_name}}! {{reward}} {{coupon}}",
       templateName: "spin_reward_festive",
       templateLanguage: "en_US",
@@ -56,15 +72,61 @@ describe("Spin & Win Gamification helpers", () => {
     });
     const decoded = decodeSpinConfig(encoded);
     assert.equal(decoded.slug, "festive-wheel");
+    assert.equal(decoded.oneTimePerPhone, true);
     assert.equal(decoded.cooldownHours, 48);
     assert.equal(decoded.expiresDays, 14);
+    assert.equal(decoded.maxTotalSpins, 250);
+    assert.equal(decoded.soundEnabled, false);
+    assert.equal(decoded.ctaUrl, "https://instagram.com/cielora");
+    assert.equal(decoded.formFields.showEmail, true);
     assert.equal(decoded.templateName, "spin_reward_festive");
     assert.equal(decoded.templateCategory, "UTILITY");
     assert.equal(decoded.slices.length, DEFAULT_WHEEL_SLICES.length);
 
     const fallback = decodeSpinConfig("corrupt", "fallback-slug");
     assert.equal(fallback.slug, "fallback-slug");
+    assert.equal(fallback.soundEnabled, true);
+    assert.equal(fallback.autoSendWhatsApp, true);
+    assert.equal(fallback.formFields.showBirthday, true);
     assert.equal(fallback.slices.length, DEFAULT_WHEEL_SLICES.length);
+  });
+
+  it("validates public CTA URLs and evaluates campaign schedule & spin caps", () => {
+    assert.equal(sanitizePublicCtaUrl("https://instagram.com/shop"), "https://instagram.com/shop");
+    assert.equal(sanitizePublicCtaUrl("javascript:alert(1)"), null);
+    assert.equal(sanitizePublicCtaUrl("not-a-url"), null);
+
+    const base = {
+      isActive: true,
+      startsAt: "2026-12-20T00:00:00.000Z",
+      endsAt: "2026-12-30T00:00:00.000Z",
+      maxTotalSpins: 10,
+    };
+    assert.equal(
+      getSpinCampaignAvailability({ ...base, isActive: false }, 0, Date.parse("2026-12-25T00:00:00Z")).status,
+      "PAUSED"
+    );
+    assert.equal(
+      getSpinCampaignAvailability(base, 0, Date.parse("2026-12-10T00:00:00Z")).status,
+      "SCHEDULED"
+    );
+    assert.equal(
+      getSpinCampaignAvailability(base, 0, Date.parse("2027-01-05T00:00:00Z")).status,
+      "ENDED"
+    );
+    assert.equal(
+      getSpinCampaignAvailability(base, 10, Date.parse("2026-12-25T00:00:00Z")).status,
+      "LIMIT_REACHED"
+    );
+    assert.equal(
+      getSpinCampaignAvailability(base, 5, Date.parse("2026-12-25T00:00:00Z")).available,
+      true
+    );
+    assert.ok(WHEEL_PRESETS.length >= 4);
+    for (const p of WHEEL_PRESETS) {
+      assert.ok(p.slices.length >= 2);
+      assert.ok(p.slices.reduce((sum, s) => sum + s.weight, 0) > 0);
+    }
   });
 
   it("renders WhatsApp reward message merge tags and formats family details", () => {
@@ -88,5 +150,62 @@ describe("Spin & Win Gamification helpers", () => {
       "Spouse: Neha · Kids: 2 · Loves pizza"
     );
     assert.equal(formatFamilyDetailsSummary(null), "");
+  });
+
+  it("computes reward redemption statuses and upcoming birthdays/anniversaries", () => {
+    const spunAt = "2026-12-20T10:00:00.000Z";
+    assert.equal(
+      getRewardRedemptionStatus({ isNoPrize: true, redeemed: false, spunAt }, 7, Date.parse("2026-12-22T00:00:00Z")).status,
+      "NO_PRIZE"
+    );
+    assert.equal(
+      getRewardRedemptionStatus({ isNoPrize: false, redeemed: true, spunAt }, 7, Date.parse("2026-12-30T00:00:00Z")).status,
+      "REDEEMED"
+    );
+    assert.equal(
+      getRewardRedemptionStatus({ isNoPrize: false, redeemed: false, spunAt }, 7, Date.parse("2026-12-22T00:00:00Z")).status,
+      "ACTIVE"
+    );
+    assert.equal(
+      getRewardRedemptionStatus({ isNoPrize: false, redeemed: false, spunAt }, 7, Date.parse("2026-12-30T00:00:00Z")).status,
+      "EXPIRED"
+    );
+
+    const upcoming = getUpcomingSpecialDates(
+      [
+        {
+          entryId: "e1",
+          name: "Riya",
+          phone: "+919876543210",
+          birthday: "1996-12-27",
+          anniversary: "2022-01-05",
+          familyDetails: { spouseName: "Karan" },
+        },
+        {
+          entryId: "e2",
+          name: "Riya",
+          phone: "+919876543210",
+          birthday: "1996-12-27",
+          anniversary: null,
+          familyDetails: null,
+        },
+        {
+          entryId: "e3",
+          name: "Far Date",
+          phone: "+919999999999",
+          birthday: "1990-06-15",
+          anniversary: null,
+          familyDetails: null,
+        },
+      ],
+      30,
+      new Date("2026-12-25T00:00:00.000Z")
+    );
+
+    assert.equal(upcoming.length, 2); // Deduplicated Riya's birthday + anniversary; Far Date excluded
+    assert.equal(upcoming[0].kind, "BIRTHDAY");
+    assert.equal(upcoming[0].daysAway, 2);
+    assert.equal(upcoming[1].kind, "ANNIVERSARY");
+    assert.equal(upcoming[1].daysAway, 11);
   });
 });

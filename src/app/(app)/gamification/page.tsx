@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
+  BarChart3,
   Cake,
+  CalendarClock,
   Check,
   CheckCircle2,
   Copy,
@@ -12,6 +14,9 @@ import {
   ExternalLink,
   Gift,
   Heart,
+  Link2,
+  Lock,
+  Mail,
   MessageCircle,
   Plus,
   QrCode,
@@ -20,16 +25,19 @@ import {
   Save,
   Send,
   ShieldCheck,
-  Smartphone,
   Sparkles,
   Trash2,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import SpinWheelVisual from "@/components/gamification/SpinWheelVisual";
 import { useWorkspace } from "@/components/WorkspaceProvider";
-import { formatDate, formatNumber } from "@/lib/format";
+import { WHEEL_PRESETS, type SpinFormFieldsConfig, type SpinWheelPreset } from "@/lib/gamification";
 import { encodeQrMatrix } from "@/lib/qr-encoder";
+import { spinAudio } from "@/lib/spin-audio";
+import { formatNumber } from "@/lib/format";
 
 interface SpinSlice {
   id: string;
@@ -49,8 +57,18 @@ interface SpinCampaignConfig {
   headline: string;
   subtitle: string;
   buttonLabel: string;
+  oneTimePerPhone: boolean;
   cooldownHours: number;
   expiresDays: number;
+  startsAt: string | null;
+  endsAt: string | null;
+  maxTotalSpins: number | null;
+  termsText: string;
+  soundEnabled: boolean;
+  autoSendWhatsApp: boolean;
+  ctaLabel: string | null;
+  ctaUrl: string | null;
+  formFields: SpinFormFieldsConfig;
   rewardMessageTemplate: string;
   templateName: string | null;
   templateLanguage: string;
@@ -65,10 +83,12 @@ interface SpinCampaignRow {
   name: string;
   slug: string;
   status: string;
+  availabilityStatus?: "LIVE" | "PAUSED" | "SCHEDULED" | "ENDED" | "LIMIT_REACHED";
   leadCount: number;
   entryCount: number;
   waSentCount: number;
   waFailedCount: number;
+  stockUsedBySliceId?: Record<string, number>;
   config: SpinCampaignConfig;
 }
 
@@ -78,6 +98,7 @@ interface SpinEntryRow {
   slug: string;
   name: string;
   phone: string;
+  email?: string | null;
   birthday: string | null;
   anniversary: string | null;
   familyDetails: {
@@ -111,6 +132,32 @@ interface CapabilitiesPayload {
   };
 }
 
+interface CreateDraftState {
+  presetId: SpinWheelPreset["id"];
+  name: string;
+  slug: string;
+  businessName: string;
+  headline: string;
+  subtitle: string;
+  buttonLabel: string;
+  spinRule: "ONCE" | "24H" | "WEEK" | "CUSTOM";
+  cooldownHours: number;
+  expiresDays: number;
+  maxTotalSpins: string;
+  startsAt: string;
+  endsAt: string;
+  termsText: string;
+  soundEnabled: boolean;
+  autoSendWhatsApp: boolean;
+  providerMode: "AUTO" | "CLOUD_API" | "QR_DEVICE";
+  templateName: string;
+  templateCategory: "UTILITY" | "MARKETING";
+  ctaLabel: string;
+  ctaUrl: string;
+  formFields: SpinFormFieldsConfig;
+  slices: SpinSlice[];
+}
+
 const SLICE_PALETTE = [
   "#7C3AED",
   "#EC4899",
@@ -130,6 +177,56 @@ function sanitizeCsvCell(val: string | number | null | undefined): string {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
+function isoToLocalInput(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function makeSlugPreview(input: string): string {
+  return input
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+}
+
+function buildCreateDraft(preset: SpinWheelPreset, workspaceName: string): CreateDraftState {
+  return {
+    presetId: preset.id,
+    name: "",
+    slug: "",
+    businessName: workspaceName || "Cielora AI",
+    headline: preset.headline,
+    subtitle: preset.subtitle,
+    buttonLabel: preset.buttonLabel,
+    spinRule: "24H",
+    cooldownHours: 24,
+    expiresDays: 7,
+    maxTotalSpins: "",
+    startsAt: "",
+    endsAt: "",
+    termsText: preset.termsText,
+    soundEnabled: true,
+    autoSendWhatsApp: true,
+    providerMode: "AUTO",
+    templateName: "",
+    templateCategory: "UTILITY",
+    ctaLabel: "",
+    ctaUrl: "",
+    formFields: {
+      showBirthday: true,
+      showAnniversary: true,
+      showFamilyDetails: true,
+      showEmail: false,
+    },
+    slices: structuredClone(preset.slices),
+  };
+}
+
 function QrSvg({ url }: { url: string }) {
   const matrix = useMemo(() => {
     try {
@@ -143,17 +240,39 @@ function QrSvg({ url }: { url: string }) {
   const quiet = 3;
   const size = n + quiet * 2;
   return (
-    <svg viewBox={`0 0 ${size} ${size}`} className="h-56 w-56 mx-auto" shapeRendering="crispEdges">
+    <svg viewBox={`0 0 ${size} ${size}`} className="mx-auto h-56 w-56" shapeRendering="crispEdges">
       <rect width={size} height={size} fill="#FFFFFF" rx="2" />
       {matrix.map((row, r) =>
         row.map((dark, c) =>
           dark ? (
-            <rect key={`${r}-${c}`} x={c + quiet} y={r + quiet} width={1} height={1} fill="#240B52" />
+            <rect
+              key={`${r}-${c}`}
+              x={c + quiet}
+              y={r + quiet}
+              width={1}
+              height={1}
+              fill="#240B52"
+            />
           ) : null
         )
       )}
     </svg>
   );
+}
+
+function availabilityBadgeClass(status?: SpinCampaignRow["availabilityStatus"]): string {
+  switch (status) {
+    case "LIVE":
+      return "bg-emerald-100 text-emerald-800";
+    case "SCHEDULED":
+      return "bg-sky-100 text-sky-800";
+    case "ENDED":
+    case "LIMIT_REACHED":
+      return "bg-amber-100 text-amber-800";
+    case "PAUSED":
+    default:
+      return "bg-slate-200 text-slate-700";
+  }
 }
 
 export default function GamificationPage() {
@@ -177,14 +296,22 @@ export default function GamificationPage() {
   const [draftName, setDraftName] = useState("");
   const [draftConfig, setDraftConfig] = useState<SpinCampaignConfig | null>(null);
   const [saving, setSaving] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [newWheelName, setNewWheelName] = useState("");
   const [showNewModal, setShowNewModal] = useState(false);
+  const [createSlugTouched, setCreateSlugTouched] = useState(false);
+  const [createDraft, setCreateDraft] = useState<CreateDraftState>(() =>
+    buildCreateDraft(WHEEL_PRESETS[0], "Cielora AI")
+  );
   const [showQrModal, setShowQrModal] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   const [previewRot, setPreviewRot] = useState(0);
+  const [previewSpinId, setPreviewSpinId] = useState(0);
   const [previewSpinning, setPreviewSpinning] = useState(false);
+  const previewSoundRef = useRef(true);
+  const [previewSoundOn, setPreviewSoundOn] = useState(true);
+
   const [tplSubmitting, setTplSubmitting] = useState(false);
   const [resendingId, setResendingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -211,10 +338,12 @@ export default function GamificationPage() {
         const list = (d.campaigns ?? []) as SpinCampaignRow[];
         setCampaigns(list);
         setEntries((d.entries ?? []) as SpinEntryRow[]);
-        setStats(d.stats ?? { activeWheels: 0, totalSpins: 0, rewardsWon: 0, waSent: 0, waFailed: 0 });
+        setStats(
+          d.stats ?? { activeWheels: 0, totalSpins: 0, rewardsWon: 0, waSent: 0, waFailed: 0 }
+        );
         setSelectedId((prev) => {
           const still = prev && list.some((c) => c.id === prev);
-          return still ? prev : list[0]?.id ?? null;
+          return still ? prev : (list[0]?.id ?? null);
         });
       }
       if (capRes.ok) setCaps((await capRes.json()) as CapabilitiesPayload);
@@ -239,11 +368,33 @@ export default function GamificationPage() {
   useEffect(() => {
     if (selectedCampaign) {
       setDraftName(selectedCampaign.name);
-      setDraftConfig(structuredClone(selectedCampaign.config));
+      const cloned = structuredClone(selectedCampaign.config);
+      setDraftConfig(cloned);
+      setPreviewSoundOn(cloned.soundEnabled !== false);
+      previewSoundRef.current = cloned.soundEnabled !== false;
     } else {
       setDraftConfig(null);
     }
   }, [selectedCampaign?.id]);
+
+  const openNewModal = () => {
+    setError(null);
+    setCreateSlugTouched(false);
+    setCreateDraft(buildCreateDraft(WHEEL_PRESETS[0], user.workspaceName || "Cielora AI"));
+    setShowNewModal(true);
+  };
+
+  const applyPresetToCreate = (preset: SpinWheelPreset) => {
+    setCreateDraft((prev) => ({
+      ...prev,
+      presetId: preset.id,
+      headline: preset.headline,
+      subtitle: preset.subtitle,
+      buttonLabel: preset.buttonLabel,
+      termsText: preset.termsText,
+      slices: structuredClone(preset.slices),
+    }));
+  };
 
   const shareUrl = draftConfig ? `${origin}/spin/${draftConfig.slug}` : "";
 
@@ -255,18 +406,59 @@ export default function GamificationPage() {
     [entries, selectedCampaign]
   );
 
+  const totalSliceWeight = useMemo(
+    () => (draftConfig ? draftConfig.slices.reduce((acc, s) => acc + Math.max(0, s.weight), 0) : 0),
+    [draftConfig]
+  );
+
   const handleCreateWheel = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newWheelName.trim().length < 2) return;
+    if (createDraft.name.trim().length < 2) {
+      setError("Please enter a campaign name (at least 2 characters).");
+      return;
+    }
     setCreating(true);
     setError(null);
     try {
+      const oneTime = createDraft.spinRule === "ONCE";
+      const cooldownHours =
+        createDraft.spinRule === "24H"
+          ? 24
+          : createDraft.spinRule === "WEEK"
+            ? 168
+            : createDraft.spinRule === "CUSTOM"
+              ? Math.max(0, Number(createDraft.cooldownHours) || 0)
+              : 0;
+      const maxSpinsNum = createDraft.maxTotalSpins.trim()
+        ? Math.max(1, Math.floor(Number(createDraft.maxTotalSpins)))
+        : null;
+
       const res = await fetch("/api/gamification", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: newWheelName.trim(),
-          businessName: user.workspaceName || "Cielora AI",
+          name: createDraft.name.trim(),
+          slug: createDraft.slug.trim() || undefined,
+          businessName: createDraft.businessName.trim() || user.workspaceName || "Cielora AI",
+          headline: createDraft.headline.trim(),
+          subtitle: createDraft.subtitle.trim(),
+          buttonLabel: createDraft.buttonLabel.trim() || "SPIN NOW",
+          oneTimePerPhone: oneTime,
+          cooldownHours,
+          expiresDays: Math.max(1, Math.min(365, Math.floor(Number(createDraft.expiresDays) || 7))),
+          maxTotalSpins: Number.isFinite(maxSpinsNum as number) ? maxSpinsNum : null,
+          startsAt: createDraft.startsAt ? new Date(createDraft.startsAt).toISOString() : null,
+          endsAt: createDraft.endsAt ? new Date(createDraft.endsAt).toISOString() : null,
+          termsText: createDraft.termsText.trim(),
+          soundEnabled: createDraft.soundEnabled,
+          autoSendWhatsApp: createDraft.autoSendWhatsApp,
+          providerMode: createDraft.providerMode,
+          templateName: createDraft.templateName.trim() || null,
+          templateCategory: createDraft.templateCategory,
+          ctaLabel: createDraft.ctaLabel.trim() || null,
+          ctaUrl: createDraft.ctaUrl.trim() || null,
+          formFields: createDraft.formFields,
+          slices: createDraft.slices,
         }),
       });
       const data = await res.json();
@@ -274,13 +466,61 @@ export default function GamificationPage() {
         setError(data.error || "Could not create Spin & Win wheel.");
         return;
       }
-      setNewWheelName("");
       setShowNewModal(false);
       await loadAll();
       setSelectedId(data.id);
+      setTab("wheel");
       showNotice(`Created "${data.name}"! Share /spin/${data.slug} with customers.`);
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleDuplicateWheel = async () => {
+    if (!selectedCampaign || !draftConfig) return;
+    setDuplicating(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/gamification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: `${selectedCampaign.name} Copy`.slice(0, 100),
+          businessName: draftConfig.businessName,
+          headline: draftConfig.headline,
+          subtitle: draftConfig.subtitle,
+          buttonLabel: draftConfig.buttonLabel,
+          oneTimePerPhone: draftConfig.oneTimePerPhone,
+          cooldownHours: draftConfig.cooldownHours,
+          expiresDays: draftConfig.expiresDays,
+          maxTotalSpins: draftConfig.maxTotalSpins,
+          startsAt: draftConfig.startsAt,
+          endsAt: draftConfig.endsAt,
+          termsText: draftConfig.termsText,
+          soundEnabled: draftConfig.soundEnabled,
+          autoSendWhatsApp: draftConfig.autoSendWhatsApp,
+          ctaLabel: draftConfig.ctaLabel,
+          ctaUrl: draftConfig.ctaUrl,
+          formFields: draftConfig.formFields,
+          rewardMessageTemplate: draftConfig.rewardMessageTemplate,
+          templateName: draftConfig.templateName,
+          templateLanguage: draftConfig.templateLanguage,
+          templateCategory: draftConfig.templateCategory,
+          providerMode: draftConfig.providerMode,
+          deviceSessionId: draftConfig.deviceSessionId,
+          slices: draftConfig.slices,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not duplicate wheel.");
+        return;
+      }
+      await loadAll();
+      setSelectedId(data.id);
+      showNotice(`Duplicated as "${data.name}".`);
+    } finally {
+      setDuplicating(false);
     }
   };
 
@@ -364,6 +604,7 @@ export default function GamificationPage() {
               templateName: data.template.name,
               templateLanguage: data.template.language,
               providerMode: "CLOUD_API",
+              autoSendWhatsApp: true,
             }
           : prev
       );
@@ -401,6 +642,7 @@ export default function GamificationPage() {
     const header = [
       "Name",
       "Phone",
+      "Email",
       "Birthday",
       "Anniversary",
       "Spouse",
@@ -414,6 +656,7 @@ export default function GamificationPage() {
     const rows = campaignEntries.map((e) => [
       sanitizeCsvCell(e.name),
       sanitizeCsvCell(e.phone),
+      sanitizeCsvCell(e.email ?? ""),
       sanitizeCsvCell(e.birthday ?? ""),
       sanitizeCsvCell(e.anniversary ?? ""),
       sanitizeCsvCell(e.familyDetails?.spouseName ?? ""),
@@ -436,10 +679,21 @@ export default function GamificationPage() {
 
   const triggerPreviewSpin = () => {
     if (previewSpinning) return;
+    if (previewSoundOn) {
+      spinAudio.unlock();
+      spinAudio.playSpinStart();
+    }
     setPreviewSpinning(true);
-    setPreviewRot((r) => r + 360 * 5 + Math.floor(Math.random() * 360));
-    setTimeout(() => setPreviewSpinning(false), 4650);
+    setPreviewRot((r) => r + 360 * 5 + 90 + Math.floor(Math.random() * 360));
+    setPreviewSpinId((id) => id + 1);
   };
+
+  const handlePreviewSpinComplete = useCallback(() => {
+    setPreviewSpinning(false);
+    if (previewSoundRef.current) {
+      spinAudio.playWinFanfare();
+    }
+  }, []);
 
   const addSlice = () => {
     if (!draftConfig || draftConfig.slices.length >= 10) return;
@@ -456,6 +710,7 @@ export default function GamificationPage() {
           weight: 10,
           couponPrefix: "BONUS",
           isNoPrize: false,
+          stockLimit: null,
         },
       ],
     });
@@ -501,47 +756,66 @@ export default function GamificationPage() {
               Gamification · Spin &amp; Win
             </h1>
             <p className="text-xs font-medium text-violet-900/70">
-              Collect Name, Phone, Birthday, Anniversary &amp; Family details → Spin Wheel → Auto-send Reward on WhatsApp.
+              Collect Name, Phone, Birthday, Anniversary &amp; Family details → Spin Wheel with Sound → Auto-send Reward on WhatsApp.
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowNewModal(true)}
-          className="cielora-gradient-btn jelly-cta-pill jelly-text-btn inline-flex cursor-pointer items-center gap-1.5 rounded-full px-5 py-2.5 text-xs text-white shadow-md"
-        >
-          <Plus className="h-4 w-4" />
-          <span>New Spin Wheel</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/gamification/rewards"
+            className="jelly-pill inline-flex items-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold text-[#240B52]"
+          >
+            <BarChart3 className="h-4 w-4 text-violet-600" />
+            <span>Rewards Dashboard</span>
+          </Link>
+          <button
+            type="button"
+            onClick={openNewModal}
+            className="cielora-gradient-btn jelly-cta-pill jelly-text-btn inline-flex cursor-pointer items-center gap-1.5 rounded-full px-5 py-2.5 text-xs text-white shadow-md"
+          >
+            <Plus className="h-4 w-4" />
+            <span>New Spin Wheel</span>
+          </button>
+        </div>
       </div>
 
       {/* Glossy KPI Strip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="jelly-card-violet rounded-[24px] p-4">
-          <p className="text-[10.5px] font-bold uppercase tracking-wider text-violet-700">Active Wheels</p>
+          <p className="text-[10.5px] font-bold uppercase tracking-wider text-violet-700">
+            Active Wheels
+          </p>
           <p className="jelly-text-display mt-1 text-2xl text-[#240B52] tabular-nums">
             {formatNumber(stats.activeWheels, user.locale)}
           </p>
         </div>
         <div className="jelly-card-rose rounded-[24px] p-4">
-          <p className="text-[10.5px] font-bold uppercase tracking-wider text-rose-700">Total Spins / Leads</p>
+          <p className="text-[10.5px] font-bold uppercase tracking-wider text-rose-700">
+            Total Spins / Leads
+          </p>
           <p className="jelly-text-display mt-1 text-2xl text-rose-950 tabular-nums">
             {formatNumber(stats.totalSpins, user.locale)}
           </p>
         </div>
         <div className="jelly-card-amber rounded-[24px] p-4">
-          <p className="text-[10.5px] font-bold uppercase tracking-wider text-amber-800">Rewards Won</p>
+          <p className="text-[10.5px] font-bold uppercase tracking-wider text-amber-800">
+            Rewards Won
+          </p>
           <p className="jelly-text-display mt-1 text-2xl text-amber-950 tabular-nums">
             {formatNumber(stats.rewardsWon, user.locale)}
           </p>
         </div>
         <div className="jelly-card-mint rounded-[24px] p-4">
-          <p className="text-[10.5px] font-bold uppercase tracking-wider text-emerald-700">WhatsApp Delivered</p>
+          <p className="text-[10.5px] font-bold uppercase tracking-wider text-emerald-700">
+            WhatsApp Delivered
+          </p>
           <p className="jelly-text-display mt-1 text-2xl text-emerald-950 tabular-nums">
             {formatNumber(stats.waSent, user.locale)}
             {stats.waFailed > 0 && (
-              <span className="ml-2 text-xs font-bold text-rose-600">({stats.waFailed} failed)</span>
+              <span className="ml-2 text-xs font-bold text-rose-600">
+                ({stats.waFailed} failed)
+              </span>
             )}
           </p>
         </div>
@@ -554,7 +828,10 @@ export default function GamificationPage() {
         </div>
       )}
       {error && (
-        <div role="alert" className="jelly-card-rose flex items-start gap-2 rounded-2xl px-4 py-3 text-xs font-semibold text-rose-800">
+        <div
+          role="alert"
+          className="jelly-card-rose flex items-start gap-2 rounded-2xl px-4 py-3 text-xs font-semibold text-rose-800"
+        >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
           <span>{error}</span>
         </div>
@@ -574,12 +851,12 @@ export default function GamificationPage() {
               Launch Your First Spin &amp; Win Wheel
             </h2>
             <p className="mt-1 max-w-md text-xs text-slate-600">
-              Share one link or QR code on Instagram, WhatsApp, or in-store. Customers enter their Name, Phone, Birthday, Anniversary &amp; Family details, spin the jelly wheel, and instantly get their coupon on WhatsApp!
+              Pick an industry preset, set your schedule, limits, form fields &amp; WhatsApp reward template, then share your link or QR code.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setShowNewModal(true)}
+            onClick={openNewModal}
             className="cielora-gradient-btn jelly-cta-pill jelly-text-btn cursor-pointer rounded-full px-7 py-3 text-sm text-white shadow-lg"
           >
             + Create Spin &amp; Win Wheel
@@ -595,19 +872,26 @@ export default function GamificationPage() {
                   key={c.id}
                   type="button"
                   onClick={() => setSelectedId(c.id)}
-                  className={`cursor-pointer rounded-full px-4 py-1.5 text-xs font-bold ${
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold ${
                     selectedId === c.id ? "jelly-pill-active" : "jelly-pill"
                   }`}
                 >
-                  {c.name}
-                  <span className="ml-1.5 opacity-75">({c.entryCount})</span>
+                  <span>{c.name}</span>
+                  <span className="opacity-75">({c.entryCount})</span>
+                  {c.availabilityStatus && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${availabilityBadgeClass(c.availabilityStatus)}`}
+                    >
+                      {c.availabilityStatus.replace("_", " ")}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
 
             {draftConfig && (
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                <span className="rounded-full bg-white px-3 py-1.5 font-mono text-violet-800 ring-1 ring-violet-200 max-w-[260px] truncate">
+                <span className="max-w-[230px] truncate rounded-full bg-white px-3 py-1.5 font-mono text-violet-800 ring-1 ring-violet-200">
                   {shareUrl}
                 </span>
                 <button
@@ -615,8 +899,21 @@ export default function GamificationPage() {
                   onClick={() => void handleCopyShareUrl()}
                   className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 font-bold"
                 >
-                  {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedUrl ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
                   {copiedUrl ? "Copied" : "Copy"}
+                </button>
+                <button
+                  type="button"
+                  disabled={duplicating}
+                  onClick={() => void handleDuplicateWheel()}
+                  className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 font-bold disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {duplicating ? "Copying..." : "Duplicate"}
                 </button>
                 <button
                   type="button"
@@ -646,7 +943,11 @@ export default function GamificationPage() {
                 [
                   { id: "wheel" as const, label: "Wheel & Rewards", icon: Sparkles },
                   { id: "whatsapp" as const, label: "WhatsApp Template", icon: MessageCircle },
-                  { id: "entries" as const, label: `Customer Entries (${campaignEntries.length})`, icon: Users },
+                  {
+                    id: "entries" as const,
+                    label: `Customer Entries (${campaignEntries.length})`,
+                    icon: Users,
+                  },
                 ]
               ).map((t) => {
                 const Icon = t.icon;
@@ -692,20 +993,39 @@ export default function GamificationPage() {
           {tab === "wheel" && draftConfig && (
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
               <div className="space-y-4 xl:col-span-7">
-                <div className="jelly-surface space-y-3.5 p-5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <h2 className="jelly-text-display text-[18px] text-[#240B52]">Wheel Details</h2>
-                    <label className="flex items-center gap-2 font-bold text-emerald-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={draftConfig.isActive}
-                        onChange={(e) =>
-                          setDraftConfig({ ...draftConfig, isActive: e.target.checked })
-                        }
-                        className="rounded border-emerald-300 text-emerald-600"
-                      />
-                      <span>{draftConfig.isActive ? "Active (Live)" : "Paused"}</span>
-                    </label>
+                {/* Identity & Controls */}
+                <div className="jelly-surface space-y-4 p-5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="jelly-text-display text-[18px] text-[#240B52]">
+                      Wheel Details &amp; Rules
+                    </h2>
+                    <div className="flex items-center gap-4">
+                      <label className="flex cursor-pointer items-center gap-1.5 font-bold text-violet-700">
+                        <input
+                          type="checkbox"
+                          checked={draftConfig.soundEnabled}
+                          onChange={(e) => {
+                            const next = e.target.checked;
+                            setDraftConfig({ ...draftConfig, soundEnabled: next });
+                            setPreviewSoundOn(next);
+                            previewSoundRef.current = next;
+                          }}
+                          className="rounded border-violet-300 text-violet-600"
+                        />
+                        <span>Wheel Sound</span>
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-1.5 font-bold text-emerald-700">
+                        <input
+                          type="checkbox"
+                          checked={draftConfig.isActive}
+                          onChange={(e) =>
+                            setDraftConfig({ ...draftConfig, isActive: e.target.checked })
+                          }
+                          className="rounded border-emerald-300 text-emerald-600"
+                        />
+                        <span>{draftConfig.isActive ? "Active (Live)" : "Paused"}</span>
+                      </label>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -757,65 +1077,281 @@ export default function GamificationPage() {
                     </div>
                   </div>
 
-                  <div>
-                    <label className="mb-1 block font-bold text-slate-700">Headline</label>
-                    <input
-                      type="text"
-                      value={draftConfig.headline}
-                      onChange={(e) =>
-                        setDraftConfig({ ...draftConfig, headline: e.target.value })
-                      }
-                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-slate-700">Subtitle</label>
-                    <input
-                      type="text"
-                      value={draftConfig.subtitle}
-                      onChange={(e) =>
-                        setDraftConfig({ ...draftConfig, subtitle: e.target.value })
-                      }
-                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block font-bold text-slate-700">Cooldown per Phone (hours)</label>
+                      <label className="mb-1 block font-bold text-slate-700">Headline</label>
                       <input
-                        type="number"
-                        min={0}
-                        max={8760}
-                        value={draftConfig.cooldownHours}
+                        type="text"
+                        value={draftConfig.headline}
                         onChange={(e) =>
-                          setDraftConfig({ ...draftConfig, cooldownHours: Math.max(0, Number(e.target.value)) })
+                          setDraftConfig({ ...draftConfig, headline: e.target.value })
                         }
                         className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block font-bold text-slate-700">Coupon Validity (days)</label>
+                      <label className="mb-1 block font-bold text-slate-700">Subtitle</label>
+                      <input
+                        type="text"
+                        value={draftConfig.subtitle}
+                        onChange={(e) =>
+                          setDraftConfig({ ...draftConfig, subtitle: e.target.value })
+                        }
+                        className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Spin Frequency & Limits */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block font-bold text-slate-700">
+                        Limit per Phone
+                      </label>
+                      <select
+                        value={
+                          draftConfig.oneTimePerPhone
+                            ? "ONCE"
+                            : draftConfig.cooldownHours === 24
+                              ? "24"
+                              : draftConfig.cooldownHours === 168
+                                ? "168"
+                                : "CUSTOM"
+                        }
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (v === "ONCE") {
+                            setDraftConfig({ ...draftConfig, oneTimePerPhone: true, cooldownHours: 0 });
+                          } else if (v === "24" || v === "168") {
+                            setDraftConfig({
+                              ...draftConfig,
+                              oneTimePerPhone: false,
+                              cooldownHours: Number(v),
+                            });
+                          } else {
+                            setDraftConfig({
+                              ...draftConfig,
+                              oneTimePerPhone: false,
+                              cooldownHours: draftConfig.cooldownHours || 12,
+                            });
+                          }
+                        }}
+                        className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 font-semibold"
+                      >
+                        <option value="ONCE">Once only (lifetime)</option>
+                        <option value="24">Once every 24h</option>
+                        <option value="168">Once every 7 days</option>
+                        <option value="CUSTOM">Custom hours</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-slate-700">
+                        Coupon Validity (days)
+                      </label>
                       <input
                         type="number"
                         min={1}
                         max={365}
                         value={draftConfig.expiresDays}
                         onChange={(e) =>
-                          setDraftConfig({ ...draftConfig, expiresDays: Math.max(1, Number(e.target.value)) })
+                          setDraftConfig({
+                            ...draftConfig,
+                            expiresDays: Math.max(1, Number(e.target.value)),
+                          })
+                        }
+                        className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-slate-700">
+                        Max Total Spins (opt.)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        placeholder="Unlimited"
+                        value={draftConfig.maxTotalSpins ?? ""}
+                        onChange={(e) =>
+                          setDraftConfig({
+                            ...draftConfig,
+                            maxTotalSpins: e.target.value
+                              ? Math.max(1, Math.floor(Number(e.target.value)))
+                              : null,
+                          })
                         }
                         className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
                       />
                     </div>
                   </div>
+
+                  {!draftConfig.oneTimePerPhone &&
+                    draftConfig.cooldownHours !== 24 &&
+                    draftConfig.cooldownHours !== 168 && (
+                      <div className="max-w-[200px]">
+                        <label className="mb-1 block font-bold text-slate-700">
+                          Custom Cooldown (hours, 0 = unlimited)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={8760}
+                          value={draftConfig.cooldownHours}
+                          onChange={(e) =>
+                            setDraftConfig({
+                              ...draftConfig,
+                              cooldownHours: Math.max(0, Number(e.target.value)),
+                            })
+                          }
+                          className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                        />
+                      </div>
+                    )}
+
+                  {/* Schedule Window */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 flex items-center gap-1 font-bold text-slate-700">
+                        <CalendarClock className="h-3.5 w-3.5 text-sky-600" />
+                        Start Date &amp; Time (optional)
+                      </label>
+                      <input
+                        type="datetime-local"
+                        value={isoToLocalInput(draftConfig.startsAt)}
+                        onChange={(e) =>
+                          setDraftConfig({
+                            ...draftConfig,
+                            startsAt: e.target.value ? new Date(e.target.value).toISOString() : null,
+                          })
+                        }
+                        className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 flex items-center gap-1 font-bold text-slate-700">
+                        <CalendarClock className="h-3.5 w-3.5 text-rose-500" />
+                        End Date &amp; Time (optional)
+                      </label>
+                      <input
+                        type="datetime-local"
+                        value={isoToLocalInput(draftConfig.endsAt)}
+                        onChange={(e) =>
+                          setDraftConfig({
+                            ...draftConfig,
+                            endsAt: e.target.value ? new Date(e.target.value).toISOString() : null,
+                          })
+                        }
+                        className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Customer Form Fields Toggle */}
+                  <div className="rounded-2xl border border-violet-100 bg-violet-50/50 p-3.5 space-y-2">
+                    <p className="font-extrabold text-[#240B52]">Customer Form Fields</p>
+                    <div className="flex flex-wrap gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10.5px] font-bold text-slate-600 ring-1 ring-slate-200">
+                        <Lock className="h-3 w-3" /> Name (Required)
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10.5px] font-bold text-slate-600 ring-1 ring-slate-200">
+                        <Lock className="h-3 w-3" /> WhatsApp Number (Required)
+                      </span>
+                      {(
+                        [
+                          { key: "showBirthday" as const, label: "Birthday" },
+                          { key: "showAnniversary" as const, label: "Anniversary" },
+                          { key: "showFamilyDetails" as const, label: "Family Details" },
+                          { key: "showEmail" as const, label: "Email" },
+                        ]
+                      ).map((f) => (
+                        <label
+                          key={f.key}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-bold ring-1 ${
+                            draftConfig.formFields[f.key]
+                              ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
+                              : "bg-white text-slate-500 ring-slate-200"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={draftConfig.formFields[f.key]}
+                            onChange={(e) =>
+                              setDraftConfig({
+                                ...draftConfig,
+                                formFields: {
+                                  ...draftConfig.formFields,
+                                  [f.key]: e.target.checked,
+                                },
+                              })
+                            }
+                          />
+                          {f.label}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Post-Spin CTA + Terms */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 flex items-center gap-1 font-bold text-slate-700">
+                        <Link2 className="h-3.5 w-3.5 text-violet-600" />
+                        Post-Spin CTA Label (optional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={48}
+                        value={draftConfig.ctaLabel || ""}
+                        onChange={(e) =>
+                          setDraftConfig({ ...draftConfig, ctaLabel: e.target.value || null })
+                        }
+                        placeholder="e.g., Follow us on Instagram"
+                        className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-slate-700">
+                        Post-Spin CTA Link (https://)
+                      </label>
+                      <input
+                        type="url"
+                        value={draftConfig.ctaUrl || ""}
+                        onChange={(e) =>
+                          setDraftConfig({ ...draftConfig, ctaUrl: e.target.value || null })
+                        }
+                        placeholder="https://instagram.com/yourbrand"
+                        className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">
+                      Terms &amp; Conditions (optional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={320}
+                      value={draftConfig.termsText || ""}
+                      onChange={(e) =>
+                        setDraftConfig({ ...draftConfig, termsText: e.target.value })
+                      }
+                      placeholder="e.g., One coupon per visit. Valid on dine-in & takeaway."
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                    />
+                  </div>
                 </div>
 
-                {/* Slices Editor */}
+                {/* Slices Editor with Live Win % and Stock Limits */}
                 <div className="jelly-surface space-y-3 p-5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <h2 className="jelly-text-display text-[18px] text-[#240B52]">
-                      Reward Slices ({draftConfig.slices.length}/10)
-                    </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="jelly-text-display text-[18px] text-[#240B52]">
+                        Reward Slices ({draftConfig.slices.length}/10)
+                      </h2>
+                      <p className="text-[10.5px] text-slate-500">
+                        Set each slice&apos;s weight for win odds (%) and optional stock limit.
+                      </p>
+                    </div>
                     <button
                       type="button"
                       disabled={draftConfig.slices.length >= 10}
@@ -827,71 +1363,127 @@ export default function GamificationPage() {
                     </button>
                   </div>
 
+                  {totalSliceWeight === 0 && (
+                    <div className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
+                      All slice weights are 0. Give at least one slice a positive weight so prizes can be drawn accurately.
+                    </div>
+                  )}
+
                   <div className="space-y-2.5">
-                    {draftConfig.slices.map((s, idx) => (
-                      <div key={s.id} className="rounded-2xl border border-white bg-white/85 p-3 shadow-xs space-y-2">
-                        <div className="grid grid-cols-12 gap-2 items-center">
-                          <input
-                            type="color"
-                            value={s.color}
-                            onChange={(e) => updateSlice(idx, { color: e.target.value })}
-                            className="col-span-2 sm:col-span-1 h-8 w-full cursor-pointer rounded-lg border-0 bg-transparent p-0"
-                            title="Slice color"
-                          />
-                          <input
-                            type="text"
-                            value={s.label}
-                            onChange={(e) => updateSlice(idx, { label: e.target.value })}
-                            placeholder="Reward label"
-                            className="col-span-6 sm:col-span-4 rounded-xl border border-violet-100 bg-slate-50 px-2.5 py-1.5 font-bold"
-                          />
-                          <input
-                            type="text"
-                            maxLength={10}
-                            value={s.couponPrefix}
-                            onChange={(e) => updateSlice(idx, { couponPrefix: e.target.value.toUpperCase() })}
-                            placeholder="Prefix"
-                            className="col-span-4 sm:col-span-3 rounded-xl border border-violet-100 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px]"
-                          />
-                          <div className="col-span-6 sm:col-span-3 flex items-center gap-1">
-                            <span className="text-[10px] font-semibold text-slate-500">Wt:</span>
+                    {draftConfig.slices.map((s, idx) => {
+                      const pct =
+                        totalSliceWeight > 0
+                          ? ((Math.max(0, s.weight) / totalSliceWeight) * 100).toFixed(1)
+                          : "0.0";
+                      const used = selectedCampaign?.stockUsedBySliceId?.[s.id] ?? 0;
+                      const outOfStock =
+                        typeof s.stockLimit === "number" && s.stockLimit > 0 && used >= s.stockLimit;
+
+                      return (
+                        <div
+                          key={s.id}
+                          className="space-y-2 rounded-2xl border border-white bg-white/85 p-3 shadow-xs"
+                        >
+                          <div className="grid grid-cols-12 items-center gap-2">
                             <input
-                              type="number"
-                              min={0}
-                              max={1000}
-                              value={s.weight}
-                              onChange={(e) => updateSlice(idx, { weight: Math.max(0, Number(e.target.value)) })}
-                              className="w-full rounded-xl border border-violet-100 bg-slate-50 px-2 py-1.5 tabular-nums"
+                              type="color"
+                              value={s.color}
+                              onChange={(e) => updateSlice(idx, { color: e.target.value })}
+                              className="col-span-2 h-8 w-full cursor-pointer rounded-lg border-0 bg-transparent p-0 sm:col-span-1"
+                              title="Slice color"
                             />
+                            <input
+                              type="text"
+                              value={s.label}
+                              onChange={(e) => updateSlice(idx, { label: e.target.value })}
+                              placeholder="Reward label"
+                              className="col-span-6 rounded-xl border border-violet-100 bg-slate-50 px-2.5 py-1.5 font-bold sm:col-span-4"
+                            />
+                            <input
+                              type="text"
+                              maxLength={10}
+                              value={s.couponPrefix}
+                              onChange={(e) =>
+                                updateSlice(idx, { couponPrefix: e.target.value.toUpperCase() })
+                              }
+                              placeholder="Prefix"
+                              className="col-span-4 rounded-xl border border-violet-100 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] sm:col-span-2"
+                            />
+                            <div className="col-span-6 flex items-center gap-1 sm:col-span-3">
+                              <span className="text-[10px] font-semibold text-slate-500">Wt:</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={1000}
+                                value={s.weight}
+                                onChange={(e) =>
+                                  updateSlice(idx, { weight: Math.max(0, Number(e.target.value)) })
+                                }
+                                className="w-full rounded-xl border border-violet-100 bg-slate-50 px-2 py-1.5 tabular-nums"
+                              />
+                              <span className="shrink-0 rounded-full bg-violet-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-violet-800 tabular-nums">
+                                {pct}%
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={draftConfig.slices.length <= 2}
+                              onClick={() => removeSlice(idx)}
+                              className="col-span-6 flex cursor-pointer items-center justify-center rounded-xl bg-rose-50 py-1.5 text-rose-600 hover:bg-rose-100 disabled:opacity-40 sm:col-span-2"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            disabled={draftConfig.slices.length <= 2}
-                            onClick={() => removeSlice(idx)}
-                            className="col-span-6 sm:col-span-1 flex cursor-pointer items-center justify-center rounded-xl bg-rose-50 py-1.5 text-rose-600 hover:bg-rose-100 disabled:opacity-40"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <input
-                            type="text"
-                            value={s.description || ""}
-                            onChange={(e) => updateSlice(idx, { description: e.target.value })}
-                            placeholder="Short reward description"
-                            className="flex-1 min-w-[160px] rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1 text-[11px]"
-                          />
-                          <label className="flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-600 cursor-pointer">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <input
-                              type="checkbox"
-                              checked={Boolean(s.isNoPrize)}
-                              onChange={(e) => updateSlice(idx, { isNoPrize: e.target.checked })}
+                              type="text"
+                              value={s.description || ""}
+                              onChange={(e) => updateSlice(idx, { description: e.target.value })}
+                              placeholder="Short reward description"
+                              className="min-w-[160px] flex-1 rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1 text-[11px]"
                             />
-                            No prize slice
-                          </label>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] font-semibold text-slate-500">
+                                Stock:
+                              </span>
+                              <input
+                                type="number"
+                                min={1}
+                                placeholder="∞"
+                                value={s.stockLimit ?? ""}
+                                onChange={(e) =>
+                                  updateSlice(idx, {
+                                    stockLimit: e.target.value
+                                      ? Math.max(1, Math.floor(Number(e.target.value)))
+                                      : null,
+                                  })
+                                }
+                                className="w-16 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] tabular-nums"
+                              />
+                              {typeof s.stockLimit === "number" && s.stockLimit > 0 && (
+                                <span
+                                  className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold tabular-nums ${
+                                    outOfStock
+                                      ? "bg-rose-100 text-rose-700"
+                                      : "bg-emerald-50 text-emerald-700"
+                                  }`}
+                                >
+                                  {used}/{s.stockLimit}
+                                </span>
+                              )}
+                            </div>
+                            <label className="flex cursor-pointer items-center gap-1.5 text-[10.5px] font-semibold text-slate-600">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(s.isNoPrize)}
+                                onChange={(e) => updateSlice(idx, { isNoPrize: e.target.checked })}
+                              />
+                              No prize
+                            </label>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -899,28 +1491,54 @@ export default function GamificationPage() {
               {/* Sticky Live Wheel Preview */}
               <aside className="xl:col-span-5">
                 <div className="sticky top-24 jelly-surface space-y-4 p-6 text-center">
-                  <span className="jelly-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10.5px] font-bold text-violet-800">
-                    <Sparkles className="h-3 w-3 text-pink-500" />
-                    Interactive Wheel Preview
-                  </span>
+                  <div className="flex items-center justify-center gap-2">
+                    <span className="jelly-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10.5px] font-bold text-violet-800">
+                      <Sparkles className="h-3 w-3 text-pink-500" />
+                      Interactive Wheel Preview
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !previewSoundOn;
+                        setPreviewSoundOn(next);
+                        previewSoundRef.current = next;
+                        if (next) {
+                          spinAudio.unlock();
+                          spinAudio.playPegTick(0.25);
+                        }
+                      }}
+                      className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-bold"
+                    >
+                      {previewSoundOn ? (
+                        <Volume2 className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <VolumeX className="h-3.5 w-3.5 text-slate-500" />
+                      )}
+                      {previewSoundOn ? "Sound" : "Muted"}
+                    </button>
+                  </div>
                   <h3 className="jelly-text-display text-xl text-[#240B52]">
                     {draftConfig.headline}
                   </h3>
                   <SpinWheelVisual
                     slices={draftConfig.slices}
                     rotationDeg={previewRot}
+                    spinId={previewSpinId}
+                    durationMs={4200}
                     spinning={previewSpinning}
+                    soundEnabled={previewSoundOn}
                     buttonLabel={draftConfig.buttonLabel}
                     onSpinClick={triggerPreviewSpin}
+                    onSpinComplete={handlePreviewSpinComplete}
                     size={300}
                   />
                   <button
                     type="button"
                     disabled={previewSpinning}
                     onClick={triggerPreviewSpin}
-                    className="jelly-pill-active cursor-pointer rounded-full px-6 py-2 text-xs font-bold"
+                    className="jelly-pill-active cursor-pointer rounded-full px-6 py-2 text-xs font-bold disabled:opacity-60"
                   >
-                    {previewSpinning ? "Spinning..." : "Test Spin Animation"}
+                    {previewSpinning ? "Spinning..." : "Test Spin & Sound"}
                   </button>
                   <p className="text-[11px] text-slate-500">
                     Preview only — does not record leads or send WhatsApp messages.
@@ -934,9 +1552,22 @@ export default function GamificationPage() {
           {tab === "whatsapp" && draftConfig && (
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
               <div className="jelly-surface space-y-4 p-5 text-xs xl:col-span-7">
-                <h2 className="jelly-text-display text-[19px] text-[#240B52]">
-                  WhatsApp Reward Message &amp; Meta Template
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="jelly-text-display text-[19px] text-[#240B52]">
+                    WhatsApp Reward Message &amp; Meta Template
+                  </h2>
+                  <label className="flex cursor-pointer items-center gap-2 font-bold text-emerald-700">
+                    <input
+                      type="checkbox"
+                      checked={draftConfig.autoSendWhatsApp}
+                      onChange={(e) =>
+                        setDraftConfig({ ...draftConfig, autoSendWhatsApp: e.target.checked })
+                      }
+                      className="rounded border-emerald-300 text-emerald-600"
+                    />
+                    <span>{draftConfig.autoSendWhatsApp ? "Auto-send ON" : "Auto-send OFF"}</span>
+                  </label>
+                </div>
 
                 {/* Sender Mode */}
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -1025,7 +1656,7 @@ export default function GamificationPage() {
                       onChange={(e) =>
                         setDraftConfig({ ...draftConfig, templateName: e.target.value || null })
                       }
-                      className="flex-1 min-w-[200px] rounded-xl border border-violet-200 bg-white px-3 py-2 font-mono text-[11px]"
+                      className="min-w-[200px] flex-1 rounded-xl border border-violet-200 bg-white px-3 py-2 font-mono text-[11px]"
                     >
                       <option value="">No template (Direct / QR text)</option>
                       {templates.map((t) => (
@@ -1049,25 +1680,31 @@ export default function GamificationPage() {
                 {/* Custom Reward Message Body */}
                 <div>
                   <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                    <label className="font-bold text-slate-700">Reward Message Body (Direct / QR)</label>
+                    <label className="font-bold text-slate-700">
+                      Reward Message Body (Direct / QR)
+                    </label>
                     <div className="flex flex-wrap gap-1">
-                      {["{{first_name}}", "{{reward}}", "{{coupon}}", "{{business}}", "{{validity}}"].map(
-                        (tag) => (
-                          <button
-                            key={tag}
-                            type="button"
-                            onClick={() =>
-                              setDraftConfig({
-                                ...draftConfig,
-                                rewardMessageTemplate: `${draftConfig.rewardMessageTemplate} ${tag}`,
-                              })
-                            }
-                            className="cursor-pointer rounded-full bg-violet-100 px-2 py-0.5 font-mono text-[10px] font-bold text-violet-700 hover:bg-violet-200"
-                          >
-                            {tag}
-                          </button>
-                        )
-                      )}
+                      {[
+                        "{{first_name}}",
+                        "{{reward}}",
+                        "{{coupon}}",
+                        "{{business}}",
+                        "{{validity}}",
+                      ].map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() =>
+                            setDraftConfig({
+                              ...draftConfig,
+                              rewardMessageTemplate: `${draftConfig.rewardMessageTemplate} ${tag}`,
+                            })
+                          }
+                          className="cursor-pointer rounded-full bg-violet-100 px-2 py-0.5 font-mono text-[10px] font-bold text-violet-700 hover:bg-violet-200"
+                        >
+                          {tag}
+                        </button>
+                      ))}
                     </div>
                   </div>
                   <textarea
@@ -1107,7 +1744,7 @@ export default function GamificationPage() {
 
           {/* TAB 3: ENTRIES & LEADS */}
           {tab === "entries" && (
-            <div className="jelly-surface p-5 space-y-4">
+            <div className="jelly-surface space-y-4 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="jelly-text-display text-[19px] text-[#240B52]">
                   Customer Entries &amp; Family Details
@@ -1146,6 +1783,12 @@ export default function GamificationPage() {
                           <td className="py-2.5 pr-3">
                             <p className="font-bold text-[#140D33]">{e.name}</p>
                             <p className="font-mono text-[10.5px] text-slate-500">{e.phone}</p>
+                            {e.email && (
+                              <p className="flex items-center gap-1 text-[10px] text-slate-500">
+                                <Mail className="h-2.5 w-2.5 text-sky-500" />
+                                {e.email}
+                              </p>
+                            )}
                           </td>
                           <td className="py-2.5 pr-3 text-[10.5px] text-slate-600">
                             {e.birthday && (
@@ -1165,8 +1808,10 @@ export default function GamificationPage() {
                           <td className="py-2.5 pr-3 text-[10.5px] text-slate-600">
                             {e.familyDetails
                               ? [
-                                  e.familyDetails.spouseName && `Spouse: ${e.familyDetails.spouseName}`,
-                                  typeof e.familyDetails.kidsCount === "number" && `Kids: ${e.familyDetails.kidsCount}`,
+                                  e.familyDetails.spouseName &&
+                                    `Spouse: ${e.familyDetails.spouseName}`,
+                                  typeof e.familyDetails.kidsCount === "number" &&
+                                    `Kids: ${e.familyDetails.kidsCount}`,
                                   e.familyDetails.note,
                                 ]
                                   .filter(Boolean)
@@ -1190,7 +1835,10 @@ export default function GamificationPage() {
                               {e.waStatus}
                             </span>
                             {e.waError && (
-                              <p className="mt-0.5 max-w-[180px] truncate text-[10px] text-rose-600" title={e.waError}>
+                              <p
+                                className="mt-0.5 max-w-[180px] truncate text-[10px] text-rose-600"
+                                title={e.waError}
+                              >
                                 {e.waError}
                               </p>
                             )}
@@ -1223,41 +1871,466 @@ export default function GamificationPage() {
         </>
       )}
 
-      {/* New Wheel Modal */}
+      {/* Enhanced Create Spin & Win Modal */}
       {showNewModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
           onClick={() => setShowNewModal(false)}
         >
           <form
             onSubmit={handleCreateWheel}
             onClick={(e) => e.stopPropagation()}
-            className="jelly-surface jelly-reward-pop w-full max-w-md space-y-4 p-6 text-xs"
+            className="jelly-surface jelly-reward-pop flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden text-xs"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="jelly-text-display text-xl text-[#240B52]">
-                Create Spin &amp; Win Wheel
-              </h3>
-              <button type="button" onClick={() => setShowNewModal(false)} className="cursor-pointer rounded-full p-1 text-slate-500">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-violet-100 px-6 py-4">
+              <div>
+                <h3 className="jelly-text-display text-xl text-[#240B52]">
+                  Create Spin &amp; Win Wheel
+                </h3>
+                <p className="text-[11px] text-slate-600">
+                  Start with a preset and configure rules, form fields, sound &amp; WhatsApp delivery.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNewModal(false)}
+                className="cursor-pointer rounded-full p-1.5 text-slate-500 hover:bg-white"
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div>
-              <label className="mb-1 block font-bold text-slate-700">Campaign Name</label>
-              <input
-                type="text"
-                required
-                value={newWheelName}
-                onChange={(e) => setNewWheelName(e.target.value)}
-                placeholder="e.g., Festive Spin & Win Offer"
-                className="w-full rounded-xl border border-violet-200 bg-white px-3.5 py-2.5 text-sm"
-              />
+
+            {/* Scrollable Modal Body */}
+            <div className="space-y-4 overflow-y-auto px-6 py-4">
+              {error && (
+                <div
+                  role="alert"
+                  className="jelly-card-rose flex items-start gap-2 rounded-2xl px-4 py-2.5 text-xs font-semibold text-rose-800"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                  <span>{error}</span>
+                </div>
+              )}
+              {/* 1. Industry Presets */}
+              <div className="space-y-2">
+                <p className="font-extrabold text-[#240B52]">1. Starter Preset</p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {WHEEL_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => applyPresetToCreate(p)}
+                      className={`cursor-pointer rounded-2xl border-2 p-2.5 text-left transition ${
+                        createDraft.presetId === p.id
+                          ? "border-violet-600 bg-violet-50 shadow-xs"
+                          : "border-white bg-white/80 hover:border-violet-200"
+                      }`}
+                    >
+                      <p className="font-extrabold text-[#240B52]">{p.label}</p>
+                      <p className="mt-0.5 text-[10px] leading-snug text-slate-500">{p.tagline}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 2. Identity */}
+              <div className="space-y-2.5">
+                <p className="font-extrabold text-[#240B52]">2. Campaign Identity &amp; Branding</p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">
+                      Campaign Name <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={createDraft.name}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCreateDraft((prev) => ({
+                          ...prev,
+                          name: val,
+                          slug: createSlugTouched ? prev.slug : makeSlugPreview(val),
+                        }));
+                      }}
+                      placeholder="e.g., Festive Spin & Win Offer"
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">
+                      Business / Brand Name
+                    </label>
+                    <input
+                      type="text"
+                      value={createDraft.businessName}
+                      onChange={(e) =>
+                        setCreateDraft({ ...createDraft, businessName: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">
+                      Custom URL Slug (optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={createDraft.slug}
+                      onChange={(e) => {
+                        setCreateSlugTouched(true);
+                        setCreateDraft({
+                          ...createDraft,
+                          slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"),
+                        });
+                      }}
+                      placeholder="auto-generated"
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 font-mono text-[11px]"
+                    />
+                    <p className="mt-0.5 truncate text-[10px] text-violet-700">
+                      /spin/{createDraft.slug || makeSlugPreview(createDraft.name) || "your-slug"}
+                    </p>
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">Spin Button Text</label>
+                    <input
+                      type="text"
+                      maxLength={24}
+                      value={createDraft.buttonLabel}
+                      onChange={(e) =>
+                        setCreateDraft({ ...createDraft, buttonLabel: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">Headline</label>
+                    <input
+                      type="text"
+                      value={createDraft.headline}
+                      onChange={(e) =>
+                        setCreateDraft({ ...createDraft, headline: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">Subtitle</label>
+                    <input
+                      type="text"
+                      value={createDraft.subtitle}
+                      onChange={(e) =>
+                        setCreateDraft({ ...createDraft, subtitle: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 3. Rules, Schedule & Limits */}
+              <div className="space-y-2.5">
+                <p className="font-extrabold text-[#240B52]">3. Spin Rules, Validity &amp; Schedule</p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">Limit per Phone</label>
+                    <select
+                      value={createDraft.spinRule}
+                      onChange={(e) =>
+                        setCreateDraft({
+                          ...createDraft,
+                          spinRule: e.target.value as CreateDraftState["spinRule"],
+                        })
+                      }
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 font-semibold"
+                    >
+                      <option value="ONCE">Once Only (Lifetime)</option>
+                      <option value="24H">Once every 24 hours</option>
+                      <option value="WEEK">Once every 7 days</option>
+                      <option value="CUSTOM">Custom cooldown</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">
+                      Coupon Validity (days)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={createDraft.expiresDays}
+                      onChange={(e) =>
+                        setCreateDraft({
+                          ...createDraft,
+                          expiresDays: Math.max(1, Number(e.target.value)),
+                        })
+                      }
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">
+                      Max Total Spins (opt.)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      placeholder="Unlimited"
+                      value={createDraft.maxTotalSpins}
+                      onChange={(e) =>
+                        setCreateDraft({ ...createDraft, maxTotalSpins: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                    />
+                  </div>
+                </div>
+                {createDraft.spinRule === "CUSTOM" && (
+                  <div className="max-w-[200px]">
+                    <label className="mb-1 block font-bold text-slate-700">
+                      Cooldown Hours (0 = unlimited)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={8760}
+                      value={createDraft.cooldownHours}
+                      onChange={(e) =>
+                        setCreateDraft({
+                          ...createDraft,
+                          cooldownHours: Math.max(0, Number(e.target.value)),
+                        })
+                      }
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                    />
+                  </div>
+                )}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">
+                      Start Date &amp; Time (optional)
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={createDraft.startsAt}
+                      onChange={(e) =>
+                        setCreateDraft({ ...createDraft, startsAt: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">
+                      End Date &amp; Time (optional)
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={createDraft.endsAt}
+                      onChange={(e) =>
+                        setCreateDraft({ ...createDraft, endsAt: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 4. Customer Form Fields */}
+              <div className="space-y-2">
+                <p className="font-extrabold text-[#240B52]">4. Customer Details to Collect</p>
+                <div className="flex flex-wrap gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10.5px] font-bold text-slate-600 ring-1 ring-slate-200">
+                    <Lock className="h-3 w-3" /> Full Name *
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10.5px] font-bold text-slate-600 ring-1 ring-slate-200">
+                    <Lock className="h-3 w-3" /> WhatsApp Number *
+                  </span>
+                  {(
+                    [
+                      { key: "showBirthday" as const, label: "Birthday" },
+                      { key: "showAnniversary" as const, label: "Anniversary" },
+                      { key: "showFamilyDetails" as const, label: "Family Details" },
+                      { key: "showEmail" as const, label: "Email" },
+                    ]
+                  ).map((f) => (
+                    <label
+                      key={f.key}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-bold ring-1 ${
+                        createDraft.formFields[f.key]
+                          ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
+                          : "bg-white text-slate-500 ring-slate-200"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={createDraft.formFields[f.key]}
+                        onChange={(e) =>
+                          setCreateDraft({
+                            ...createDraft,
+                            formFields: {
+                              ...createDraft.formFields,
+                              [f.key]: e.target.checked,
+                            },
+                          })
+                        }
+                      />
+                      {f.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* 5. Sound & WhatsApp Delivery */}
+              <div className="space-y-2.5 rounded-2xl border border-violet-100 bg-violet-50/50 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-extrabold text-[#240B52]">5. Sound &amp; WhatsApp Reward</p>
+                  <div className="flex items-center gap-4">
+                    <label className="flex cursor-pointer items-center gap-1.5 font-bold text-violet-800">
+                      <input
+                        type="checkbox"
+                        checked={createDraft.soundEnabled}
+                        onChange={(e) =>
+                          setCreateDraft({ ...createDraft, soundEnabled: e.target.checked })
+                        }
+                      />
+                      Sound Effects
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-1.5 font-bold text-emerald-800">
+                      <input
+                        type="checkbox"
+                        checked={createDraft.autoSendWhatsApp}
+                        onChange={(e) =>
+                          setCreateDraft({ ...createDraft, autoSendWhatsApp: e.target.checked })
+                        }
+                      />
+                      Auto-send WhatsApp
+                    </label>
+                  </div>
+                </div>
+                {createDraft.autoSendWhatsApp && (
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <select
+                      value={createDraft.providerMode}
+                      onChange={(e) =>
+                        setCreateDraft({
+                          ...createDraft,
+                          providerMode: e.target.value as CreateDraftState["providerMode"],
+                        })
+                      }
+                      className="rounded-xl border border-violet-200 bg-white px-3 py-2 font-semibold"
+                    >
+                      <option value="AUTO">Auto (Cloud API / QR)</option>
+                      <option value="CLOUD_API">Meta Cloud API</option>
+                      <option value="QR_DEVICE">Linked QR Device</option>
+                    </select>
+                    <select
+                      value={createDraft.templateCategory}
+                      onChange={(e) =>
+                        setCreateDraft({
+                          ...createDraft,
+                          templateCategory: e.target.value as "UTILITY" | "MARKETING",
+                        })
+                      }
+                      className="rounded-xl border border-violet-200 bg-white px-3 py-2 font-semibold"
+                    >
+                      <option value="UTILITY">Utility Template</option>
+                      <option value="MARKETING">Marketing Template</option>
+                    </select>
+                    <select
+                      value={createDraft.templateName}
+                      onChange={(e) =>
+                        setCreateDraft({ ...createDraft, templateName: e.target.value })
+                      }
+                      className="rounded-xl border border-violet-200 bg-white px-3 py-2 font-mono text-[10.5px]"
+                    >
+                      <option value="">Direct / QR text (or bind later)</option>
+                      {templates.map((t) => (
+                        <option key={`${t.id}-${t.language}`} value={t.name}>
+                          {t.name} ({t.status})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* 6. Bonus CTA & Terms */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">
+                    Post-Spin Bonus Button (opt.)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={48}
+                    value={createDraft.ctaLabel}
+                    onChange={(e) => setCreateDraft({ ...createDraft, ctaLabel: e.target.value })}
+                    placeholder="e.g., Follow us on Instagram"
+                    className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">
+                    Bonus Button Link (https://)
+                  </label>
+                  <input
+                    type="url"
+                    value={createDraft.ctaUrl}
+                    onChange={(e) => setCreateDraft({ ...createDraft, ctaUrl: e.target.value })}
+                    placeholder="https://instagram.com/yourbrand"
+                    className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Terms &amp; Conditions (optional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={320}
+                  value={createDraft.termsText}
+                  onChange={(e) => setCreateDraft({ ...createDraft, termsText: e.target.value })}
+                  className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                />
+              </div>
+
+              {/* Preset Slices Preview */}
+              <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-white bg-white/75 p-3">
+                <span className="mr-1 text-[10.5px] font-bold text-slate-500">
+                  Starting Slices ({createDraft.slices.length}):
+                </span>
+                {createDraft.slices.map((s) => (
+                  <span
+                    key={s.id}
+                    className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold text-white"
+                    style={{ backgroundColor: s.color }}
+                  >
+                    {s.label}
+                  </span>
+                ))}
+                <span className="ml-auto text-[10px] text-slate-500">
+                  Fine-tune odds &amp; stock after creating
+                </span>
+              </div>
             </div>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setShowNewModal(false)} className="jelly-pill cursor-pointer rounded-full px-4 py-2 font-bold">
+
+            {/* Modal Footer */}
+            <div className="flex items-center justify-end gap-2 border-t border-violet-100 bg-white/60 px-6 py-3.5">
+              <button
+                type="button"
+                onClick={() => setShowNewModal(false)}
+                className="jelly-pill cursor-pointer rounded-full px-4 py-2 font-bold"
+              >
                 Cancel
               </button>
-              <button type="submit" disabled={creating} className="cielora-gradient-btn jelly-cta-pill cursor-pointer rounded-full px-5 py-2 font-bold text-white disabled:opacity-60">
+              <button
+                type="submit"
+                disabled={creating}
+                className="cielora-gradient-btn jelly-cta-pill cursor-pointer rounded-full px-6 py-2 font-bold text-white shadow-md disabled:opacity-60"
+              >
                 {creating ? "Creating..." : "Create Wheel"}
               </button>
             </div>

@@ -188,13 +188,13 @@
   .jelly-nav-item:focus-visible,
   .jelly-cta-pill:hover,
   .jelly-cta-pill:focus-visible,
-  .spin-pointer-tick,
   .jelly-reward-pop,
   .jelly-confetti-piece,
   .jelly-pulse-ring {
     animation: none;
   }
-  .spin-wheel-disc {
+  .spin-wheel-disc,
+  .spin-pointer-flapper {
     transition: none !important;
   }
   .goo-navbar-shell {
@@ -1105,26 +1105,14 @@ body {
 .spin-wheel-disc {
   will-change: transform;
   transform-origin: center center;
-  transition: transform 4.6s cubic-bezier(0.14, 0.92, 0.16, 1);
+  backface-visibility: hidden;
 }
 
-@keyframes spinPointerTick {
-  0% {
-    transform: translate3d(-50%, 0, 0) rotate(0deg);
-  }
-  35% {
-    transform: translate3d(-50%, 0, 0) rotate(-14deg);
-  }
-  70% {
-    transform: translate3d(-50%, 0, 0) rotate(6deg);
-  }
-  100% {
-    transform: translate3d(-50%, 0, 0) rotate(0deg);
-  }
-}
-
-.spin-pointer-tick {
-  animation: spinPointerTick 190ms cubic-bezier(0.22, 1.3, 0.36, 1) infinite;
+.spin-pointer-flapper {
+  will-change: transform;
+  /* Exact rivet pin pivot at top center of pointer blade */
+  transform-origin: 50% 22%;
+  backface-visibility: hidden;
 }
 
 @keyframes jellyRewardPop {

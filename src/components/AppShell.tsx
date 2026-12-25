@@ -72,7 +72,15 @@ const OVERVIEW_ITEMS = [
   },
   { href: "/ads", label: "Ads Manager", icon: Target },
   { href: "/messaging", label: "Bulk Messaging", icon: MessageSquare },
-  { href: "/gamification", label: "Gamification", icon: Gift },
+  {
+    href: "/gamification",
+    label: "Gamification",
+    icon: Gift,
+    children: [
+      { href: "/gamification", label: "Spin & Win Studio" },
+      { href: "/gamification/rewards", label: "Rewards Dashboard" },
+    ],
+  },
   { href: "/wallet", label: "Wallet", icon: Wallet },
   { href: "/leads", label: "Leads CRM", icon: Users },
   { href: "/quotes", label: "Quotes & Invoices", icon: FileText },
@@ -101,9 +109,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [socialExpanded, setSocialExpanded] = useState(
-    pathname.startsWith("/social")
-  );
+  const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>(() => ({
+    "/social": pathname.startsWith("/social"),
+    "/gamification": pathname.startsWith("/gamification"),
+  }));
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
 
@@ -381,13 +390,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         {!collapsed && (
                           <button
                             type="button"
-                            aria-label="Toggle Social Marketing menu"
-                            onClick={() => setSocialExpanded((v) => !v)}
+                            aria-label={`Toggle ${item.label} menu`}
+                            onClick={() =>
+                              setExpandedMenus((prev) => ({
+                                ...prev,
+                                [item.href]: !prev[item.href],
+                              }))
+                            }
                             className="max-w-7 shrink-0 overflow-hidden p-0.5 opacity-85 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-100"
                           >
                             <ChevronRight
                               className={`h-4 w-4 transition-transform duration-200 ${
-                                socialExpanded ? "rotate-90" : ""
+                                expandedMenus[item.href] ? "rotate-90" : ""
                               }`}
                               strokeWidth={2.2}
                             />
@@ -395,26 +409,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         )}
                       </div>
                       <div
-                        aria-hidden={collapsed || !socialExpanded}
+                        aria-hidden={collapsed || !expandedMenus[item.href]}
                         className={`grid transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                          socialExpanded && !collapsed
+                          expandedMenus[item.href] && !collapsed
                             ? "mt-1 grid-rows-[1fr] opacity-100"
                             : "pointer-events-none mt-0 grid-rows-[0fr] opacity-0"
                         }`}
                       >
                         <div className="overflow-hidden">
                           <div className="ml-6 space-y-0.5 border-l border-violet-200/90 pl-2.5">
-                            {item.children.map((sub) => (
-                              <Link
-                                key={sub.label}
-                                href={sub.href}
-                                tabIndex={socialExpanded && !collapsed ? 0 : -1}
-                                onClick={() => setMobileNavOpen(false)}
-                                className="block whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium text-[#5B438E] transition-colors hover:bg-violet-100/70 hover:text-[#2B1B54]"
-                              >
-                                {sub.label}
-                              </Link>
-                            ))}
+                            {item.children.map((sub) => {
+                              const subActive =
+                                sub.href === "/gamification/rewards"
+                                  ? pathname === sub.href
+                                  : sub.href === "/gamification"
+                                    ? pathname === "/gamification"
+                                    : false;
+                              return (
+                                <Link
+                                  key={sub.label}
+                                  href={sub.href}
+                                  tabIndex={expandedMenus[item.href] && !collapsed ? 0 : -1}
+                                  onClick={() => setMobileNavOpen(false)}
+                                  className={`block whitespace-nowrap rounded-lg px-2 py-1 text-[11px] transition-colors ${
+                                    subActive
+                                      ? "bg-violet-100 font-bold text-[#2B1B54]"
+                                      : "font-medium text-[#5B438E] hover:bg-violet-100/70 hover:text-[#2B1B54]"
+                                  }`}
+                                >
+                                  {sub.label}
+                                </Link>
+                              );
+                            })}
                           </div>
                         </div>
                       </div>

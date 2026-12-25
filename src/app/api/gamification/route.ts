@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withProtectedRoute, writeAuditLog } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
+  DEFAULT_FORM_FIELDS,
   DEFAULT_REWARD_TEMPLATE,
   DEFAULT_WHEEL_SLICES,
   GAMIFICATION_CAMPAIGN_TYPE,
@@ -11,6 +12,9 @@ import {
   MIN_WHEEL_SLICES,
   decodeSpinConfig,
   encodeSpinConfig,
+  getRewardRedemptionStatus,
+  getSpinCampaignAvailability,
+  sanitizePublicCtaUrl,
   slugifySpinSlug,
   type SpinEntryRecord,
 } from "@/lib/gamification";
@@ -29,15 +33,40 @@ const sliceSchema = z.object({
   stockLimit: z.number().int().min(1).max(100_000).nullable().optional(),
 });
 
+const formFieldsSchema = z.object({
+  showBirthday: z.boolean().optional().default(true),
+  showAnniversary: z.boolean().optional().default(true),
+  showFamilyDetails: z.boolean().optional().default(true),
+  showEmail: z.boolean().optional().default(false),
+});
+
+const dateTimeOptional = z
+  .string()
+  .trim()
+  .refine((v) => !v || Number.isFinite(Date.parse(v)), "Invalid date/time")
+  .nullable()
+  .optional();
+
 const createSchema = z.object({
   name: z.string().trim().min(2).max(100),
   slug: z.string().trim().min(2).max(60).optional(),
+  isActive: z.boolean().optional(),
   businessName: z.string().trim().max(80).optional(),
   headline: z.string().trim().min(2).max(100).optional(),
   subtitle: z.string().trim().max(240).optional(),
   buttonLabel: z.string().trim().min(2).max(24).optional(),
+  oneTimePerPhone: z.boolean().optional(),
   cooldownHours: z.number().int().min(0).max(8760).optional(),
   expiresDays: z.number().int().min(1).max(365).optional(),
+  startsAt: dateTimeOptional,
+  endsAt: dateTimeOptional,
+  maxTotalSpins: z.number().int().min(1).max(1_000_000).nullable().optional(),
+  termsText: z.string().trim().max(320).optional(),
+  soundEnabled: z.boolean().optional(),
+  autoSendWhatsApp: z.boolean().optional(),
+  ctaLabel: z.string().trim().max(48).nullable().optional(),
+  ctaUrl: z.string().trim().max(300).nullable().optional(),
+  formFields: formFieldsSchema.optional(),
   rewardMessageTemplate: z.string().trim().min(5).max(1500).optional(),
   templateName: z.string().trim().max(120).nullable().optional(),
   templateLanguage: z.string().trim().max(20).optional(),
@@ -56,8 +85,18 @@ const patchSchema = z.object({
   headline: z.string().trim().min(2).max(100).optional(),
   subtitle: z.string().trim().max(240).optional(),
   buttonLabel: z.string().trim().min(2).max(24).optional(),
+  oneTimePerPhone: z.boolean().optional(),
   cooldownHours: z.number().int().min(0).max(8760).optional(),
   expiresDays: z.number().int().min(1).max(365).optional(),
+  startsAt: dateTimeOptional,
+  endsAt: dateTimeOptional,
+  maxTotalSpins: z.number().int().min(1).max(1_000_000).nullable().optional(),
+  termsText: z.string().trim().max(320).optional(),
+  soundEnabled: z.boolean().optional(),
+  autoSendWhatsApp: z.boolean().optional(),
+  ctaLabel: z.string().trim().max(48).nullable().optional(),
+  ctaUrl: z.string().trim().max(300).nullable().optional(),
+  formFields: formFieldsSchema.optional(),
   rewardMessageTemplate: z.string().trim().min(5).max(1500).optional(),
   templateName: z.string().trim().max(120).nullable().optional(),
   templateLanguage: z.string().trim().max(20).optional(),
@@ -82,6 +121,7 @@ function parseEntryLog(row: {
       slug: parsed.slug || "",
       name: parsed.name || "Customer",
       phone: parsed.phone || "",
+      email: parsed.email ?? null,
       birthday: parsed.birthday ?? null,
       anniversary: parsed.anniversary ?? null,
       familyDetails: parsed.familyDetails ?? null,
@@ -97,6 +137,10 @@ function parseEntryLog(row: {
       waMessageId: parsed.waMessageId ?? null,
       waError: parsed.waError ?? null,
       spunAt: parsed.spunAt || row.createdAt.toISOString(),
+      redeemed: parsed.redeemed === true,
+      redeemedAt: parsed.redeemedAt ?? null,
+      redeemedNote: parsed.redeemedNote ?? null,
+      redeemedBy: parsed.redeemedBy ?? null,
     };
   } catch {
     return null;
@@ -117,30 +161,66 @@ export async function GET(request: NextRequest) {
           entityType: "Campaign",
         },
         orderBy: { createdAt: "desc" },
-        take: 250,
+        take: 1000,
         select: { id: true, entityId: true, metadataJson: true, createdAt: true },
       }),
     ]);
 
-    const entries = logs
+    const rawEntries = logs
       .map(parseEntryLog)
       .filter((e): e is SpinEntryRecord & { campaignId: string } => Boolean(e));
 
+    const campaignMetaMap = new Map(
+      campaigns.map((c) => {
+        const cfg = decodeSpinConfig(c.actionsJson, c.footerText || slugifySpinSlug(c.name));
+        return [c.id, { name: c.name, config: cfg }];
+      })
+    );
+
+    const entries = rawEntries.map((e) => {
+      const meta = campaignMetaMap.get(e.campaignId);
+      const expiresDays = meta?.config.expiresDays ?? 7;
+      const sliceColor =
+        meta?.config.slices.find((s) => s.id === e.rewardSliceId)?.color ||
+        meta?.config.slices.find((s) => s.label === e.rewardLabel)?.color ||
+        "#7C3AED";
+      const redStatus = getRewardRedemptionStatus(e, expiresDays);
+      return {
+        ...e,
+        campaignName: meta?.name || e.slug || "Spin & Win",
+        expiresDays,
+        sliceColor,
+        redemptionStatus: redStatus.status,
+        expiresAt: redStatus.expiresAt,
+      };
+    });
+
     const serialized = campaigns.map((c) => {
-      const config = decodeSpinConfig(c.actionsJson, c.footerText || slugifySpinSlug(c.name));
+      const meta = campaignMetaMap.get(c.id)!;
+      const config = meta.config;
       const campEntries = entries.filter((e) => e.campaignId === c.id);
+      const stockUsedBySliceId: Record<string, number> = {};
+      for (const e of campEntries) {
+        if (e.rewardSliceId) {
+          stockUsedBySliceId[e.rewardSliceId] = (stockUsedBySliceId[e.rewardSliceId] || 0) + 1;
+        }
+      }
+      const availability = getSpinCampaignAvailability(config, campEntries.length);
       return {
         id: c.id,
         name: c.name,
         slug: config.slug,
         status: c.status,
+        availabilityStatus: availability.status,
         leadCount: c.leadCount,
         sentCount: c.sentCount,
         deliveredCount: c.deliveredCount,
         createdAt: c.createdAt.toISOString(),
         updatedAt: c.updatedAt.toISOString(),
         config,
+        stockUsedBySliceId,
         entryCount: campEntries.length,
+        redeemedCount: campEntries.filter((e) => e.redeemed).length,
         waSentCount: campEntries.filter((e) => e.waStatus === "SENT").length,
         waFailedCount: campEntries.filter((e) => e.waStatus === "FAILED").length,
       };
@@ -153,6 +233,9 @@ export async function GET(request: NextRequest) {
         activeWheels: serialized.filter((c) => c.config.isActive).length,
         totalSpins: entries.length,
         rewardsWon: entries.filter((e) => !e.isNoPrize).length,
+        redeemedCount: entries.filter((e) => e.redeemed).length,
+        activeCoupons: entries.filter((e) => e.redemptionStatus === "ACTIVE").length,
+        expiredCoupons: entries.filter((e) => e.redemptionStatus === "EXPIRED").length,
         waSent: entries.filter((e) => e.waStatus === "SENT").length,
         waFailed: entries.filter((e) => e.waStatus === "FAILED").length,
       },
@@ -177,17 +260,43 @@ export async function POST(request: NextRequest) {
       slug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
     }
 
+    const startsAtNorm = data.startsAt ? new Date(data.startsAt).toISOString() : null;
+    const endsAtNorm = data.endsAt ? new Date(data.endsAt).toISOString() : null;
+    if (startsAtNorm && endsAtNorm && Date.parse(endsAtNorm) <= Date.parse(startsAtNorm)) {
+      return apiError("End date must be after the start date.", 400);
+    }
+
+    const ctaUrlClean = data.ctaUrl ? sanitizePublicCtaUrl(data.ctaUrl) : null;
+    if (data.ctaUrl?.trim() && !ctaUrlClean) {
+      return apiError("Bonus CTA link must start with https:// or http://.", 400);
+    }
+
     const config = {
       slug,
-      isActive: true,
+      isActive: data.isActive !== false,
       businessName: data.businessName?.trim() || user.workspaceName || "Cielora AI",
       headline: data.headline?.trim() || "Spin & Win Exciting Rewards!",
       subtitle:
         data.subtitle?.trim() ||
         "Enter your details below and spin the wheel to unlock your instant coupon on WhatsApp.",
       buttonLabel: data.buttonLabel?.trim() || "SPIN NOW",
+      oneTimePerPhone: data.oneTimePerPhone === true,
       cooldownHours: data.cooldownHours ?? 24,
       expiresDays: data.expiresDays ?? 7,
+      startsAt: startsAtNorm,
+      endsAt: endsAtNorm,
+      maxTotalSpins: data.maxTotalSpins ?? null,
+      termsText: data.termsText?.trim() || "",
+      soundEnabled: data.soundEnabled !== false,
+      autoSendWhatsApp: data.autoSendWhatsApp !== false,
+      ctaLabel: data.ctaLabel?.trim() || null,
+      ctaUrl: ctaUrlClean,
+      formFields: {
+        showBirthday: data.formFields?.showBirthday ?? DEFAULT_FORM_FIELDS.showBirthday,
+        showAnniversary: data.formFields?.showAnniversary ?? DEFAULT_FORM_FIELDS.showAnniversary,
+        showFamilyDetails: data.formFields?.showFamilyDetails ?? DEFAULT_FORM_FIELDS.showFamilyDetails,
+        showEmail: data.formFields?.showEmail ?? DEFAULT_FORM_FIELDS.showEmail,
+      },
       rewardMessageTemplate:
         data.rewardMessageTemplate?.trim() || DEFAULT_REWARD_TEMPLATE,
       templateName: data.templateName?.trim() || null,
@@ -205,7 +314,7 @@ export async function POST(request: NextRequest) {
         description: `Spin & Win Gamification wheel (/spin/${slug})`,
         channel: "WHATSAPP",
         type: GAMIFICATION_CAMPAIGN_TYPE,
-        status: "ACTIVE",
+        status: config.isActive ? "ACTIVE" : "PAUSED",
         footerText: slug,
         actionsJson: encodeSpinConfig(config),
       },
@@ -249,6 +358,35 @@ export async function PATCH(request: NextRequest) {
       nextSlug = candidate;
     }
 
+    const nextStartsAt =
+      data.startsAt !== undefined
+        ? data.startsAt
+          ? new Date(data.startsAt).toISOString()
+          : null
+        : prevCfg.startsAt;
+    const nextEndsAt =
+      data.endsAt !== undefined
+        ? data.endsAt
+          ? new Date(data.endsAt).toISOString()
+          : null
+        : prevCfg.endsAt;
+    if (nextStartsAt && nextEndsAt && Date.parse(nextEndsAt) <= Date.parse(nextStartsAt)) {
+      return apiError("End date must be after the start date.", 400);
+    }
+
+    let nextCtaUrl = prevCfg.ctaUrl;
+    if (data.ctaUrl !== undefined) {
+      if (data.ctaUrl?.trim()) {
+        const cleaned = sanitizePublicCtaUrl(data.ctaUrl);
+        if (!cleaned) {
+          return apiError("Bonus CTA link must start with https:// or http://.", 400);
+        }
+        nextCtaUrl = cleaned;
+      } else {
+        nextCtaUrl = null;
+      }
+    }
+
     const nextCfg = {
       ...prevCfg,
       slug: nextSlug,
@@ -257,8 +395,32 @@ export async function PATCH(request: NextRequest) {
       ...(data.headline !== undefined ? { headline: data.headline } : {}),
       ...(data.subtitle !== undefined ? { subtitle: data.subtitle } : {}),
       ...(data.buttonLabel !== undefined ? { buttonLabel: data.buttonLabel } : {}),
+      ...(typeof data.oneTimePerPhone === "boolean"
+        ? { oneTimePerPhone: data.oneTimePerPhone }
+        : {}),
       ...(data.cooldownHours !== undefined ? { cooldownHours: data.cooldownHours } : {}),
       ...(data.expiresDays !== undefined ? { expiresDays: data.expiresDays } : {}),
+      startsAt: nextStartsAt,
+      endsAt: nextEndsAt,
+      ...(data.maxTotalSpins !== undefined ? { maxTotalSpins: data.maxTotalSpins } : {}),
+      ...(data.termsText !== undefined ? { termsText: data.termsText } : {}),
+      ...(typeof data.soundEnabled === "boolean" ? { soundEnabled: data.soundEnabled } : {}),
+      ...(typeof data.autoSendWhatsApp === "boolean"
+        ? { autoSendWhatsApp: data.autoSendWhatsApp }
+        : {}),
+      ...(data.ctaLabel !== undefined ? { ctaLabel: data.ctaLabel?.trim() || null } : {}),
+      ctaUrl: nextCtaUrl,
+      ...(data.formFields !== undefined
+        ? {
+            formFields: {
+              showBirthday: data.formFields.showBirthday ?? prevCfg.formFields.showBirthday,
+              showAnniversary: data.formFields.showAnniversary ?? prevCfg.formFields.showAnniversary,
+              showFamilyDetails:
+                data.formFields.showFamilyDetails ?? prevCfg.formFields.showFamilyDetails,
+              showEmail: data.formFields.showEmail ?? prevCfg.formFields.showEmail,
+            },
+          }
+        : {}),
       ...(data.rewardMessageTemplate !== undefined
         ? { rewardMessageTemplate: data.rewardMessageTemplate }
         : {}),
