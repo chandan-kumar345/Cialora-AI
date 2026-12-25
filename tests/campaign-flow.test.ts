@@ -272,11 +272,11 @@ describe("Campaign 4-Step Wizard Launch, Lifecycle & Isolation Tests", () => {
     const json = await res.json();
     assert.equal(json.campaign.status, "DRAFT");
     assert.equal(json.broadcast.status, "DRAFT");
-    assert.equal(json.broadcast.recipientCount, 2);
+    assert.equal(json.broadcast.recipientCount, 0);
     assert.ok(json.campaign.actionsJson.includes("Shop now"));
     campaignId = json.campaign.id;
 
-    // Hub list includes latestBroadcast summary
+    // Hub list exposes metaTemplate metadata (audience is chosen only after approval)
     const listRes = await listRoute(
       makeReq("http://localhost:3000/api/campaigns", { cookie: cookieA })
     );
@@ -284,7 +284,7 @@ describe("Campaign 4-Step Wizard Launch, Lifecycle & Isolation Tests", () => {
     const listJson = await listRes.json();
     const row = listJson.campaigns.find((c: { id: string }) => c.id === campaignId);
     assert.ok(row);
-    assert.equal(row.latestBroadcast.recipientCount, 2);
+    assert.equal(row.metaTemplate.status, "NOT_SUBMITTED");
   });
 
   it("blocks scheduling a messaging campaign when there are 0 valid recipients", async () => {

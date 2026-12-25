@@ -2,6 +2,11 @@ import crypto from "node:crypto";
 import { utcMidnight } from "@/lib/analytics";
 import { decryptSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
+import {
+  chargeWalletForCampaignMessages,
+  getOrCreateWallet,
+  getWhatsAppMessageRateCents,
+} from "@/lib/wallet";
 import { sendLinkedWhatsAppMessage } from "@/lib/whatsapp-baileys";
 import {
   isBridgeConfigured,
@@ -65,6 +70,14 @@ export interface BulkMessageMeta {
   lastError?: string | null;
   invalidCount?: number;
   duplicateCount?: number;
+  isTemplateRecord?: boolean;
+  metaTemplateId?: string | null;
+  metaTemplateStatus?: string | null;
+  metaRejectionReason?: string | null;
+  metaSubmittedAt?: string | null;
+  metaLastCheckedAt?: string | null;
+  chargedUnitRateCents?: number;
+  totalChargedCents?: number;
   recipients: BulkRecipientRecord[];
 }
 
@@ -355,6 +368,31 @@ export function decodeBulkMeta(raw: string | null | undefined): BulkMessageMeta 
         typeof parsed.invalidCount === "number" ? parsed.invalidCount : 0,
       duplicateCount:
         typeof parsed.duplicateCount === "number" ? parsed.duplicateCount : 0,
+      isTemplateRecord: Boolean(parsed.isTemplateRecord),
+      metaTemplateId:
+        typeof parsed.metaTemplateId === "string" ? parsed.metaTemplateId : null,
+      metaTemplateStatus:
+        typeof parsed.metaTemplateStatus === "string"
+          ? parsed.metaTemplateStatus
+          : null,
+      metaRejectionReason:
+        typeof parsed.metaRejectionReason === "string"
+          ? parsed.metaRejectionReason
+          : null,
+      metaSubmittedAt:
+        typeof parsed.metaSubmittedAt === "string" ? parsed.metaSubmittedAt : null,
+      metaLastCheckedAt:
+        typeof parsed.metaLastCheckedAt === "string"
+          ? parsed.metaLastCheckedAt
+          : null,
+      chargedUnitRateCents:
+        typeof parsed.chargedUnitRateCents === "number"
+          ? parsed.chargedUnitRateCents
+          : undefined,
+      totalChargedCents:
+        typeof parsed.totalChargedCents === "number"
+          ? parsed.totalChargedCents
+          : undefined,
       recipients: Array.isArray(parsed.recipients) ? parsed.recipients : [],
     };
   } catch {
@@ -1021,7 +1059,11 @@ async function sleepMs(ms: number): Promise<void> {
 export async function dispatchBulkMessage(
   bulkMessageId: string,
   userId?: string,
-  options?: { retryFailedOnly?: boolean; maxBatchSize?: number }
+  options?: {
+    retryFailedOnly?: boolean;
+    maxBatchSize?: number;
+    requireWalletBalance?: boolean;
+  }
 ): Promise<{
   ok: boolean;
   status: string;
@@ -1029,6 +1071,7 @@ export async function dispatchBulkMessage(
   failedCount: number;
   pendingCount: number;
   newlySent: number;
+  billedCents?: number;
   lastError: string | null;
 }> {
   const retryFailedOnly = Boolean(options?.retryFailedOnly);
@@ -1064,7 +1107,7 @@ export async function dispatchBulkMessage(
   const record = await prisma.bulkMessage.findUnique({
     where: { id: bulkMessageId },
     include: {
-      user: { select: { id: true, workspaceName: true, fullName: true } },
+      user: { select: { id: true, workspaceName: true, fullName: true, currency: true } },
     },
   });
   if (!record) {
@@ -1238,6 +1281,49 @@ export async function dispatchBulkMessage(
       newlySent: 0,
       lastError: configError,
     };
+  }
+
+  // Wallet balance check & per-delivered-message billing for WhatsApp Cloud API campaigns
+  const userCurrency = record.user.currency || "USD";
+  const pendingEligibleCount = meta.recipients.filter((r) =>
+    retryFailedOnly ? r.status === "FAILED" : r.status === "PENDING"
+  ).length;
+  const shouldBillWallet = Boolean(record.campaignId && cloudCreds);
+  const unitRateCents = shouldBillWallet
+    ? typeof meta.chargedUnitRateCents === "number"
+      ? meta.chargedUnitRateCents
+      : getWhatsAppMessageRateCents(userCurrency, meta.messageCategory || "MARKETING")
+    : 0;
+
+  if (
+    shouldBillWallet &&
+    options?.requireWalletBalance &&
+    pendingEligibleCount > 0 &&
+    unitRateCents > 0
+  ) {
+    const wallet = await getOrCreateWallet(ownerId, userCurrency);
+    const requiredCents = pendingEligibleCount * unitRateCents;
+    if (wallet.balanceCents < requiredCents) {
+      const msg = "Insufficient wallet balance for this campaign send. Top up your Wallet to continue.";
+      meta.lastError = msg;
+      await prisma.bulkMessage.update({
+        where: { id: record.id },
+        data: {
+          status: "PAUSED",
+          audienceFilter: encodeBulkMeta(meta),
+        },
+      });
+      return {
+        ok: false,
+        status: "INSUFFICIENT_BALANCE",
+        deliveredCount: record.deliveredCount,
+        failedCount: record.failedCount,
+        pendingCount: meta.recipients.filter((r) => r.status === "PENDING").length,
+        newlySent: 0,
+        billedCents: 0,
+        lastError: msg,
+      };
+    }
   }
 
   const maxBatchSize =
@@ -1435,6 +1521,25 @@ export async function dispatchBulkMessage(
           : meta.lastError ?? null);
 
   const now = new Date();
+  let billedCents = 0;
+
+  if (shouldBillWallet && record.campaignId && newlySent > 0 && unitRateCents > 0) {
+    const charge = await chargeWalletForCampaignMessages({
+      userId: ownerId,
+      currency: userCurrency,
+      bulkMessageId: record.id,
+      campaignId: record.campaignId,
+      campaignName: record.title,
+      category: meta.messageCategory || "MARKETING",
+      deliveredCount: newlySent,
+      unitRateCents,
+      batchKey: `d${deliveredCount}_f${failedCount}`,
+    });
+    billedCents = charge.chargedCents;
+    meta.chargedUnitRateCents = unitRateCents;
+    meta.totalChargedCents = (meta.totalChargedCents ?? 0) + billedCents;
+  }
+
   await prisma.$transaction(async (tx) => {
     await tx.bulkMessage.update({
       where: { id: record.id },
@@ -1488,7 +1593,7 @@ export async function dispatchBulkMessage(
                 : "Bulk broadcast failed",
           message: `"${record.title}" (${record.channel}): ${deliveredCount} sent, ${failedCount} failed.`,
           category: "CAMPAIGN",
-          actionUrl: "/messaging",
+          actionUrl: record.campaignId ? `/campaigns/${record.campaignId}` : "/messaging",
         },
       });
     }
@@ -1501,6 +1606,7 @@ export async function dispatchBulkMessage(
     failedCount,
     pendingCount,
     newlySent,
+    billedCents,
     lastError: meta.lastError ?? null,
   };
 }

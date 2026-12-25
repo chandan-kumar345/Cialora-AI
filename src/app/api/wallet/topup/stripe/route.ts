@@ -22,8 +22,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
+    const body = (await request.json()) as { amountCents?: unknown; returnPath?: unknown };
     const data = walletTopUpSchema.parse(body);
+    const returnPath =
+      typeof body?.returnPath === "string" &&
+      body.returnPath.startsWith("/") &&
+      !body.returnPath.startsWith("//")
+        ? body.returnPath
+        : "/wallet";
     const wallet = await getOrCreateWallet(user.id, user.currency);
 
     const origin =
@@ -40,6 +46,7 @@ export async function POST(request: NextRequest) {
         email: user.email,
         origin,
         idempotencyKey,
+        returnPath,
       });
     } catch (err) {
       return apiError(

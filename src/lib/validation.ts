@@ -226,7 +226,12 @@ export const campaignEventSchema = z.object({
   impressionsCount: z.number().int().min(0).max(100_000_000).optional().default(0),
 });
 
-export const campaignLaunchModeSchema = z.enum(["DRAFT", "SCHEDULE", "SEND_NOW"]);
+export const campaignLaunchModeSchema = z.enum([
+  "DRAFT",
+  "SUBMIT_META",
+  "SCHEDULE",
+  "SEND_NOW",
+]);
 
 export const campaignLaunchSchema = z.object({
   campaignId: z.string().trim().min(1).max(64).optional().nullable(),
@@ -248,7 +253,7 @@ export const campaignLaunchSchema = z.object({
   mediaUrl: campaignMediaUrlSchema,
   actions: z.array(campaignActionSchema).max(3).optional().default([]),
   scheduledAt: z.string().datetime().optional().nullable(),
-  // Audience & execution config (used for WHATSAPP, SMS, EMAIL)
+  // Optional legacy audience fields (no longer required during campaign creation)
   audienceFilter: z
     .enum([
       "ALL_LEADS",
@@ -285,6 +290,38 @@ export const campaignLaunchSchema = z.object({
   // Optional handoff links for non-messaging channels
   createLinkedSocialPost: z.boolean().optional().default(false),
   createLinkedAd: z.boolean().optional().default(false),
+});
+
+export const campaignSendSchema = z.object({
+  channelMode: z.enum(["CLOUD_API", "QR_DEVICE"]).default("CLOUD_API"),
+  deviceSessionId: z.string().trim().max(80).optional().nullable(),
+  recipientSource: z.enum(["NUMBERS", "CRM", "GROUPS"]),
+  // Used when recipientSource === "NUMBERS"
+  numbersText: z.string().max(120_000).optional().nullable(),
+  // Used when recipientSource === "CRM"
+  crmMode: z.enum(["ALL", "SELECTED"]).optional().default("ALL"),
+  leadIds: z.array(z.string().trim().min(1).max(64)).max(500).optional().default([]),
+  // Used when recipientSource === "GROUPS"
+  groupFilter: z
+    .enum([
+      "ALL_LEADS",
+      "NEW_LEADS",
+      "CONTACTED_LEADS",
+      "QUALIFIED_LEADS",
+      "PROPOSAL_LEADS",
+      "WON_LEADS",
+      "TAG_FILTER",
+    ])
+    .optional()
+    .default("ALL_LEADS"),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).optional().default([]),
+  skipDuplicates: z.boolean().optional().default(true),
+  // Optional template overrides
+  templateParams: z.array(z.string().max(400)).max(15).optional().default([]),
+  headerImageUrl: z.string().trim().max(1000).optional().nullable(),
+  sendMode: z.enum(["SEND_NOW", "SCHEDULE"]).default("SEND_NOW"),
+  scheduledAt: z.string().datetime().optional().nullable(),
+  delayMs: z.number().int().min(0).max(10_000).optional(),
 });
 
 export const campaignLifecycleActionSchema = z.object({

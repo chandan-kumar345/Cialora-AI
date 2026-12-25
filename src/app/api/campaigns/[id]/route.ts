@@ -54,8 +54,39 @@ export async function GET(request: NextRequest, context: RouteParams) {
     }
 
     const { bulkMessages, _count, ...rest } = campaign;
+    let totalChargedCents = 0;
+    let metaTemplate: {
+      id: string | null;
+      name: string;
+      language: string;
+      category: string;
+      status: string;
+      rejectionReason: string | null;
+      hasImageHeader: boolean;
+      variableCount: number;
+      submittedAt: string | null;
+      lastCheckedAt: string | null;
+    } | null = null;
+
     const serializedBroadcasts = bulkMessages.map((bm) => {
       const meta = decodeBulkMeta(bm.audienceFilter);
+      if (typeof meta.totalChargedCents === "number") {
+        totalChargedCents += meta.totalChargedCents;
+      }
+      if (!metaTemplate && (meta.isTemplateRecord || meta.metaTemplateStatus || meta.templateName)) {
+        metaTemplate = {
+          id: meta.metaTemplateId ?? null,
+          name: meta.templateName || "",
+          language: meta.templateLanguage || "en_US",
+          category: meta.messageCategory || "MARKETING",
+          status: meta.metaTemplateStatus || "NOT_SUBMITTED",
+          rejectionReason: meta.metaRejectionReason ?? null,
+          hasImageHeader: Boolean(meta.templateHeaderHasImage),
+          variableCount: meta.templateParams?.length ?? 0,
+          submittedAt: meta.metaSubmittedAt ?? null,
+          lastCheckedAt: meta.metaLastCheckedAt ?? null,
+        };
+      }
       return {
         id: bm.id,
         title: bm.title,
@@ -89,14 +120,24 @@ export async function GET(request: NextRequest, context: RouteParams) {
         invalidCount: meta.invalidCount ?? 0,
         duplicateCount: meta.duplicateCount ?? 0,
         lastError: meta.lastError ?? null,
+        isTemplateRecord: Boolean(meta.isTemplateRecord),
+        chargedUnitRateCents: meta.chargedUnitRateCents ?? 0,
+        totalChargedCents: meta.totalChargedCents ?? 0,
       };
     });
+
+    const sendRuns = serializedBroadcasts.filter(
+      (b) => !b.isTemplateRecord && b.recipientCount > 0
+    );
 
     return apiOk({
       campaign: {
         ...rest,
         linkedLeadsCount: _count.leads,
         broadcastCount: _count.bulkMessages,
+        totalChargedCents,
+        metaTemplate,
+        sendRuns,
         bulkMessages: serializedBroadcasts,
       },
     });

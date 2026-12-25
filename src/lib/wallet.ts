@@ -23,6 +23,40 @@ export function computeFeeCents(amountCents: number, feePercent: number): number
   return Math.round((amountCents * feePercent) / 100);
 }
 
+export function getWhatsAppMessageRateCents(
+  currency = "USD",
+  category: "MARKETING" | "UTILITY" | string = "MARKETING"
+): number {
+  const isUtility = String(category).toUpperCase() === "UTILITY";
+  const envKey = isUtility
+    ? "WHATSAPP_UTILITY_RATE_CENTS"
+    : "WHATSAPP_MARKETING_RATE_CENTS";
+  const rawEnv = process.env[envKey]?.trim();
+  if (rawEnv) {
+    const envVal = Number(rawEnv);
+    if (Number.isFinite(envVal) && envVal >= 0) {
+      return Math.round(envVal);
+    }
+  }
+  const upper = currency.toUpperCase();
+  if (upper === "INR") {
+    return isUtility ? 25 : 90; // ₹0.25 Utility / ₹0.90 Marketing per delivered msg
+  }
+  if (upper === "JPY") {
+    return isUtility ? 1 : 3; // ¥1 Utility / ¥3 Marketing
+  }
+  return isUtility ? 1 : 2; // $0.01 Utility / $0.02 Marketing default minor units
+}
+
+export function getMessagingPricing(currency = "USD") {
+  return {
+    currency: currency.toUpperCase(),
+    marketingRateCents: getWhatsAppMessageRateCents(currency, "MARKETING"),
+    utilityRateCents: getWhatsAppMessageRateCents(currency, "UTILITY"),
+    qrDeviceRateCents: 0,
+  };
+}
+
 export function getWalletCapabilities(currency = "USD") {
   return {
     razorpayConfigured: isRazorpayConfigured(),
@@ -32,6 +66,7 @@ export function getWalletCapabilities(currency = "USD") {
     stripeConfigured: isStripeConfigured(),
     platformFeePercent: getPlatformFeePercent(),
     safetyBufferCents: getWalletSafetyBufferCents(currency),
+    messagingPricing: getMessagingPricing(currency),
   };
 }
 
@@ -179,25 +214,30 @@ export async function createStripeCheckoutSession(input: {
   email: string;
   origin: string;
   idempotencyKey: string;
+  returnPath?: string;
 }): Promise<{ id: string; url: string }> {
   const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
   if (!secretKey) {
     throw new Error("Stripe is not configured on this server.");
   }
+  const safePath =
+    input.returnPath && input.returnPath.startsWith("/") && !input.returnPath.startsWith("//")
+      ? input.returnPath
+      : "/wallet";
 
   const params = new URLSearchParams();
   params.set("mode", "payment");
   params.set("customer_email", input.email);
   params.set("client_reference_id", input.userId);
-  params.set("success_url", `${input.origin}/ads?topup=success&provider=stripe`);
-  params.set("cancel_url", `${input.origin}/ads?topup=cancelled`);
+  params.set("success_url", `${input.origin}${safePath}?topup=success&provider=stripe`);
+  params.set("cancel_url", `${input.origin}${safePath}?topup=cancelled`);
   params.set("line_items[0][quantity]", "1");
   params.set("line_items[0][price_data][currency]", input.currency.toLowerCase());
   params.set("line_items[0][price_data][unit_amount]", String(Math.round(input.amountCents)));
-  params.set("line_items[0][price_data][product_data][name]", "Cielora AI Ads Wallet Top-Up");
+  params.set("line_items[0][price_data][product_data][name]", "Cielora AI Wallet Top-Up");
   params.set(
     "line_items[0][price_data][product_data][description]",
-    "Prepaid ad spend balance for Instagram & Facebook ads"
+    "Prepaid balance for WhatsApp Cloud API campaigns & paid ads"
   );
   params.set("metadata[userId]", input.userId);
   params.set("metadata[amountCents]", String(Math.round(input.amountCents)));
@@ -578,6 +618,84 @@ export async function settleIncrementalAdSpend(input: {
       newReservedCents,
       newBilledSpendCents: next,
       shouldPause,
+    };
+  });
+}
+
+export async function chargeWalletForCampaignMessages(input: {
+  userId: string;
+  currency: string;
+  bulkMessageId: string;
+  campaignId: string;
+  campaignName: string;
+  category: "MARKETING" | "UTILITY" | string;
+  deliveredCount: number;
+  unitRateCents: number;
+  batchKey: string;
+}): Promise<{ chargedCents: number; balanceAfterCents: number; duplicate: boolean }> {
+  const count = Math.max(0, Math.floor(input.deliveredCount));
+  const rate = Math.max(0, Math.round(input.unitRateCents));
+  const totalCharge = count * rate;
+  const wallet = await getOrCreateWallet(input.userId, input.currency);
+
+  if (totalCharge <= 0) {
+    return { chargedCents: 0, balanceAfterCents: wallet.balanceCents, duplicate: false };
+  }
+
+  const idempotencyKey = `campaign_msg_charge:${input.bulkMessageId}:${input.batchKey}`;
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.walletTransaction.findUnique({
+      where: { idempotencyKey },
+    });
+    if (existing) {
+      const current = await tx.walletAccount.findUniqueOrThrow({
+        where: { userId: input.userId },
+      });
+      return {
+        chargedCents: 0,
+        balanceAfterCents: current.balanceCents,
+        duplicate: true,
+      };
+    }
+
+    const updatedWallet = await tx.walletAccount.update({
+      where: { userId: input.userId },
+      data: {
+        balanceCents: { decrement: totalCharge },
+        totalSpentCents: { increment: totalCharge },
+      },
+    });
+
+    const catLabel =
+      String(input.category).toUpperCase() === "UTILITY" ? "Utility" : "Marketing";
+
+    await tx.walletTransaction.create({
+      data: {
+        userId: input.userId,
+        walletId: updatedWallet.id,
+        type: "CAMPAIGN_MESSAGE_CHARGE",
+        status: "COMPLETED",
+        amountCents: -totalCharge,
+        currency: updatedWallet.currency,
+        balanceAfterCents: updatedWallet.balanceCents,
+        provider: "WHATSAPP_CLOUD",
+        externalRef: input.bulkMessageId,
+        idempotencyKey,
+        description: `WhatsApp ${catLabel} — "${input.campaignName}" (${count} delivered)`,
+        metadataJson: JSON.stringify({
+          campaignId: input.campaignId,
+          bulkMessageId: input.bulkMessageId,
+          category: catLabel.toUpperCase(),
+          deliveredCount: count,
+          unitRateCents: rate,
+        }),
+      },
+    });
+
+    return {
+      chargedCents: totalCharge,
+      balanceAfterCents: updatedWallet.balanceCents,
+      duplicate: false,
     };
   });
 }

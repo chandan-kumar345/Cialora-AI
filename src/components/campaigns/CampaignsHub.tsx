@@ -4,12 +4,15 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowRight,
   BarChart3,
+  CheckCircle2,
   Copy,
   Eye,
   LayoutGrid,
   List,
+  Loader2,
   Megaphone,
   MoreHorizontal,
   MousePointerClick,
@@ -17,6 +20,7 @@ import {
   Pencil,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Sparkles,
@@ -24,10 +28,11 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
+import { SendCampaignModal } from "@/components/campaigns/SendCampaignModal";
 import {
-  AUDIENCE_FILTER_LABEL,
-  CHANNEL_LABEL_MAP,
   CampaignHubItem,
+  CHANNEL_LABEL_MAP,
+  META_STATUS_BADGE,
   STATUS_CARD_TINT,
 } from "@/components/campaigns/types";
 import { CampaignThumbnail } from "@/components/CampaignModals";
@@ -39,87 +44,155 @@ import { useWorkspace } from "@/components/WorkspaceProvider";
 import { formatCurrency, formatDate, formatNumber } from "@/lib/format";
 import { CAMPAIGN_CHANNELS } from "@/lib/validation";
 
-interface OverviewCounts {
-  total: number;
-  active: number;
-  scheduled: number;
-  completed: number;
-  drafts: number;
-  paused: number;
-}
+type HubTab =
+  | "ALL"
+  | "PENDING_META"
+  | "APPROVED"
+  | "REJECTED"
+  | "DRAFT"
+  | "ACTIVE"
+  | "COMPLETED";
 
 export function CampaignsHub() {
   const router = useRouter();
   const { user } = useWorkspace();
 
-  const [campaigns, setCampaigns] = useState<CampaignHubItem[]>([]);
-  const [counts, setCounts] = useState<OverviewCounts>({
-    total: 0,
-    active: 0,
-    scheduled: 0,
-    completed: 0,
-    drafts: 0,
-    paused: 0,
-  });
+  const [allCampaigns, setAllCampaigns] = useState<CampaignHubItem[]>([]);
+  const [walletBalanceCents, setWalletBalanceCents] = useState<number | null>(null);
+  const [walletCurrency, setWalletCurrency] = useState(user.currency);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const [activeTab, setActiveTab] = useState<HubTab>("ALL");
   const [channelFilter, setChannelFilter] = useState("ALL");
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [sendModalCampaign, setSendModalCampaign] = useState<CampaignHubItem | null>(null);
 
-  const loadCampaigns = useCallback(async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const qs = new URLSearchParams();
-      if (statusFilter !== "ALL") qs.set("status", statusFilter);
       if (channelFilter !== "ALL") qs.set("channel", channelFilter);
       if (search.trim()) qs.set("search", search.trim());
+      qs.set("limit", "100");
 
-      const [campRes, ovRes] = await Promise.all([
+      const [campRes, walRes] = await Promise.all([
         fetch(`/api/campaigns?${qs.toString()}`, { cache: "no-store" }),
-        fetch("/api/analytics/overview", { cache: "no-store" }),
+        fetch("/api/wallet", { cache: "no-store" }),
       ]);
-
       if (campRes.ok) {
         const data = await campRes.json();
-        setCampaigns((data.campaigns ?? []) as CampaignHubItem[]);
+        setAllCampaigns((data.campaigns ?? []) as CampaignHubItem[]);
       }
-      if (ovRes.ok) {
-        const ovData = await ovRes.json();
-        setCounts({
-          total: ovData.total ?? 0,
-          active: ovData.active ?? 0,
-          scheduled: ovData.scheduled ?? 0,
-          completed: ovData.completed ?? 0,
-          drafts: ovData.drafts ?? 0,
-          paused: ovData.paused ?? 0,
-        });
+      if (walRes.ok) {
+        const wData = await walRes.json();
+        setWalletBalanceCents(wData.wallet?.balanceCents ?? 0);
+        setWalletCurrency(wData.wallet?.currency || user.currency);
       }
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, channelFilter, search]);
+  }, [channelFilter, search, user.currency]);
 
   useEffect(() => {
-    const t = window.setTimeout(loadCampaigns, search ? 200 : 0);
+    const t = window.setTimeout(loadData, search ? 200 : 0);
     return () => window.clearTimeout(t);
-  }, [loadCampaigns, search]);
+  }, [loadData, search]);
+
+  const counts = useMemo(() => {
+    const c = {
+      ALL: allCampaigns.length,
+      PENDING_META: 0,
+      APPROVED: 0,
+      REJECTED: 0,
+      DRAFT: 0,
+      ACTIVE: 0,
+      COMPLETED: 0,
+    };
+    for (const camp of allCampaigns) {
+      const metaSt = camp.metaTemplate?.status?.toUpperCase() || "";
+      if (metaSt === "PENDING" || metaSt === "IN_APPEAL") c.PENDING_META += 1;
+      if (metaSt === "APPROVED") c.APPROVED += 1;
+      if (metaSt === "REJECTED" || metaSt === "SUBMIT_ERROR") c.REJECTED += 1;
+      if (camp.status === "DRAFT") c.DRAFT += 1;
+      if (camp.status === "ACTIVE") c.ACTIVE += 1;
+      if (camp.status === "COMPLETED") c.COMPLETED += 1;
+    }
+    return c;
+  }, [allCampaigns]);
+
+  const filtered = useMemo(() => {
+    return allCampaigns.filter((camp) => {
+      const metaSt = camp.metaTemplate?.status?.toUpperCase() || "";
+      if (activeTab === "ALL") return true;
+      if (activeTab === "PENDING_META") return metaSt === "PENDING" || metaSt === "IN_APPEAL";
+      if (activeTab === "APPROVED") return metaSt === "APPROVED";
+      if (activeTab === "REJECTED") return metaSt === "REJECTED" || metaSt === "SUBMIT_ERROR";
+      return camp.status === activeTab;
+    });
+  }, [allCampaigns, activeTab]);
 
   const totals = useMemo(() => {
-    return campaigns.reduce(
+    return allCampaigns.reduce(
       (acc, c) => {
         acc.sent += c.sentCount || 0;
         acc.delivered += c.deliveredCount || 0;
         acc.clicks += c.clickCount || 0;
         acc.leads += c.leadCount || 0;
-        acc.revenueCents += c.revenueCents || 0;
+        acc.charged += c.totalChargedCents || 0;
         return acc;
       },
-      { sent: 0, delivered: 0, clicks: 0, leads: 0, revenueCents: 0 }
+      { sent: 0, delivered: 0, clicks: 0, leads: 0, charged: 0 }
     );
-  }, [campaigns]);
+  }, [allCampaigns]);
+
+  const handleSyncAllMeta = async () => {
+    setSyncingAll(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/campaigns/sync-all-meta", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setNotice({ type: "err", text: data.error ?? "Could not sync Meta templates." });
+        return;
+      }
+      setNotice({
+        type: "ok",
+        text: `Checked ${data.checkedTemplates ?? 0} Meta templates · ${data.updatedCount ?? 0} campaign(s) synced${data.newlyApproved ? ` · ${data.newlyApproved} newly approved!` : "."}`,
+      });
+      await loadData();
+    } catch {
+      setNotice({ type: "err", text: "Network error checking Meta status." });
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
+  const handleSyncOneMeta = async (id: string) => {
+    setSyncingId(id);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/campaigns/${id}/sync-meta`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setNotice({ type: "err", text: data.error ?? "Could not check Meta status." });
+        return;
+      }
+      const st = data.metaTemplate?.status || "UNKNOWN";
+      setNotice({
+        type: st === "REJECTED" ? "err" : "ok",
+        text: `Meta status updated: ${st}${data.metaTemplate?.rejectionReason ? ` — ${data.metaTemplate.rejectionReason}` : ""}`,
+      });
+      await loadData();
+    } finally {
+      setSyncingId(null);
+    }
+  };
 
   const handleLifecycle = async (
     id: string,
@@ -141,7 +214,7 @@ export function CampaignsHub() {
             return;
           }
         }
-        await loadCampaigns();
+        await loadData();
       }
     } finally {
       setBusyId(null);
@@ -153,24 +226,90 @@ export function CampaignsHub() {
     setBusyId(id);
     try {
       const res = await fetch(`/api/campaigns/${id}`, { method: "DELETE" });
-      if (res.ok) await loadCampaigns();
+      if (res.ok) await loadData();
     } finally {
       setBusyId(null);
     }
   };
 
-  const tabs = [
-    { key: "ALL", label: "All", count: counts.total },
-    { key: "ACTIVE", label: "Active", count: counts.active },
-    { key: "SCHEDULED", label: "Scheduled", count: counts.scheduled },
-    { key: "DRAFT", label: "Drafts", count: counts.drafts },
-    { key: "PAUSED", label: "Paused", count: counts.paused },
-    { key: "COMPLETED", label: "Completed", count: counts.completed },
-  ].filter((t) => t.key !== "PAUSED" || counts.paused > 0 || statusFilter === "PAUSED");
+  const tabs: Array<{ key: HubTab; label: string; count: number }> = [
+    { key: "ALL", label: "All", count: counts.ALL },
+    { key: "PENDING_META", label: "Pending Meta", count: counts.PENDING_META },
+    { key: "APPROVED", label: "Approved", count: counts.APPROVED },
+    { key: "REJECTED", label: "Rejected", count: counts.REJECTED },
+    { key: "DRAFT", label: "Drafts", count: counts.DRAFT },
+    { key: "ACTIVE", label: "Active", count: counts.ACTIVE },
+    { key: "COMPLETED", label: "Completed", count: counts.COMPLETED },
+  ];
+
+  const getPrimaryAction = (camp: CampaignHubItem) => {
+    const isWa = camp.channel === "WHATSAPP";
+    const metaSt = camp.metaTemplate?.status?.toUpperCase() || "NOT_SUBMITTED";
+    if (isWa && metaSt === "APPROVED") {
+      return (
+        <button
+          type="button"
+          onClick={() => setSendModalCampaign(camp)}
+          className="jelly-pill-mint inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full py-2.5 text-xs"
+        >
+          <Send className="h-3.5 w-3.5" />
+          <span>Send Campaign</span>
+        </button>
+      );
+    }
+    if (isWa && (metaSt === "PENDING" || metaSt === "IN_APPEAL")) {
+      return (
+        <button
+          type="button"
+          disabled={syncingId === camp.id}
+          onClick={() => handleSyncOneMeta(camp.id)}
+          className="jelly-pill inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full py-2.5 text-xs"
+        >
+          {syncingId === camp.id ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <RefreshCw className="h-3.5 w-3.5 text-amber-600" />
+          )}
+          <span>Check Meta Status</span>
+        </button>
+      );
+    }
+    if (isWa && (metaSt === "REJECTED" || metaSt === "SUBMIT_ERROR")) {
+      return (
+        <Link
+          href={`/campaigns/${camp.id}/edit`}
+          className="jelly-btn-rose inline-flex flex-1 items-center justify-center gap-1.5 rounded-full py-2.5 text-xs"
+        >
+          <span>Edit &amp; Resubmit</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+      );
+    }
+    if (camp.status === "DRAFT") {
+      return (
+        <Link
+          href={`/campaigns/${camp.id}/edit`}
+          className="jelly-btn-violet inline-flex flex-1 items-center justify-center gap-1.5 rounded-full py-2.5 text-xs text-white"
+        >
+          <span>Continue editing</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+      );
+    }
+    return (
+      <Link
+        href={`/campaigns/${camp.id}`}
+        className="jelly-pill-active inline-flex flex-1 items-center justify-center gap-1.5 rounded-full py-2.5 text-xs text-white"
+      >
+        <span>View results</span>
+        <ArrowRight className="h-3.5 w-3.5" />
+      </Link>
+    );
+  };
 
   return (
     <div className="space-y-5 pb-12">
-      {/* Candy Jelly Hero Header + KPI Strip */}
+      {/* Candy Jelly Hero */}
       <div className="jelly-studio-canvas space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
@@ -182,31 +321,62 @@ export function CampaignsHub() {
                 Campaigns
               </h1>
               <p className="text-xs font-semibold text-slate-600 sm:text-sm">
-                Build, launch &amp; track omnichannel broadcasts in one guided flow.
+                Submit to Meta for approval, then send via Cloud API or QR phone using Wallet billing.
               </p>
             </div>
           </div>
 
-          <Link
-            href="/campaigns/new"
-            className="jelly-btn-violet inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm text-white"
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.8} />
-            <span>Create Campaign</span>
-            <Sparkles className="h-4 w-4 text-amber-200" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/wallet"
+              className="jelly-card-mint inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-extrabold text-emerald-950 transition hover:-translate-y-0.5"
+            >
+              <Wallet className="h-4 w-4 text-emerald-700" />
+              <span className="tabular-nums">
+                {walletBalanceCents === null
+                  ? "Wallet"
+                  : formatCurrency(walletBalanceCents, walletCurrency, user.locale)}
+              </span>
+              <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] text-white">
+                + Add
+              </span>
+            </Link>
+
+            <button
+              type="button"
+              disabled={syncingAll}
+              onClick={handleSyncAllMeta}
+              className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2.5 text-xs disabled:opacity-60"
+            >
+              {syncingAll ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-600" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5 text-violet-600" />
+              )}
+              <span>Refresh Meta Status</span>
+            </button>
+
+            <Link
+              href="/campaigns/new"
+              className="jelly-btn-violet inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-sm text-white"
+            >
+              <Plus className="h-4 w-4" strokeWidth={2.8} />
+              <span>Create Campaign</span>
+              <Sparkles className="h-4 w-4 text-amber-200" />
+            </Link>
+          </div>
         </div>
 
-        {/* Live Workspace Summary KPI Cards */}
+        {/* Summary KPI Strip */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           {[
             {
-              label: "Total Campaigns",
-              value: formatNumber(counts.total, user.locale),
-              sub: `${counts.active} active · ${counts.drafts} drafts`,
-              cls: "jelly-card-violet",
-              Icon: Megaphone,
-              iconCls: "text-violet-700 bg-white",
+              label: "Approved",
+              value: formatNumber(counts.APPROVED, user.locale),
+              sub: `${counts.PENDING_META} pending Meta review`,
+              cls: "jelly-card-mint",
+              Icon: CheckCircle2,
+              iconCls: "text-emerald-700 bg-white",
             },
             {
               label: "Delivered",
@@ -214,18 +384,18 @@ export function CampaignsHub() {
               sub:
                 totals.sent > 0
                   ? `${Math.round((totals.delivered / totals.sent) * 100)}% of ${formatNumber(totals.sent, user.locale)} sent`
-                  : "Live broadcast tally",
-              cls: "jelly-card-mint",
+                  : "Live message delivery",
+              cls: "jelly-card-sky",
               Icon: Send,
-              iconCls: "text-emerald-700 bg-white",
+              iconCls: "text-sky-700 bg-white",
             },
             {
               label: "Clicks",
               value: formatNumber(totals.clicks, user.locale),
-              sub: "Tracked link engagement",
-              cls: "jelly-card-sky",
+              sub: "Tracked link clicks",
+              cls: "jelly-card-violet",
               Icon: MousePointerClick,
-              iconCls: "text-sky-700 bg-white",
+              iconCls: "text-violet-700 bg-white",
             },
             {
               label: "Leads",
@@ -236,9 +406,9 @@ export function CampaignsHub() {
               iconCls: "text-amber-700 bg-white",
             },
             {
-              label: "Revenue",
-              value: formatCurrency(totals.revenueCents, user.currency, user.locale),
-              sub: `In ${user.currency}`,
+              label: "Wallet Billed",
+              value: formatCurrency(totals.charged, walletCurrency, user.locale),
+              sub: "Delivered Cloud API msgs",
               cls: "jelly-card-rose",
               Icon: Wallet,
               iconCls: "text-rose-600 bg-white",
@@ -254,36 +424,53 @@ export function CampaignsHub() {
                   <span className="text-[11px] font-extrabold uppercase tracking-wide text-slate-600">
                     {kpi.label}
                   </span>
-                  <span
-                    className={`flex h-7 w-7 items-center justify-center rounded-full shadow-2xs ${kpi.iconCls}`}
-                  >
+                  <span className={`flex h-7 w-7 items-center justify-center rounded-full shadow-2xs ${kpi.iconCls}`}>
                     <Icon className="h-3.5 w-3.5" />
                   </span>
                 </div>
                 <div className="text-xl font-black tracking-tight text-slate-900 tabular-nums sm:text-2xl">
                   {kpi.value}
                 </div>
-                <div className="text-[10.5px] font-semibold text-slate-500">
-                  {kpi.sub}
-                </div>
+                <div className="text-[10.5px] font-semibold text-slate-500">{kpi.sub}</div>
               </div>
             );
           })}
         </div>
       </div>
 
+      {notice && (
+        <div
+          className={`flex items-center justify-between rounded-2xl border-2 px-4 py-3 text-xs font-bold ${
+            notice.type === "ok"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-rose-200 bg-rose-50 text-rose-700"
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {notice.type === "ok" ? (
+              <CheckCircle2 className="h-4 w-4" />
+            ) : (
+              <AlertTriangle className="h-4 w-4" />
+            )}
+            {notice.text}
+          </span>
+          <button type="button" onClick={() => setNotice(null)} className="hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Filter Toolbar */}
       <div className="jelly-surface space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Segmented Status Pills */}
           <div className="no-scrollbar flex items-center gap-2 overflow-x-auto py-0.5">
             {tabs.map((tab) => {
-              const active = statusFilter === tab.key;
+              const active = activeTab === tab.key;
               return (
                 <button
                   key={tab.key}
                   type="button"
-                  onClick={() => setStatusFilter(tab.key)}
+                  onClick={() => setActiveTab(tab.key)}
                   className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs whitespace-nowrap transition ${
                     active ? "jelly-pill-active text-white" : "jelly-pill text-slate-800"
                   }`}
@@ -291,9 +478,7 @@ export function CampaignsHub() {
                   <span>{tab.label}</span>
                   <span
                     className={`inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
-                      active
-                        ? "bg-white/25 text-white"
-                        : "bg-violet-100 text-violet-700"
+                      active ? "bg-white/25 text-white" : "bg-violet-100 text-violet-700"
                     }`}
                   >
                     {tab.count}
@@ -303,17 +488,13 @@ export function CampaignsHub() {
             })}
           </div>
 
-          {/* View Mode Toggle */}
           <div className="jelly-segmented inline-flex p-1">
             <button
               type="button"
               onClick={() => setViewMode("grid")}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                viewMode === "grid"
-                  ? "jelly-pill-active text-white"
-                  : "text-slate-600 hover:text-slate-900"
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ${
+                viewMode === "grid" ? "jelly-pill-active text-white" : "text-slate-600"
               }`}
-              aria-label="Card grid view"
             >
               <LayoutGrid className="h-3.5 w-3.5" />
               <span>Cards</span>
@@ -321,12 +502,9 @@ export function CampaignsHub() {
             <button
               type="button"
               onClick={() => setViewMode("table")}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                viewMode === "table"
-                  ? "jelly-pill-active text-white"
-                  : "text-slate-600 hover:text-slate-900"
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ${
+                viewMode === "table" ? "jelly-pill-active text-white" : "text-slate-600"
               }`}
-              aria-label="Table view"
             >
               <List className="h-3.5 w-3.5" />
               <span>Table</span>
@@ -334,7 +512,6 @@ export function CampaignsHub() {
           </div>
         </div>
 
-        {/* Search & Channel Filter */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-violet-400" />
@@ -342,15 +519,13 @@ export function CampaignsHub() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search campaigns by name or message..."
-              aria-label="Search campaigns"
+              placeholder="Search campaigns by name or copy..."
               className="jelly-input h-11 w-full rounded-full pl-11 pr-4 text-xs sm:text-sm"
             />
           </div>
           <select
             value={channelFilter}
             onChange={(e) => setChannelFilter(e.target.value)}
-            aria-label="Filter by channel"
             className="jelly-input h-11 rounded-full px-4 text-xs font-bold sm:w-48"
           >
             <option value="ALL">All channels</option>
@@ -363,74 +538,47 @@ export function CampaignsHub() {
         </div>
       </div>
 
-      {/* Results Area */}
+      {/* Results */}
       {loading ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {[1, 2, 3].map((idx) => (
-            <div
-              key={idx}
-              className="jelly-surface h-64 animate-pulse rounded-[28px] p-5 opacity-70"
-            />
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="jelly-surface h-64 animate-pulse rounded-[28px] p-5 opacity-70" />
           ))}
         </div>
-      ) : campaigns.length === 0 ? (
+      ) : filtered.length === 0 ? (
         <div className="jelly-surface flex flex-col items-center justify-center rounded-[32px] px-6 py-16 text-center">
           <span className="flex h-16 w-16 items-center justify-center rounded-[24px] border-2 border-white bg-gradient-to-br from-violet-100 via-pink-100 to-amber-100 text-violet-600 shadow-md">
             <Megaphone className="h-8 w-8" />
           </span>
-          <h2 className="jelly-text-display mt-4 text-2xl text-slate-900">
-            No campaigns found
-          </h2>
+          <h2 className="jelly-text-display mt-4 text-2xl text-slate-900">No campaigns found</h2>
           <p className="mt-1.5 max-w-md text-xs font-medium text-slate-600 sm:text-sm">
-            {search.trim() || statusFilter !== "ALL" || channelFilter !== "ALL"
-              ? "Try clearing your search or status/channel filters to see all workspace campaigns."
-              : "Launch your first guided campaign across WhatsApp, Email, SMS, Social, or Paid Ads."}
+            Create a campaign with AI copy, submit it to Meta for approval, and send once approved.
           </p>
-          <div className="mt-5 flex flex-wrap justify-center gap-3">
-            {(search.trim() || statusFilter !== "ALL" || channelFilter !== "ALL") && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch("");
-                  setStatusFilter("ALL");
-                  setChannelFilter("ALL");
-                }}
-                className="jelly-pill cursor-pointer rounded-full px-5 py-2.5 text-xs"
-              >
-                Clear Filters
-              </button>
-            )}
-            <Link
-              href="/campaigns/new"
-              className="jelly-btn-violet inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-xs sm:text-sm text-white"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Create First Campaign</span>
-            </Link>
-          </div>
+          <Link
+            href="/campaigns/new"
+            className="jelly-btn-violet mt-5 inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-xs sm:text-sm text-white"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Create First Campaign</span>
+          </Link>
         </div>
       ) : viewMode === "grid" ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {campaigns.map((camp) => {
-            const cardTint = STATUS_CARD_TINT[camp.status] ?? "jelly-card-violet";
-            const delRate =
-              camp.sentCount > 0
-                ? Math.min(100, Math.round((camp.deliveredCount / camp.sentCount) * 100))
-                : 0;
-            const bm = camp.latestBroadcast ?? null;
-            const isDraft = camp.status === "DRAFT";
-            const primaryHref = isDraft
-              ? `/campaigns/${camp.id}/edit`
-              : `/campaigns/${camp.id}`;
-            const primaryLabel = isDraft
-              ? "Continue editing"
-              : camp.status === "SCHEDULED"
-                ? "View schedule"
-                : "View results";
-            const dateToShow =
-              camp.status === "SCHEDULED"
-                ? camp.scheduledAt ?? camp.createdAt
-                : camp.startedAt ?? camp.createdAt;
+          {filtered.map((camp) => {
+            const cardTint =
+              camp.metaTemplate?.status === "APPROVED"
+                ? "jelly-card-mint"
+                : camp.metaTemplate?.status === "PENDING"
+                  ? "jelly-card-amber"
+                  : camp.metaTemplate?.status === "REJECTED"
+                    ? "jelly-card-rose"
+                    : STATUS_CARD_TINT[camp.status] ?? "jelly-card-violet";
+            const metaBadge =
+              camp.channel === "WHATSAPP"
+                ? META_STATUS_BADGE[camp.metaTemplate?.status || "NOT_SUBMITTED"] ??
+                  META_STATUS_BADGE.NOT_SUBMITTED
+                : null;
+            const dateToShow = camp.startedAt ?? camp.createdAt;
 
             return (
               <article
@@ -438,7 +586,6 @@ export function CampaignsHub() {
                 className={`${cardTint} relative flex flex-col justify-between gap-4 rounded-[28px] p-4 transition hover:-translate-y-0.5`}
               >
                 <div className="space-y-3">
-                  {/* Top Row: Thumbnail + Title + Actions Menu */}
                   <div className="flex items-start justify-between gap-3">
                     <Link
                       href={`/campaigns/${camp.id}`}
@@ -462,33 +609,42 @@ export function CampaignsHub() {
                       <button
                         type="button"
                         disabled={busyId === camp.id}
-                        onClick={() =>
-                          setOpenMenuId((cur) => (cur === camp.id ? null : camp.id))
-                        }
-                        aria-label={`More actions for ${camp.name}`}
+                        onClick={() => setOpenMenuId((cur) => (cur === camp.id ? null : camp.id))}
                         className="jelly-btn-icon cursor-pointer rounded-full p-2 text-violet-700"
                       >
                         <MoreHorizontal className="h-4 w-4" />
                       </button>
-
                       {openMenuId === camp.id && (
                         <div className="jelly-surface absolute right-0 top-11 z-30 w-44 rounded-[20px] p-1.5 shadow-xl">
                           <Link
                             href={`/campaigns/${camp.id}`}
                             onClick={() => setOpenMenuId(null)}
-                            className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 hover:bg-violet-50 hover:text-violet-700"
+                            className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 hover:bg-violet-50"
                           >
                             <Eye className="h-3.5 w-3.5" />
-                            <span>View Results</span>
+                            <span>View Details</span>
                           </Link>
                           <Link
                             href={`/campaigns/${camp.id}/edit`}
                             onClick={() => setOpenMenuId(null)}
-                            className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 hover:bg-violet-50 hover:text-violet-700"
+                            className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 hover:bg-violet-50"
                           >
                             <Pencil className="h-3.5 w-3.5" />
-                            <span>Edit in Studio</span>
+                            <span>Edit Template</span>
                           </Link>
+                          {camp.channel === "WHATSAPP" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setSendModalCampaign(camp);
+                              }}
+                              className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50"
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              <span>Send Campaign</span>
+                            </button>
+                          )}
                           {(camp.status === "ACTIVE" || camp.status === "SCHEDULED") && (
                             <button
                               type="button"
@@ -530,102 +686,59 @@ export function CampaignsHub() {
                     </div>
                   </div>
 
-                  {/* Badges Row */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <CampaignChannelCell channel={camp.channel} />
-                    <CampaignStatusPill status={camp.status} />
+                    {metaBadge ? (
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${metaBadge.cls}`}
+                      >
+                        <span className={`h-1.5 w-1.5 rounded-full ${metaBadge.dot}`} />
+                        <span>{metaBadge.label}</span>
+                      </span>
+                    ) : (
+                      <CampaignStatusPill status={camp.status} />
+                    )}
                   </div>
 
-                  {/* Audience / Broadcast Pill */}
-                  {bm && (
-                    <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/90 bg-white/70 px-3 py-1.5 text-[11px] font-bold text-slate-700">
-                      <Users className="h-3.5 w-3.5 text-violet-600" />
-                      <span>
-                        {AUDIENCE_FILTER_LABEL[bm.audienceFilter] ?? bm.audienceFilter}
-                      </span>
-                      <span className="text-slate-400">·</span>
-                      <span className="tabular-nums">
-                        {bm.recipientCount} contacts
-                      </span>
-                      {bm.failedCount > 0 && (
-                        <span className="ml-auto rounded-full bg-rose-100 px-2 py-0.5 text-[10px] text-rose-700">
-                          {bm.failedCount} failed
-                        </span>
-                      )}
-                    </div>
+                  {camp.metaTemplate?.rejectionReason && (
+                    <p className="rounded-xl bg-white/80 px-3 py-1.5 text-[11px] font-semibold text-rose-700">
+                      {camp.metaTemplate.rejectionReason}
+                    </p>
                   )}
 
-                  {/* Delivery Progress Bar */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] font-bold">
-                      <span className="text-slate-600">Delivery rate</span>
-                      <span className="tabular-nums text-slate-900">
-                        {camp.sentCount > 0 ? `${delRate}%` : "Not sent yet"}
-                      </span>
-                    </div>
-                    <div className="h-2.5 overflow-hidden rounded-full bg-white/80 p-0.5 shadow-inner">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-emerald-400 transition-all"
-                        style={{ width: `${delRate}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Mini Metrics */}
                   <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/90 bg-white/65 p-2.5 text-center">
                     <div>
-                      <div className="text-[10px] font-bold uppercase text-slate-500">
-                        Delivered
-                      </div>
+                      <div className="text-[10px] font-bold uppercase text-slate-500">Delivered</div>
                       <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
-                        {camp.deliveredCount > 0
-                          ? formatNumber(camp.deliveredCount, user.locale)
-                          : "—"}
+                        {camp.deliveredCount > 0 ? formatNumber(camp.deliveredCount, user.locale) : "—"}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] font-bold uppercase text-slate-500">
-                        Clicks
-                      </div>
+                      <div className="text-[10px] font-bold uppercase text-slate-500">Clicks</div>
                       <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
-                        {camp.clickCount > 0
-                          ? formatNumber(camp.clickCount, user.locale)
-                          : "—"}
+                        {camp.clickCount > 0 ? formatNumber(camp.clickCount, user.locale) : "—"}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] font-bold uppercase text-slate-500">
-                        Leads
-                      </div>
+                      <div className="text-[10px] font-bold uppercase text-slate-500">Billed</div>
                       <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
-                        {camp.leadCount > 0
-                          ? formatNumber(camp.leadCount, user.locale)
+                        {(camp.totalChargedCents ?? 0) > 0
+                          ? formatCurrency(camp.totalChargedCents!, walletCurrency, user.locale)
                           : "—"}
                       </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Card Footer CTA */}
                 <div className="flex items-center gap-2 pt-1">
+                  {getPrimaryAction(camp)}
                   <Link
-                    href={primaryHref}
-                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-full py-2.5 text-xs text-white transition ${
-                      isDraft ? "jelly-btn-violet" : "jelly-pill-active"
-                    }`}
+                    href={`/campaigns/${camp.id}`}
+                    aria-label="Open campaign details"
+                    className="jelly-btn-icon flex h-9 w-9 items-center justify-center rounded-full text-violet-700"
                   >
-                    <span>{primaryLabel}</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <BarChart3 className="h-4 w-4" />
                   </Link>
-                  {!isDraft && (
-                    <Link
-                      href={`/campaigns/${camp.id}`}
-                      aria-label="Open analytics"
-                      className="jelly-btn-icon flex h-9 w-9 items-center justify-center rounded-full text-violet-700"
-                    >
-                      <BarChart3 className="h-4 w-4" />
-                    </Link>
-                  )}
                 </div>
               </article>
             );
@@ -637,64 +750,31 @@ export function CampaignsHub() {
             <table className="w-full min-w-[880px] border-separate border-spacing-0 text-left">
               <thead>
                 <tr>
-                  <th className="rounded-l-2xl bg-violet-100/80 py-3.5 pl-4 pr-3 text-xs font-extrabold text-slate-800">
-                    Campaign
-                  </th>
-                  <th className="bg-violet-100/80 px-3 py-3.5 text-xs font-extrabold text-slate-800">
-                    Channel
-                  </th>
-                  <th className="bg-violet-100/80 px-3 py-3.5 text-xs font-extrabold text-slate-800">
-                    Status
-                  </th>
-                  <th className="bg-violet-100/80 px-3 py-3.5 text-xs font-extrabold text-slate-800">
-                    Scheduled / Sent
-                  </th>
-                  <th className="bg-violet-100/80 px-3 py-3.5 text-right text-xs font-extrabold text-slate-800">
-                    Delivered
-                  </th>
-                  <th className="bg-violet-100/80 px-3 py-3.5 text-right text-xs font-extrabold text-slate-800">
-                    Clicks
-                  </th>
-                  <th className="bg-violet-100/80 px-3 py-3.5 text-right text-xs font-extrabold text-slate-800">
-                    Leads
-                  </th>
-                  <th className="rounded-r-2xl bg-violet-100/80 py-3.5 pl-3 pr-4 text-right text-xs font-extrabold text-slate-800">
-                    Action
-                  </th>
+                  <th className="rounded-l-2xl bg-violet-100/80 py-3.5 pl-4 pr-3 text-xs font-extrabold text-slate-800">Campaign</th>
+                  <th className="bg-violet-100/80 px-3 py-3.5 text-xs font-extrabold text-slate-800">Channel</th>
+                  <th className="bg-violet-100/80 px-3 py-3.5 text-xs font-extrabold text-slate-800">Meta Approval</th>
+                  <th className="bg-violet-100/80 px-3 py-3.5 text-right text-xs font-extrabold text-slate-800">Delivered</th>
+                  <th className="bg-violet-100/80 px-3 py-3.5 text-right text-xs font-extrabold text-slate-800">Wallet Billed</th>
+                  <th className="rounded-r-2xl bg-violet-100/80 py-3.5 pl-3 pr-4 text-right text-xs font-extrabold text-slate-800">Action</th>
                 </tr>
               </thead>
               <tbody>
-                {campaigns.map((camp, idx) => {
-                  const border =
-                    idx === campaigns.length - 1 ? "" : "border-b border-violet-100/80";
-                  const dateToShow =
-                    camp.status === "DRAFT"
-                      ? null
-                      : camp.status === "SCHEDULED"
-                        ? camp.scheduledAt ?? camp.createdAt
-                        : camp.startedAt ?? camp.scheduledAt ?? camp.createdAt;
-                  const isDraft = camp.status === "DRAFT";
+                {filtered.map((camp, idx) => {
+                  const border = idx === filtered.length - 1 ? "" : "border-b border-violet-100/80";
+                  const metaBadge =
+                    camp.channel === "WHATSAPP"
+                      ? META_STATUS_BADGE[camp.metaTemplate?.status || "NOT_SUBMITTED"] ??
+                        META_STATUS_BADGE.NOT_SUBMITTED
+                      : null;
                   return (
-                    <tr key={camp.id} className="transition hover:bg-violet-50/50">
+                    <tr key={camp.id} className="hover:bg-violet-50/50">
                       <td className={`${border} py-3.5 pl-4 pr-3`}>
-                        <Link
-                          href={`/campaigns/${camp.id}`}
-                          className="flex items-center gap-3"
-                        >
-                          <CampaignThumbnail
-                            campaign={camp}
-                            className="h-11 w-[68px] rounded-xl"
-                          />
+                        <Link href={`/campaigns/${camp.id}`} className="flex items-center gap-3">
+                          <CampaignThumbnail campaign={camp} className="h-11 w-[68px] rounded-xl" />
                           <div>
-                            <div className="text-sm font-extrabold text-slate-900">
-                              {camp.name}
-                            </div>
-                            {camp.latestBroadcast && (
-                              <div className="text-[11px] font-semibold text-slate-500">
-                                {camp.latestBroadcast.recipientCount} recipients ·{" "}
-                                {AUDIENCE_FILTER_LABEL[camp.latestBroadcast.audienceFilter] ??
-                                  camp.latestBroadcast.audienceFilter}
-                              </div>
+                            <div className="text-sm font-extrabold text-slate-900">{camp.name}</div>
+                            {camp.metaTemplate?.name && (
+                              <div className="font-mono text-[10.5px] text-slate-500">{camp.metaTemplate.name}</div>
                             )}
                           </div>
                         </Link>
@@ -703,48 +783,27 @@ export function CampaignsHub() {
                         <CampaignChannelCell channel={camp.channel} />
                       </td>
                       <td className={`${border} px-3 py-3.5`}>
-                        <CampaignStatusPill status={camp.status} />
+                        {metaBadge ? (
+                          <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${metaBadge.cls}`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${metaBadge.dot}`} />
+                            <span>{metaBadge.label}</span>
+                          </span>
+                        ) : (
+                          <CampaignStatusPill status={camp.status} />
+                        )}
                       </td>
-                      <td
-                        className={`${border} px-3 py-3.5 text-xs font-semibold text-slate-600 tabular-nums whitespace-nowrap`}
-                      >
-                        {dateToShow
-                          ? formatDate(dateToShow, user.timezone, user.locale)
-                          : "—"}
+                      <td className={`${border} px-3 py-3.5 text-right text-xs font-extrabold text-slate-800 tabular-nums`}>
+                        {camp.deliveredCount > 0 ? formatNumber(camp.deliveredCount, user.locale) : "—"}
                       </td>
-                      <td
-                        className={`${border} px-3 py-3.5 text-right text-xs font-extrabold text-slate-800 tabular-nums`}
-                      >
-                        {camp.deliveredCount > 0
-                          ? formatNumber(camp.deliveredCount, user.locale)
-                          : "—"}
-                      </td>
-                      <td
-                        className={`${border} px-3 py-3.5 text-right text-xs font-extrabold text-slate-800 tabular-nums`}
-                      >
-                        {camp.clickCount > 0
-                          ? formatNumber(camp.clickCount, user.locale)
-                          : "—"}
-                      </td>
-                      <td
-                        className={`${border} px-3 py-3.5 text-right text-xs font-extrabold text-slate-800 tabular-nums`}
-                      >
-                        {camp.leadCount > 0
-                          ? formatNumber(camp.leadCount, user.locale)
+                      <td className={`${border} px-3 py-3.5 text-right text-xs font-extrabold text-slate-800 tabular-nums`}>
+                        {(camp.totalChargedCents ?? 0) > 0
+                          ? formatCurrency(camp.totalChargedCents!, walletCurrency, user.locale)
                           : "—"}
                       </td>
                       <td className={`${border} py-3.5 pl-3 pr-4 text-right`}>
-                        <Link
-                          href={
-                            isDraft
-                              ? `/campaigns/${camp.id}/edit`
-                              : `/campaigns/${camp.id}`
-                          }
-                          className="jelly-pill inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs whitespace-nowrap"
-                        >
-                          <span>{isDraft ? "Continue editing" : "View results"}</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Link>
+                        <div className="inline-flex min-w-[160px] justify-end">
+                          {getPrimaryAction(camp)}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -754,6 +813,15 @@ export function CampaignsHub() {
           </div>
         </div>
       )}
+
+      <SendCampaignModal
+        campaign={sendModalCampaign}
+        onClose={() => setSendModalCampaign(null)}
+        onSent={(msg) => {
+          setNotice({ type: "ok", text: msg });
+          loadData();
+        }}
+      />
     </div>
   );
 }

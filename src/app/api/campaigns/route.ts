@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
       include: {
         bulkMessages: {
           orderBy: { createdAt: "desc" },
-          take: 1,
+          take: 15,
           select: {
             id: true,
             status: true,
@@ -61,27 +61,70 @@ export async function GET(request: NextRequest) {
     });
 
     const campaigns = rawCampaigns.map(({ bulkMessages, _count, ...camp }) => {
-      const latest = bulkMessages[0] ?? null;
-      const latestMeta = latest ? decodeBulkMeta(latest.audienceFilter) : null;
+      let metaTemplate: {
+        id: string | null;
+        name: string;
+        language: string;
+        category: string;
+        status: string;
+        rejectionReason: string | null;
+        hasImageHeader: boolean;
+        variableCount: number;
+        submittedAt: string | null;
+        lastCheckedAt: string | null;
+      } | null = null;
+      let totalChargedCents = 0;
+      let latestSendRun: (typeof bulkMessages)[number] | null = null;
+      let latestSendMeta: ReturnType<typeof decodeBulkMeta> | null = null;
+
+      for (const bm of bulkMessages) {
+        const m = decodeBulkMeta(bm.audienceFilter);
+        if (typeof m.totalChargedCents === "number") {
+          totalChargedCents += m.totalChargedCents;
+        }
+        if (!metaTemplate && (m.isTemplateRecord || m.metaTemplateStatus || m.templateName)) {
+          metaTemplate = {
+            id: m.metaTemplateId ?? null,
+            name: m.templateName || "",
+            language: m.templateLanguage || "en_US",
+            category: m.messageCategory || "MARKETING",
+            status: m.metaTemplateStatus || "NOT_SUBMITTED",
+            rejectionReason: m.metaRejectionReason ?? null,
+            hasImageHeader: Boolean(m.templateHeaderHasImage),
+            variableCount: m.templateParams?.length ?? 0,
+            submittedAt: m.metaSubmittedAt ?? null,
+            lastCheckedAt: m.metaLastCheckedAt ?? null,
+          };
+        }
+        if (!latestSendRun && !m.isTemplateRecord && bm.recipientCount > 0) {
+          latestSendRun = bm;
+          latestSendMeta = m;
+        }
+      }
+
       return {
         ...camp,
         broadcastCount: _count.bulkMessages,
         linkedLeadsCount: _count.leads,
-        latestBroadcast: latest
+        totalChargedCents,
+        metaTemplate,
+        latestBroadcast: latestSendRun
           ? {
-              id: latest.id,
-              status: latest.status,
-              channel: latest.channel,
-              audienceFilter: latestMeta?.filter ?? "ALL_LEADS",
-              providerMode: latestMeta?.providerMode ?? "AUTO",
-              templateName: latestMeta?.templateName ?? null,
-              recipientCount: latest.recipientCount,
-              deliveredCount: latest.deliveredCount,
-              failedCount: latest.failedCount,
+              id: latestSendRun.id,
+              status: latestSendRun.status,
+              channel: latestSendRun.channel,
+              audienceFilter: latestSendMeta?.filter ?? "ALL_LEADS",
+              providerMode: latestSendMeta?.providerMode ?? "AUTO",
+              templateName: latestSendMeta?.templateName ?? null,
+              recipientCount: latestSendRun.recipientCount,
+              deliveredCount: latestSendRun.deliveredCount,
+              failedCount: latestSendRun.failedCount,
               pendingCount:
-                latestMeta?.recipients.filter((r) => r.status === "PENDING").length ?? 0,
-              scheduledAt: latest.scheduledAt ? latest.scheduledAt.toISOString() : null,
-              sentAt: latest.sentAt ? latest.sentAt.toISOString() : null,
+                latestSendMeta?.recipients.filter((r) => r.status === "PENDING").length ?? 0,
+              scheduledAt: latestSendRun.scheduledAt
+                ? latestSendRun.scheduledAt.toISOString()
+                : null,
+              sentAt: latestSendRun.sentAt ? latestSendRun.sentAt.toISOString() : null,
             }
           : null,
       };

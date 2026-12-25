@@ -9,11 +9,18 @@ import {
   DEFAULT_CLOUD_DELAY_MS,
   DEFAULT_GENERIC_DELAY_MS,
   DEFAULT_QR_DELAY_MS,
+  decodeBulkMeta,
   dispatchBulkMessage,
   encodeBulkMeta,
   resolveBulkRecipientsForUser,
   validateWhatsAppMediaUrl,
 } from "@/lib/bulk-messaging";
+import {
+  convertCopyToMetaTemplateBody,
+  resolveWhatsAppCloudAuth,
+  slugifyMetaTemplateName,
+  submitMetaMessageTemplate,
+} from "@/lib/meta-templates";
 import { apiError, apiOk, isSafeHttpUrl } from "@/lib/security";
 import { campaignLaunchSchema } from "@/lib/validation";
 
@@ -24,7 +31,10 @@ const MESSAGING_CHANNELS = new Set(["WHATSAPP", "SMS", "EMAIL"]);
 const SOCIAL_CHANNELS = new Set(["INSTAGRAM", "FACEBOOK", "LINKEDIN"]);
 const AD_CHANNELS = new Set(["META_ADS", "GOOGLE_ADS"]);
 
-const TYPE_TO_AD_OBJECTIVE: Record<string, "CONVERSIONS" | "TRAFFIC" | "LEAD_GENERATION" | "BRAND_AWARENESS"> = {
+const TYPE_TO_AD_OBJECTIVE: Record<
+  string,
+  "CONVERSIONS" | "TRAFFIC" | "LEAD_GENERATION" | "BRAND_AWARENESS"
+> = {
   MARKETING: "CONVERSIONS",
   PROMOTIONAL: "CONVERSIONS",
   AWARENESS: "BRAND_AWARENESS",
@@ -38,12 +48,16 @@ export async function POST(request: NextRequest) {
     const data = campaignLaunchSchema.parse(body);
 
     const isMessaging = MESSAGING_CHANNELS.has(data.channel);
+    const isWhatsApp = data.channel === "WHATSAPP";
     const isSocial = SOCIAL_CHANNELS.has(data.channel);
     const isAd = AD_CHANNELS.has(data.channel);
     const now = new Date();
 
-    let existingCampaign: { id: string; startedAt: Date | null; completedAt: Date | null } | null =
-      null;
+    let existingCampaign: {
+      id: string;
+      startedAt: Date | null;
+      completedAt: Date | null;
+    } | null = null;
     if (data.campaignId) {
       existingCampaign = await prisma.campaign.findFirst({
         where: { id: data.campaignId, userId: user.id },
@@ -64,51 +78,12 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (isMessaging && (data.mode === "SEND_NOW" || data.mode === "SCHEDULE")) {
-      const usingTemplate = data.channel === "WHATSAPP" && Boolean(data.templateName);
-      if (!usingTemplate && data.description.trim().length < 2) {
+    if (isWhatsApp && data.mode === "SUBMIT_META") {
+      if (data.description.trim().length < 4) {
         return apiError(
-          "Write your message copy (or select a WhatsApp template) before launching.",
+          "Write your WhatsApp message body (at least 4 characters) before submitting to Meta.",
           400
         );
-      }
-      if (data.channel === "EMAIL" && !data.subject?.trim()) {
-        return apiError("Email subject line is required before launching.", 400);
-      }
-    }
-
-    if (data.channel === "WHATSAPP" && data.deviceSessionId && data.providerMode === "QR_DEVICE") {
-      const ownedDevice = await prisma.whatsAppLinkSession.findFirst({
-        where: { id: data.deviceSessionId, userId: user.id, revokedAt: null },
-        select: { id: true },
-      });
-      if (!ownedDevice) {
-        return apiError("Selected WhatsApp linked device was not found.", 404);
-      }
-    }
-
-    // Resolve recipients for messaging channels
-    let resolvedRecipients: Awaited<ReturnType<typeof resolveBulkRecipientsForUser>> | null = null;
-    if (isMessaging) {
-      resolvedRecipients = await resolveBulkRecipientsForUser({
-        userId: user.id,
-        channel: data.channel as "WHATSAPP" | "SMS" | "EMAIL",
-        audienceFilter: data.audienceFilter,
-        tags: data.tags,
-        leadIds: data.leadIds,
-        customContactsText: data.customContactsText,
-        skipDuplicates: data.skipDuplicates,
-      });
-
-      if (
-        (data.mode === "SEND_NOW" || data.mode === "SCHEDULE") &&
-        resolvedRecipients.recipients.length === 0
-      ) {
-        const hint =
-          data.channel === "EMAIL"
-            ? "No valid email recipients found for this audience. Add leads with emails or paste a CSV list."
-            : "No valid phone recipients found for this audience (include country code, e.g. +919876543210).";
-        return apiError(hint, 400);
       }
     }
 
@@ -118,7 +93,7 @@ export async function POST(request: NextRequest) {
         : null;
 
     const targetCampaignStatus =
-      data.mode === "DRAFT"
+      data.mode === "DRAFT" || data.mode === "SUBMIT_META"
         ? "DRAFT"
         : data.mode === "SCHEDULE"
           ? "SCHEDULED"
@@ -127,29 +102,57 @@ export async function POST(request: NextRequest) {
     const actionsPayload =
       data.actions && data.actions.length > 0 ? data.actions : [];
 
-    // Safe HTTPS links extracted from actions for BulkMessage delivery
     const bulkLinks = actionsPayload
       .filter((a) => a.type === "VISIT_WEBSITE" && a.url && /^https:\/\//i.test(a.url))
       .map((a) => ({ label: a.label.slice(0, 25), url: a.url! }))
       .slice(0, 3);
 
-    // Media URL compatibility: Campaign stores data URLs or HTTPS; BulkMessage only accepts HTTPS
     const safeBroadcastMediaUrl =
       data.mediaType === "IMAGE" ? validateWhatsAppMediaUrl(data.mediaUrl) : null;
 
-    const defaultDelay =
-      data.channel === "WHATSAPP"
-        ? data.providerMode === "QR_DEVICE"
-          ? DEFAULT_QR_DELAY_MS
-          : DEFAULT_CLOUD_DELAY_MS
-        : DEFAULT_GENERIC_DELAY_MS;
-    const delayMs =
-      typeof data.delayMs === "number" ? data.delayMs : defaultDelay;
+    const templateSlug = isWhatsApp
+      ? slugifyMetaTemplateName(data.templateName || data.name)
+      : null;
+    const templateLang = isWhatsApp ? data.templateLanguage?.trim() || "en_US" : null;
+    const categoryNormalized: "MARKETING" | "UTILITY" =
+      data.messageCategory === "UTILITY" || data.type === "UTILITY" || data.type === "TRANSACTIONAL"
+        ? "UTILITY"
+        : "MARKETING";
 
-    const safeBodyForBroadcast =
-      data.description.trim() ||
-      (data.templateName ? `Template: ${data.templateName}` : data.name);
+    // Optional recipients only when explicitly launching legacy SEND_NOW/SCHEDULE directly
+    let resolvedRecipients: Awaited<ReturnType<typeof resolveBulkRecipientsForUser>> | null = null;
+    if (isMessaging && (data.mode === "SEND_NOW" || data.mode === "SCHEDULE")) {
+      resolvedRecipients = await resolveBulkRecipientsForUser({
+        userId: user.id,
+        channel: data.channel as "WHATSAPP" | "SMS" | "EMAIL",
+        audienceFilter: data.audienceFilter,
+        tags: data.tags,
+        leadIds: data.leadIds,
+        customContactsText: data.customContactsText,
+        skipDuplicates: data.skipDuplicates,
+      });
+      if (resolvedRecipients.recipients.length === 0) {
+        return apiError(
+          data.channel === "EMAIL"
+            ? "No valid email recipients found for this audience."
+            : "No valid phone recipients found for this audience (include country code, e.g. +919876543210).",
+          400
+        );
+      }
+    }
 
+    const defaultDelay = isWhatsApp
+      ? data.providerMode === "QR_DEVICE"
+        ? DEFAULT_QR_DELAY_MS
+        : DEFAULT_CLOUD_DELAY_MS
+      : DEFAULT_GENERIC_DELAY_MS;
+    const delayMs = typeof data.delayMs === "number" ? data.delayMs : defaultDelay;
+
+    const convertedTemplate = isWhatsApp
+      ? convertCopyToMetaTemplateBody(data.description || data.name)
+      : null;
+
+    // 1. Persist Campaign (+ template record BulkMessage for WhatsApp / draft messaging)
     const txResult = await prisma.$transaction(async (tx) => {
       const campaignData = {
         name: data.name,
@@ -188,12 +191,32 @@ export async function POST(request: NextRequest) {
         recipientCount: number;
         deliveredCount: number;
         failedCount: number;
+        audienceFilter: string;
       } | null = null;
 
       if (isMessaging) {
+        const isTemplateDraft =
+          isWhatsApp && (data.mode === "DRAFT" || data.mode === "SUBMIT_META");
+
+        const existingTemplateOrDraft = existingCampaign
+          ? await tx.bulkMessage.findFirst({
+              where: {
+                userId: user.id,
+                campaignId: campaign.id,
+                status: { in: ["DRAFT", "SCHEDULED"] },
+              },
+              orderBy: { createdAt: "desc" },
+              select: { id: true, audienceFilter: true },
+            })
+          : null;
+
+        const prevMeta = existingTemplateOrDraft
+          ? decodeBulkMeta(existingTemplateOrDraft.audienceFilter)
+          : null;
+
         const metaJson = encodeBulkMeta({
           filter: data.audienceFilter,
-          messageCategory: data.messageCategory,
+          messageCategory: categoryNormalized,
           footerText: data.footerText?.trim() || null,
           links: bulkLinks,
           tags: data.tags,
@@ -202,51 +225,45 @@ export async function POST(request: NextRequest) {
             data.audienceFilter === "CUSTOM_LIST"
               ? data.customContactsText ?? null
               : null,
-          providerMode: data.channel === "WHATSAPP" ? data.providerMode : "AUTO",
+          providerMode: isWhatsApp ? data.providerMode : "AUTO",
           deviceSessionId:
-            data.channel === "WHATSAPP" && data.providerMode === "QR_DEVICE"
+            isWhatsApp && data.providerMode === "QR_DEVICE"
               ? data.deviceSessionId ?? null
               : null,
-          templateName:
-            data.channel === "WHATSAPP" ? data.templateName ?? null : null,
-          templateLanguage:
-            data.channel === "WHATSAPP"
-              ? data.templateLanguage?.trim() || "en_US"
-              : null,
-          templateParams:
-            data.channel === "WHATSAPP" ? data.templateParams ?? [] : undefined,
-          templateHeaderHasImage:
-            data.channel === "WHATSAPP"
-              ? Boolean(data.templateHeaderHasImage && safeBroadcastMediaUrl)
-              : false,
+          templateName: isWhatsApp ? templateSlug : null,
+          templateLanguage: isWhatsApp ? templateLang : null,
+          templateParams: isWhatsApp
+            ? convertedTemplate?.varTokens.length
+              ? convertedTemplate.varTokens
+              : data.templateParams ?? []
+            : undefined,
+          templateHeaderHasImage: isWhatsApp
+            ? Boolean(safeBroadcastMediaUrl || data.templateHeaderHasImage)
+            : false,
           mediaUrl: safeBroadcastMediaUrl,
           delayMs,
           skipDuplicates: data.skipDuplicates,
           invalidCount: resolvedRecipients?.invalidCount ?? 0,
           duplicateCount: resolvedRecipients?.duplicateCount ?? 0,
           lastError: null,
-          recipients: resolvedRecipients?.recipients ?? [],
+          isTemplateRecord: isTemplateDraft ? true : prevMeta?.isTemplateRecord ?? false,
+          metaTemplateId: prevMeta?.metaTemplateId ?? null,
+          metaTemplateStatus: isWhatsApp
+            ? prevMeta?.metaTemplateStatus ?? "NOT_SUBMITTED"
+            : null,
+          metaRejectionReason: prevMeta?.metaRejectionReason ?? null,
+          metaSubmittedAt: prevMeta?.metaSubmittedAt ?? null,
+          metaLastCheckedAt: prevMeta?.metaLastCheckedAt ?? null,
+          recipients: isTemplateDraft ? [] : (resolvedRecipients?.recipients ?? []),
         });
-
-        const existingDraftBroadcast = existingCampaign
-          ? await tx.bulkMessage.findFirst({
-              where: {
-                userId: user.id,
-                campaignId: campaign.id,
-                status: { in: ["DRAFT", "SCHEDULED"] },
-              },
-              orderBy: { createdAt: "desc" },
-              select: { id: true },
-            })
-          : null;
 
         const broadcastData = {
           title: data.name,
           channel: data.channel,
           subject: data.channel === "EMAIL" ? (data.subject?.trim() || null) : null,
-          body: safeBodyForBroadcast,
+          body: data.description.trim() || data.name,
           audienceFilter: metaJson,
-          recipientCount: resolvedRecipients?.recipients.length ?? 0,
+          recipientCount: isTemplateDraft ? 0 : (resolvedRecipients?.recipients.length ?? 0),
           deliveredCount: 0,
           failedCount: 0,
           status: data.mode === "SCHEDULE" ? "SCHEDULED" : "DRAFT",
@@ -254,9 +271,9 @@ export async function POST(request: NextRequest) {
           sentAt: null,
         };
 
-        broadcastRecord = existingDraftBroadcast
+        broadcastRecord = existingTemplateOrDraft
           ? await tx.bulkMessage.update({
-              where: { id: existingDraftBroadcast.id },
+              where: { id: existingTemplateOrDraft.id },
               data: broadcastData,
               select: {
                 id: true,
@@ -264,6 +281,7 @@ export async function POST(request: NextRequest) {
                 recipientCount: true,
                 deliveredCount: true,
                 failedCount: true,
+                audienceFilter: true,
               },
             })
           : await tx.bulkMessage.create({
@@ -278,12 +296,12 @@ export async function POST(request: NextRequest) {
                 recipientCount: true,
                 deliveredCount: true,
                 failedCount: true,
+                audienceFilter: true,
               },
             });
       }
 
-      let linkedSocialPost: { id: string; platform: string; status: string } | null =
-        null;
+      let linkedSocialPost: { id: string; platform: string; status: string } | null = null;
       if (isSocial && data.createLinkedSocialPost && data.description.trim().length >= 2) {
         const publicMedia =
           data.mediaType === "IMAGE" && data.mediaUrl && isSafeHttpUrl(data.mediaUrl)
@@ -329,83 +347,186 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      const notifVerb =
-        data.mode === "DRAFT"
-          ? "saved as draft"
-          : data.mode === "SCHEDULE"
-            ? "scheduled"
-            : isMessaging
-              ? "launched for delivery"
-              : "activated";
-
-      await tx.notification.create({
-        data: {
-          userId: user.id,
-          title:
-            data.mode === "DRAFT"
-              ? "Campaign draft saved"
-              : data.mode === "SCHEDULE"
-                ? "Campaign scheduled"
-                : "Campaign launched",
-          message: `"${campaign.name}" (${campaign.channel}) is ${notifVerb}.`,
-          category: "CAMPAIGN",
-          actionUrl: `/campaigns/${campaign.id}`,
-        },
-      });
-
       return { campaign, broadcastRecord, linkedSocialPost, linkedAd };
     });
 
-    let dispatchResult: Awaited<ReturnType<typeof dispatchBulkMessage>> | null = null;
-    let finalCampaign = txResult.campaign;
-    let finalBroadcast = txResult.broadcastRecord;
+    // 2. If SUBMIT_META on WhatsApp, submit immediately to Meta Message Templates API
+    let metaSubmission: {
+      ok: boolean;
+      status?: string;
+      templateId?: string;
+      templateName?: string;
+      rejectedReason?: string | null;
+      error?: string;
+    } | null = null;
 
-    if (isMessaging && data.mode === "SEND_NOW" && txResult.broadcastRecord) {
-      dispatchResult = await dispatchBulkMessage(txResult.broadcastRecord.id, user.id);
-      const [refreshedCampaign, refreshedBroadcast] = await Promise.all([
-        prisma.campaign.findUnique({ where: { id: txResult.campaign.id } }),
-        prisma.bulkMessage.findUnique({
+    if (isWhatsApp && data.mode === "SUBMIT_META" && txResult.broadcastRecord) {
+      const auth = await resolveWhatsAppCloudAuth(user.id);
+      const bmMeta = decodeBulkMeta(txResult.broadcastRecord.audienceFilter);
+
+      if (!auth) {
+        bmMeta.metaTemplateStatus = "SUBMIT_ERROR";
+        bmMeta.metaRejectionReason =
+          "Connect WhatsApp Cloud API under Integrations to submit templates to Meta.";
+        await prisma.bulkMessage.update({
           where: { id: txResult.broadcastRecord.id },
-          select: {
-            id: true,
-            status: true,
-            recipientCount: true,
-            deliveredCount: true,
-            failedCount: true,
-          },
-        }),
-      ]);
-      if (refreshedCampaign) finalCampaign = refreshedCampaign;
-      if (refreshedBroadcast) finalBroadcast = refreshedBroadcast;
+          data: { audienceFilter: encodeBulkMeta(bmMeta) },
+        });
+        metaSubmission = {
+          ok: false,
+          status: "SUBMIT_ERROR",
+          error: bmMeta.metaRejectionReason,
+        };
+      } else {
+        const metaButtons = actionsPayload
+          .filter((a) => a.label.trim().length > 0)
+          .slice(0, 3)
+          .map((a) => {
+            if (a.type === "VISIT_WEBSITE" && a.url) {
+              return { type: "VISIT_WEBSITE" as const, label: a.label.trim(), url: a.url };
+            }
+            if (a.type === "CALL_PHONE" && a.url) {
+              return { type: "CALL_PHONE" as const, label: a.label.trim(), url: a.url };
+            }
+            return { type: "QUICK_REPLY" as const, label: a.label.trim() };
+          });
+
+        const submitted = await submitMetaMessageTemplate(auth, {
+          name: templateSlug!,
+          language: templateLang!,
+          category: categoryNormalized,
+          bodyText: convertedTemplate?.bodyText || data.description.trim(),
+          footerText: data.footerText?.trim() || null,
+          headerImageUrl: safeBroadcastMediaUrl,
+          sampleValues: convertedTemplate?.sampleValues ?? [],
+          buttons: metaButtons,
+        });
+
+        const checkedIso = new Date().toISOString();
+        if (!submitted.ok) {
+          bmMeta.metaTemplateStatus = "SUBMIT_ERROR";
+          bmMeta.metaRejectionReason = submitted.error;
+          bmMeta.metaLastCheckedAt = checkedIso;
+          await prisma.bulkMessage.update({
+            where: { id: txResult.broadcastRecord.id },
+            data: { audienceFilter: encodeBulkMeta(bmMeta) },
+          });
+          metaSubmission = {
+            ok: false,
+            status: "SUBMIT_ERROR",
+            error: submitted.error,
+          };
+        } else {
+          bmMeta.metaTemplateId = submitted.template.id;
+          bmMeta.templateName = submitted.template.name;
+          bmMeta.templateLanguage = submitted.template.language;
+          bmMeta.messageCategory =
+            submitted.template.category === "UTILITY" ? "UTILITY" : "MARKETING";
+          bmMeta.metaTemplateStatus = submitted.template.status;
+          bmMeta.metaRejectionReason = submitted.template.rejectedReason;
+          bmMeta.metaSubmittedAt = checkedIso;
+          bmMeta.metaLastCheckedAt = checkedIso;
+          await prisma.bulkMessage.update({
+            where: { id: txResult.broadcastRecord.id },
+            data: { audienceFilter: encodeBulkMeta(bmMeta) },
+          });
+
+          await prisma.notification.create({
+            data: {
+              userId: user.id,
+              title:
+                submitted.template.status === "APPROVED"
+                  ? "Meta template approved!"
+                  : "Submitted to Meta for approval",
+              message: `"${txResult.campaign.name}" (${submitted.template.name}) is now ${submitted.template.status} in Meta Message Templates.`,
+              category: "CAMPAIGN",
+              actionUrl: `/campaigns/${txResult.campaign.id}`,
+            },
+          });
+
+          metaSubmission = {
+            ok: true,
+            status: submitted.template.status,
+            templateId: submitted.template.id,
+            templateName: submitted.template.name,
+            rejectedReason: submitted.template.rejectedReason,
+          };
+        }
+      }
+    } else if (data.mode === "DRAFT") {
+      await prisma.notification.create({
+        data: {
+          userId: user.id,
+          title: "Campaign draft saved",
+          message: `"${txResult.campaign.name}" (${txResult.campaign.channel}) is saved as draft.`,
+          category: "CAMPAIGN",
+          actionUrl: `/campaigns/${txResult.campaign.id}`,
+        },
+      });
     }
 
-    const meta = extractRequestMeta(request);
+    // 3. Optional immediate dispatch for legacy direct SEND_NOW
+    let dispatchResult: Awaited<ReturnType<typeof dispatchBulkMessage>> | null = null;
+    let finalCampaign = txResult.campaign;
+    if (isMessaging && data.mode === "SEND_NOW" && txResult.broadcastRecord) {
+      dispatchResult = await dispatchBulkMessage(txResult.broadcastRecord.id, user.id, {
+        requireWalletBalance: true,
+      });
+      const refreshed = await prisma.campaign.findUnique({
+        where: { id: txResult.campaign.id },
+      });
+      if (refreshed) finalCampaign = refreshed;
+    }
+
+    const reqMeta = extractRequestMeta(request);
     await writeAuditLog({
       userId: user.id,
       actorEmail: user.email,
       action:
-        data.mode === "SEND_NOW"
-          ? "CAMPAIGN_LAUNCHED"
-          : data.mode === "SCHEDULE"
-            ? "CAMPAIGN_SCHEDULED"
-            : existingCampaign
-              ? "CAMPAIGN_DRAFT_UPDATED"
-              : "CAMPAIGN_DRAFT_CREATED",
+        data.mode === "SUBMIT_META"
+          ? "CAMPAIGN_SUBMITTED_TO_META"
+          : data.mode === "SEND_NOW"
+            ? "CAMPAIGN_LAUNCHED"
+            : data.mode === "SCHEDULE"
+              ? "CAMPAIGN_SCHEDULED"
+              : existingCampaign
+                ? "CAMPAIGN_DRAFT_UPDATED"
+                : "CAMPAIGN_DRAFT_CREATED",
       entityType: "Campaign",
       entityId: finalCampaign.id,
-      ipAddress: meta.ipAddress,
-      userAgent: meta.userAgent,
+      ipAddress: reqMeta.ipAddress,
+      userAgent: reqMeta.userAgent,
       metadata: {
         channel: finalCampaign.channel,
         mode: data.mode,
-        recipientCount: finalBroadcast?.recipientCount ?? 0,
+        metaStatus: metaSubmission?.status ?? null,
       },
     });
+
+    if (metaSubmission && !metaSubmission.ok) {
+      return apiOk(
+        {
+          campaign: finalCampaign,
+          metaSubmission,
+          warning: metaSubmission.error,
+        },
+        existingCampaign ? 200 : 201
+      );
+    }
 
     return apiOk(
       {
         campaign: finalCampaign,
-        broadcast: finalBroadcast,
+        broadcast: txResult.broadcastRecord
+          ? {
+              id: txResult.broadcastRecord.id,
+              status: txResult.broadcastRecord.status,
+              recipientCount: txResult.broadcastRecord.recipientCount,
+              deliveredCount: txResult.broadcastRecord.deliveredCount,
+              failedCount: txResult.broadcastRecord.failedCount,
+            }
+          : null,
+        metaSubmission,
         dispatch: dispatchResult,
         linkedSocialPost: txResult.linkedSocialPost,
         linkedAd: txResult.linkedAd,

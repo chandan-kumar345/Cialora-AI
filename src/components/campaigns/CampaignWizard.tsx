@@ -9,7 +9,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Bold,
-  CalendarClock,
   Check,
   CheckCircle2,
   CornerDownLeft,
@@ -24,64 +23,51 @@ import {
   Plus,
   Rocket,
   Save,
-  Search,
-  Send,
+  ShieldCheck,
   Smile,
   Sparkles,
   Strikethrough,
   Trash2,
   Undo2,
   UploadCloud,
-  Users,
   Wand2,
   X,
 } from "lucide-react";
 import { CampaignPreviewPhone } from "@/components/campaigns/CampaignPreviewPhone";
 import {
-  AUDIENCE_FILTER_LABEL,
-  AUDIENCE_PRESETS,
   ActionTypeValue,
-  AudienceFilterValue,
-  AudiencePreviewResponse,
   CHANNEL_CATALOG,
   CHANNEL_LABEL_MAP,
   CampaignActionDraft,
   CampaignDetailRecord,
   CampaignTypeValue,
   ChannelValue,
-  CrmLeadOption,
   EMOJI_PALETTE,
   GOAL_OPTIONS,
   MessagingCapabilitiesPayload,
-  MetaTemplateOption,
   STUDIO_MEDIA_PRESETS,
-  convertLocalDateTimeToIso,
-  getDefaultScheduleLocalInputs,
+  WHATSAPP_TEMPLATE_LANGUAGES,
   isAdChannel,
-  isMessagingChannel,
   isSocialChannel,
-  isoToLocalDateTimeInputs,
   parseCampaignActions,
+  slugifyTemplateLabel,
 } from "@/components/campaigns/types";
 import { ChannelBadge } from "@/components/ChannelBadge";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import {
   formatCurrency,
-  formatNumber,
   fromMinorUnits,
   getCurrencyMeta,
   toMinorUnits,
 } from "@/lib/format";
 import { CAMPAIGN_CHANNELS, CAMPAIGN_TYPES } from "@/lib/validation";
 
-type WizardStep = 1 | 2 | 3 | 4;
-type LaunchMode = "DRAFT" | "SCHEDULE" | "SEND_NOW";
+type WizardStep = 1 | 2 | 3;
 
 const STEPS: Array<{ id: WizardStep; title: string; subtitle: string }> = [
   { id: 1, title: "Goal & Channel", subtitle: "Name, objective & channel" },
-  { id: 2, title: "Audience", subtitle: "Target real CRM contacts" },
-  { id: 3, title: "Creative & Copy", subtitle: "Message, media & buttons" },
-  { id: 4, title: "Schedule & Launch", subtitle: "Review, timing & send" },
+  { id: 2, title: "Creative & Template", subtitle: "AI copy, media & buttons" },
+  { id: 3, title: "Review & Submit", subtitle: "Send to Meta approval" },
 ];
 
 const ACTION_TYPE_OPTIONS: Array<{
@@ -117,18 +103,15 @@ async function compressImageToDataUrl(file: File): Promise<string> {
   if (file.size > 10 * 1024 * 1024) {
     throw new Error("Image file must be smaller than 10 MB.");
   }
-
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ""));
     reader.onerror = () => reject(new Error("Could not read selected image."));
     reader.readAsDataURL(file);
   });
-
   if (rawDataUrl.length <= 650_000 || file.type === "image/gif") {
     return rawDataUrl;
   }
-
   return new Promise<string>((resolve) => {
     const img = new window.Image();
     img.onload = () => {
@@ -156,10 +139,7 @@ function computeSmsSegments(text: string): { chars: number; segments: number } {
   const isUnicode = /[^\x00-\x7F]/.test(text);
   const single = isUnicode ? 70 : 160;
   const multi = isUnicode ? 67 : 153;
-  return {
-    chars,
-    segments: chars <= single ? 1 : Math.ceil(chars / multi),
-  };
+  return { chars, segments: chars <= single ? 1 : Math.ceil(chars / multi) };
 }
 
 export function CampaignWizard({
@@ -173,7 +153,6 @@ export function CampaignWizard({
   const { user } = useWorkspace();
   const currencyMeta = getCurrencyMeta(user.currency);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const csvInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [step, setStep] = useState<WizardStep>(1);
@@ -181,32 +160,16 @@ export function CampaignWizard({
   const [initialError, setInitialError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(campaignId ?? null);
 
-  // Step 1: Goal & Channel
+  // Step 1: Goal & Channel (No audience step!)
   const [name, setName] = useState("");
   const [type, setType] = useState<CampaignTypeValue>("PROMOTIONAL");
   const [channel, setChannel] = useState<ChannelValue>("WHATSAPP");
   const [budgetMajor, setBudgetMajor] = useState("0");
 
-  // Step 2: Audience
-  const [audienceFilter, setAudienceFilter] =
-    useState<AudienceFilterValue>("ALL_LEADS");
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
-  const [customContactsText, setCustomContactsText] = useState("");
-  const [skipDuplicates, setSkipDuplicates] = useState(true);
-  const [leadSearch, setLeadSearch] = useState("");
-  const [createLinkedSocialPost, setCreateLinkedSocialPost] = useState(true);
-  const [createLinkedAd, setCreateLinkedAd] = useState(true);
-
-  // Step 3: Creative & Copy
-  const [providerMode, setProviderMode] = useState<"AUTO" | "CLOUD_API" | "QR_DEVICE">("AUTO");
-  const [deviceSessionId, setDeviceSessionId] = useState<string>("");
+  // Step 2: Creative & Meta Template
   const [messageCategory, setMessageCategory] = useState<"MARKETING" | "UTILITY">("MARKETING");
-  const [templateName, setTemplateName] = useState<string>("");
-  const [templateLanguage, setTemplateLanguage] = useState<string>("en_US");
-  const [templateParams, setTemplateParams] = useState<string[]>([]);
-  const [templateHeaderHasImage, setTemplateHeaderHasImage] = useState(false);
-
+  const [templateNameCustom, setTemplateNameCustom] = useState("");
+  const [templateLanguage, setTemplateLanguage] = useState("en_US");
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
   const [footerText, setFooterText] = useState("");
@@ -218,7 +181,11 @@ export function CampaignWizard({
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
 
-  // Inline AI Copywriter & Rewrite state
+  // Optional non-WhatsApp handoffs
+  const [createLinkedSocialPost, setCreateLinkedSocialPost] = useState(true);
+  const [createLinkedAd, setCreateLinkedAd] = useState(true);
+
+  // Inline AI Copywriter & Polish
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiTone, setAiTone] = useState<
     "FRIENDLY" | "PROMOTIONAL" | "URGENT" | "PROFESSIONAL" | "CASUAL" | "LUXURY"
@@ -239,7 +206,7 @@ export function CampaignWizard({
       ctaLabel: string;
     }>
   >([]);
-  const [activeVariantIdx, setActiveVariantIdx] = useState<number>(0);
+  const [activeVariantIdx, setActiveVariantIdx] = useState(0);
   const [undoSnapshot, setUndoSnapshot] = useState<{
     subject: string;
     description: string;
@@ -247,62 +214,33 @@ export function CampaignWizard({
     ctaLabel: string;
   } | null>(null);
 
-  // Step 4: Schedule & Launch
-  const defaultSched = useMemo(
-    () => getDefaultScheduleLocalInputs(user.timezone),
-    [user.timezone]
-  );
-  const [launchMode, setLaunchMode] = useState<LaunchMode>("SEND_NOW");
-  const [scheduleDate, setScheduleDate] = useState(defaultSched.date);
-  const [scheduleTime, setScheduleTime] = useState(defaultSched.time);
-  const [qrDelayMs, setQrDelayMs] = useState(2500);
-
   // Remote workspace state
   const [capabilities, setCapabilities] =
     useState<MessagingCapabilitiesPayload | null>(null);
-  const [crmLeads, setCrmLeads] = useState<CrmLeadOption[]>([]);
-  const [templates, setTemplates] = useState<MetaTemplateOption[]>([]);
-  const [loadingTemplates, setLoadingTemplates] = useState(false);
-  const [audiencePreview, setAudiencePreview] =
-    useState<AudiencePreviewResponse | null>(null);
-  const [loadingPreview, setLoadingPreview] = useState(false);
-
-  // Mobile preview toggle & submission
   const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [savingMode, setSavingMode] = useState<LaunchMode | null>(null);
+  const [savingMode, setSavingMode] = useState<"DRAFT" | "SUBMIT_META" | "SEND_NOW" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stepNotice, setStepNotice] = useState<string | null>(null);
 
-  const isMessaging = isMessagingChannel(channel);
+  const isWhatsApp = channel === "WHATSAPP";
   const isSocial = isSocialChannel(channel);
   const isAd = isAdChannel(channel);
 
-  // Load workspace capabilities + CRM leads
+  const derivedTemplateSlug = useMemo(
+    () => slugifyTemplateLabel(templateNameCustom.trim() || name.trim() || "campaign_template"),
+    [templateNameCustom, name]
+  );
+
+  // Load workspace capabilities
   useEffect(() => {
     let active = true;
-    (async () => {
-      try {
-        const [capRes, leadsRes] = await Promise.all([
-          fetch("/api/messaging/capabilities", { cache: "no-store" }),
-          fetch("/api/leads", { cache: "no-store" }),
-        ]);
-        if (!active) return;
-        if (capRes.ok) {
-          const cap = (await capRes.json()) as MessagingCapabilitiesPayload;
-          setCapabilities(cap);
-          if (cap.channels.whatsappQrDevices.length > 0) {
-            setDeviceSessionId((cur) => cur || cap.channels.whatsappQrDevices[0].id);
-          }
-        }
-        if (leadsRes.ok) {
-          const lData = await leadsRes.json();
-          setCrmLeads(lData.leads ?? []);
-        }
-      } catch {
-        // Non-blocking
-      }
-    })();
+    fetch("/api/messaging/capabilities", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) setCapabilities(data as MessagingCapabilitiesPayload);
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -316,9 +254,7 @@ export function CampaignWizard({
       setLoadingInitial(true);
       setInitialError(null);
       try {
-        const res = await fetch(`/api/campaigns/${campaignId}`, {
-          cache: "no-store",
-        });
+        const res = await fetch(`/api/campaigns/${campaignId}`, { cache: "no-store" });
         const data = await res.json();
         if (!active) return;
         if (!res.ok || !data.campaign) {
@@ -345,52 +281,15 @@ export function CampaignWizard({
             ? parsedActions
             : [{ id: "action-1", type: "VISIT_WEBSITE", label: "", url: "" }]
         );
-
+        if (camp.metaTemplate) {
+          if (camp.metaTemplate.name) setTemplateNameCustom(camp.metaTemplate.name);
+          if (camp.metaTemplate.language) setTemplateLanguage(camp.metaTemplate.language);
+          if (camp.metaTemplate.category === "UTILITY" || camp.metaTemplate.category === "MARKETING") {
+            setMessageCategory(camp.metaTemplate.category);
+          }
+        }
         const latestBm = camp.bulkMessages?.[0];
-        if (latestBm) {
-          setAudienceFilter(
-            (AUDIENCE_PRESETS.some((p) => p.value === latestBm.audienceFilter)
-              ? latestBm.audienceFilter
-              : "ALL_LEADS") as AudienceFilterValue
-          );
-          setSelectedTags(latestBm.tags ?? []);
-          setSelectedLeadIds(latestBm.leadIds ?? []);
-          setCustomContactsText(latestBm.customContactsText ?? "");
-          setSkipDuplicates(latestBm.skipDuplicates !== false);
-          setSubject(latestBm.subject ?? "");
-          if (
-            latestBm.providerMode === "AUTO" ||
-            latestBm.providerMode === "CLOUD_API" ||
-            latestBm.providerMode === "QR_DEVICE"
-          ) {
-            setProviderMode(latestBm.providerMode);
-          }
-          if (latestBm.deviceSessionId) setDeviceSessionId(latestBm.deviceSessionId);
-          if (
-            latestBm.messageCategory === "MARKETING" ||
-            latestBm.messageCategory === "UTILITY"
-          ) {
-            setMessageCategory(latestBm.messageCategory);
-          }
-          if (latestBm.templateName) setTemplateName(latestBm.templateName);
-          if (latestBm.templateLanguage) setTemplateLanguage(latestBm.templateLanguage);
-          if (latestBm.templateParams) setTemplateParams(latestBm.templateParams);
-          setTemplateHeaderHasImage(Boolean(latestBm.templateHeaderHasImage));
-          if (typeof latestBm.delayMs === "number") setQrDelayMs(latestBm.delayMs);
-        }
-
-        if (camp.status === "SCHEDULED" && camp.scheduledAt) {
-          setLaunchMode("SCHEDULE");
-          const local = isoToLocalDateTimeInputs(camp.scheduledAt, user.timezone);
-          if (local) {
-            setScheduleDate(local.date);
-            setScheduleTime(local.time);
-          }
-        } else if (camp.status === "DRAFT") {
-          setLaunchMode("DRAFT");
-        } else {
-          setLaunchMode("SEND_NOW");
-        }
+        if (latestBm?.subject) setSubject(latestBm.subject);
       } catch {
         if (active) setInitialError("Failed to load campaign details.");
       } finally {
@@ -400,144 +299,34 @@ export function CampaignWizard({
     return () => {
       active = false;
     };
-  }, [mode, campaignId, user.currency, user.timezone]);
-
-  // Load WhatsApp approved templates when Cloud API is connected
-  useEffect(() => {
-    if (channel !== "WHATSAPP" || !capabilities?.channels.whatsappCloud.connected) {
-      return;
-    }
-    let active = true;
-    (async () => {
-      setLoadingTemplates(true);
-      try {
-        const res = await fetch("/api/messaging/whatsapp-templates", {
-          cache: "no-store",
-        });
-        if (!active || !res.ok) return;
-        const json = await res.json();
-        setTemplates((json.templates ?? []) as MetaTemplateOption[]);
-      } catch {
-        // Non-blocking
-      } finally {
-        if (active) setLoadingTemplates(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [channel, capabilities?.channels.whatsappCloud.connected]);
-
-  // Debounced live audience preview for messaging channels
-  useEffect(() => {
-    if (!isMessaging) {
-      setAudiencePreview(null);
-      return;
-    }
-    const timer = window.setTimeout(async () => {
-      setLoadingPreview(true);
-      try {
-        const res = await fetch("/api/messaging/preview", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            channel,
-            audienceFilter,
-            tags: selectedTags,
-            leadIds: selectedLeadIds,
-            customContactsText:
-              audienceFilter === "CUSTOM_LIST" ? customContactsText : null,
-            skipDuplicates,
-            body: description,
-            subject,
-          }),
-        });
-        if (res.ok) {
-          setAudiencePreview((await res.json()) as AudiencePreviewResponse);
-        }
-      } catch {
-        // Ignore transient network errors during live preview
-      } finally {
-        setLoadingPreview(false);
-      }
-    }, 260);
-    return () => window.clearTimeout(timer);
-  }, [
-    isMessaging,
-    channel,
-    audienceFilter,
-    selectedTags,
-    selectedLeadIds,
-    customContactsText,
-    skipDuplicates,
-    description,
-    subject,
-  ]);
+  }, [mode, campaignId, user.currency]);
 
   const channelStatusInfo = useCallback(
     (ch: ChannelValue): { ready: boolean; badge: string; setupHref?: string } => {
-      if (!capabilities) {
-        return { ready: false, badge: "Checking..." };
-      }
+      if (!capabilities) return { ready: false, badge: "Checking..." };
       if (ch === "WHATSAPP") {
         const hasCloud = capabilities.channels.whatsappCloud.connected;
         const qrCount = capabilities.channels.whatsappQrDevices.length;
-        if (hasCloud && qrCount > 0) {
-          return { ready: true, badge: "Cloud API + QR ready" };
-        }
+        if (hasCloud && qrCount > 0) return { ready: true, badge: "Cloud API + QR ready" };
         if (hasCloud) return { ready: true, badge: "Cloud API ready" };
-        if (qrCount > 0) return { ready: true, badge: `${qrCount} QR device ready` };
-        return { ready: false, badge: "Connect sender", setupHref: "/automation" };
+        if (qrCount > 0) return { ready: true, badge: `${qrCount} QR phone ready` };
+        return { ready: false, badge: "Connect WhatsApp", setupHref: "/integrations" };
       }
       if (ch === "EMAIL") {
-        if (capabilities.channels.emailSendgrid.connected) {
-          return { ready: true, badge: "SendGrid ready" };
-        }
-        return { ready: false, badge: "Connect SendGrid", setupHref: "/integrations" };
+        return capabilities.channels.emailSendgrid.connected
+          ? { ready: true, badge: "SendGrid ready" }
+          : { ready: false, badge: "Connect SendGrid", setupHref: "/integrations" };
       }
       if (ch === "SMS") {
-        if (capabilities.channels.smsTwilio.connected) {
-          return { ready: true, badge: "Twilio ready" };
-        }
-        return { ready: false, badge: "Connect Twilio", setupHref: "/integrations" };
+        return capabilities.channels.smsTwilio.connected
+          ? { ready: true, badge: "Twilio ready" }
+          : { ready: false, badge: "Connect Twilio", setupHref: "/integrations" };
       }
-      if (isSocialChannel(ch)) {
-        return { ready: true, badge: "Social Studio link" };
-      }
+      if (isSocialChannel(ch)) return { ready: true, badge: "Social Studio link" };
       return { ready: true, badge: "Ads Tracker ready" };
     },
     [capabilities]
   );
-
-  const selectedTemplate = useMemo(
-    () => templates.find((t) => t.name === templateName) ?? null,
-    [templates, templateName]
-  );
-
-  const applyTemplateChoice = (tpl: MetaTemplateOption) => {
-    setTemplateName(tpl.name);
-    setTemplateLanguage(tpl.language);
-    setDescription(tpl.bodyText);
-    if (tpl.footerText) setFooterText(tpl.footerText);
-    setTemplateHeaderHasImage(tpl.hasImageHeader);
-    if (tpl.hasImageHeader) setMediaType("IMAGE");
-    setTemplateParams(Array.from({ length: tpl.variableCount }, () => ""));
-    if (tpl.buttons.length > 0) {
-      setActions(
-        tpl.buttons.slice(0, 3).map((b, i) => ({
-          id: `tpl-btn-${i}`,
-          type:
-            b.type === "URL"
-              ? "VISIT_WEBSITE"
-              : b.type === "PHONE_NUMBER"
-                ? "CALL_PHONE"
-                : "QUICK_REPLY",
-          label: b.text.slice(0, 40),
-          url: b.url ?? "",
-        }))
-      );
-    }
-  };
 
   const applyDescriptionFormat = (
     prefix: string,
@@ -552,12 +341,7 @@ export function CampaignWizard({
     const start = el.selectionStart ?? description.length;
     const end = el.selectionEnd ?? description.length;
     const selected = description.slice(start, end) || fallbackText;
-    const next =
-      description.slice(0, start) +
-      prefix +
-      selected +
-      suffix +
-      description.slice(end);
+    const next = description.slice(0, start) + prefix + selected + suffix + description.slice(end);
     setDescription(next);
     requestAnimationFrame(() => {
       el.focus();
@@ -589,7 +373,6 @@ export function CampaignWizard({
     setError(null);
     setUploadingMedia(true);
     try {
-      // Try public HTTPS upload via Vercel Blob first (required for live WhatsApp media)
       try {
         const blob = await upload(file.name, file, {
           access: "public",
@@ -601,7 +384,7 @@ export function CampaignWizard({
           return;
         }
       } catch {
-        // Fallback to local compressed image data URL for preview/draft
+        // Fallback to local compressed image
       }
       const dataUrl = await compressImageToDataUrl(file);
       setMediaType("IMAGE");
@@ -612,15 +395,6 @@ export function CampaignWizard({
       setUploadingMedia(false);
       e.target.value = "";
     }
-  };
-
-  const handleCsvFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    setCustomContactsText(text.slice(0, 120_000));
-    setAudienceFilter("CUSTOM_LIST");
-    e.target.value = "";
   };
 
   const applyAiVariant = (
@@ -649,14 +423,7 @@ export function CampaignWizard({
       setActions((prev) => {
         const next = [...prev];
         if (next.length === 0) {
-          return [
-            {
-              id: "action-ai",
-              type: "VISIT_WEBSITE",
-              label: variant.ctaLabel,
-              url: "",
-            },
-          ];
+          return [{ id: "action-ai", type: "VISIT_WEBSITE", label: variant.ctaLabel, url: "" }];
         }
         next[0] = { ...next[0], label: variant.ctaLabel };
         return next;
@@ -691,22 +458,21 @@ export function CampaignWizard({
         setAiError(data.error ?? "Could not generate AI copy.");
         return;
       }
-      const list = Array.isArray(data.variants) && data.variants.length > 0
-        ? (data.variants as typeof aiVariants)
-        : [
-            {
-              angle: data.angle || "Draft",
-              subject: data.subject || "",
-              description: data.description || "",
-              footerText: data.footerText || "",
-              ctaLabel: data.ctaLabel || "",
-            },
-          ];
+      const list =
+        Array.isArray(data.variants) && data.variants.length > 0
+          ? (data.variants as typeof aiVariants)
+          : [
+              {
+                angle: data.angle || "Draft",
+                subject: data.subject || "",
+                description: data.description || "",
+                footerText: data.footerText || "",
+                ctaLabel: data.ctaLabel || "",
+              },
+            ];
       setAiVariants(list);
       applyAiVariant(list[0], 0, true);
-      setAiBadge(
-        data.model ? `Gemini AI · ${data.model}` : "Drafted with Gemini AI"
-      );
+      setAiBadge(data.model ? `Gemini AI · ${data.model}` : "Drafted with Gemini AI");
     } catch {
       setAiError("Network error while contacting Gemini AI.");
     } finally {
@@ -750,7 +516,7 @@ export function CampaignWizard({
       });
       const data = await res.json();
       if (!res.ok) {
-        setAiError(data.error ?? "AI polish failed. Please try again.");
+        setAiError(data.error ?? "AI polish failed.");
         return;
       }
       applyAiVariant(
@@ -765,9 +531,7 @@ export function CampaignWizard({
         true
       );
       if (languageOverride) setAiLanguage(languageOverride);
-      setAiBadge(
-        data.model ? `Polished · ${data.model}` : "Polished with Gemini AI"
-      );
+      setAiBadge(data.model ? `Polished · ${data.model}` : "Polished with Gemini AI");
     } catch {
       setAiError("Network error while polishing text.");
     } finally {
@@ -799,10 +563,7 @@ export function CampaignWizard({
     ]);
   };
 
-  const handleUpdateAction = (
-    id: string,
-    patch: Partial<CampaignActionDraft>
-  ) => {
+  const handleUpdateAction = (id: string, patch: Partial<CampaignActionDraft>) => {
     setActions((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
   };
 
@@ -815,78 +576,33 @@ export function CampaignWizard({
     });
   };
 
-  const validateStep = (targetStep: WizardStep): string | null => {
-    if (targetStep >= 2 && name.trim().length < 2) {
-      return "Give your campaign a name (at least 2 characters) to continue.";
-    }
-    return null;
-  };
-
   const goToStep = (next: WizardStep) => {
     setStepNotice(null);
     setError(null);
-    if (next > step) {
-      const msg = validateStep(next);
-      if (msg) {
-        setStepNotice(msg);
-        return;
-      }
+    if (next > step && name.trim().length < 2) {
+      setStepNotice("Give your campaign a name (at least 2 characters) to continue.");
+      return;
     }
     setStep(next);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleSubmit = async (selectedMode: LaunchMode) => {
+  const handleSubmit = async (submitMode: "DRAFT" | "SUBMIT_META" | "SEND_NOW") => {
     setError(null);
     setStepNotice(null);
-
     if (name.trim().length < 2) {
       setStep(1);
       setStepNotice("Please enter a campaign name first.");
       return;
     }
-
-    let scheduledIso: string | null = null;
-    if (selectedMode === "SCHEDULE") {
-      scheduledIso = convertLocalDateTimeToIso(
-        scheduleDate,
-        scheduleTime,
-        user.timezone
-      );
-      if (!scheduledIso) {
-        setError("Choose a valid schedule date and time.");
-        return;
-      }
-    }
-
-    if (
-      isMessaging &&
-      (selectedMode === "SEND_NOW" || selectedMode === "SCHEDULE")
-    ) {
-      const hasTemplate = channel === "WHATSAPP" && Boolean(templateName);
-      if (!hasTemplate && description.trim().length < 2) {
-        setStep(3);
-        setStepNotice("Write your campaign message or select a template before launching.");
-        return;
-      }
-      if (channel === "EMAIL" && !subject.trim()) {
-        setStep(3);
-        setStepNotice("Add an email subject line before launching.");
-        return;
-      }
-      if ((audiencePreview?.recipientCount ?? 0) === 0) {
-        setStep(2);
-        setStepNotice(
-          channel === "EMAIL"
-            ? "No valid email recipients found. Select CRM leads or upload a CSV."
-            : "No valid phone recipients found. Select CRM leads or upload a CSV."
-        );
-        return;
-      }
+    if (isWhatsApp && submitMode === "SUBMIT_META" && description.trim().length < 4) {
+      setStep(2);
+      setStepNotice("Write your WhatsApp message body before submitting to Meta.");
+      return;
     }
 
     setSaving(true);
-    setSavingMode(selectedMode);
+    setSavingMode(submitMode);
     try {
       const budgetNum = Number(budgetMajor || "0");
       const budgetCents =
@@ -907,7 +623,7 @@ export function CampaignWizard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           campaignId: editingId ?? undefined,
-          mode: selectedMode,
+          mode: submitMode,
           name: name.trim(),
           channel,
           type,
@@ -918,30 +634,9 @@ export function CampaignWizard({
           mediaType,
           mediaUrl: mediaType === "IMAGE" && mediaUrl ? mediaUrl : undefined,
           actions: cleanedActions,
-          scheduledAt: scheduledIso,
-          audienceFilter,
-          tags: selectedTags,
-          leadIds: selectedLeadIds,
-          customContactsText:
-            audienceFilter === "CUSTOM_LIST" ? customContactsText : null,
-          skipDuplicates,
-          providerMode: channel === "WHATSAPP" ? providerMode : "AUTO",
-          deviceSessionId:
-            channel === "WHATSAPP" && providerMode === "QR_DEVICE"
-              ? deviceSessionId || null
-              : null,
           messageCategory,
-          templateName: channel === "WHATSAPP" ? templateName || null : null,
-          templateLanguage:
-            channel === "WHATSAPP" && templateName ? templateLanguage : null,
-          templateParams:
-            channel === "WHATSAPP" && templateName ? templateParams : [],
-          templateHeaderHasImage:
-            channel === "WHATSAPP" && templateName ? templateHeaderHasImage : false,
-          delayMs:
-            channel === "WHATSAPP" && providerMode === "QR_DEVICE"
-              ? qrDelayMs
-              : undefined,
+          templateName: isWhatsApp ? derivedTemplateSlug : null,
+          templateLanguage: isWhatsApp ? templateLanguage : null,
           createLinkedSocialPost: isSocial ? createLinkedSocialPost : false,
           createLinkedAd: isAd ? createLinkedAd : false,
         }),
@@ -968,27 +663,14 @@ export function CampaignWizard({
     }
   };
 
-  const filteredLeads = useMemo(() => {
-    const q = leadSearch.trim().toLowerCase();
-    return crmLeads.filter((l) => {
-      if (channel === "EMAIL" && !l.email) return false;
-      if ((channel === "WHATSAPP" || channel === "SMS") && !l.phone) return false;
-      if (!q) return true;
-      return (
-        l.fullName.toLowerCase().includes(q) ||
-        (l.email ?? "").toLowerCase().includes(q) ||
-        (l.phone ?? "").toLowerCase().includes(q) ||
-        (l.company ?? "").toLowerCase().includes(q) ||
-        (l.tags ?? "").toLowerCase().includes(q)
-      );
-    });
-  }, [crmLeads, leadSearch, channel]);
-
   const smsStats = useMemo(() => computeSmsSegments(description), [description]);
   const senderStatus = channelStatusInfo(channel);
-  const usingDataUrlMedia =
-    mediaType === "IMAGE" && mediaUrl.startsWith("data:");
-  const sampleRecipient = audiencePreview?.samples?.[0] ?? null;
+  const cloudConnected = Boolean(capabilities?.channels.whatsappCloud.connected);
+  const usingDataUrlMedia = mediaType === "IMAGE" && mediaUrl.startsWith("data:");
+  const budgetMinorPreview = (() => {
+    const num = Number(budgetMajor || "0");
+    return Number.isFinite(num) && num >= 0 ? toMinorUnits(num, user.currency) : 0;
+  })();
 
   const readinessItems = [
     {
@@ -997,39 +679,31 @@ export function CampaignWizard({
       detail: name.trim() || "Missing name",
     },
     {
-      label: "Channel sender",
-      ok: !isMessaging || senderStatus.ready,
-      detail: senderStatus.badge,
-      href: senderStatus.setupHref,
-    },
-    {
-      label: isMessaging ? "Valid recipients" : "Target channel handoff",
-      ok: !isMessaging || (audiencePreview?.recipientCount ?? 0) > 0,
-      detail: isMessaging
-        ? loadingPreview
-          ? "Checking audience..."
-          : `${formatNumber(audiencePreview?.recipientCount ?? 0, user.locale)} valid contact(s)`
-        : isSocial
-          ? createLinkedSocialPost
-            ? "Also queues draft in Social Studio"
-            : "Campaign tracker only"
-          : createLinkedAd
-            ? "Also creates tracker in Ads Manager"
-            : "Campaign tracker only",
+      label: isWhatsApp ? "Meta Cloud API connection" : "Channel sender",
+      ok: !isWhatsApp || cloudConnected,
+      detail: isWhatsApp
+        ? cloudConnected
+          ? "Connected — ready for Meta template review"
+          : "Not connected (you can still save as draft or send via QR Phone)"
+        : senderStatus.badge,
+      href: !isWhatsApp ? senderStatus.setupHref : cloudConnected ? undefined : "/integrations",
     },
     {
       label: "Message creative",
-      ok:
-        !isMessaging ||
-        (Boolean(templateName && channel === "WHATSAPP") ||
-          description.trim().length >= 2) &&
-          (channel !== "EMAIL" || subject.trim().length > 0),
+      ok: description.trim().length >= 4,
+      detail: description.trim()
+        ? `${description.trim().length} chars ready`
+        : "Add message copy or generate with AI",
+    },
+    {
+      label: isWhatsApp ? "Meta Header Image" : "Media attachment",
+      ok: mediaType === "NONE" || !usingDataUrlMedia || !isWhatsApp,
       detail:
-        channel === "WHATSAPP" && templateName
-          ? `Template: ${templateName}`
-          : description.trim()
-            ? `${description.trim().length} chars ready`
-            : "Add copy or pick template",
+        mediaType === "NONE"
+          ? "Text-only template"
+          : usingDataUrlMedia && isWhatsApp
+            ? "Use a public HTTPS image URL for Meta review"
+            : "Image ready",
     },
   ];
 
@@ -1037,9 +711,7 @@ export function CampaignWizard({
     return (
       <div className="jelly-surface flex min-h-[420px] flex-col items-center justify-center gap-3 p-10">
         <Loader2 className="h-7 w-7 animate-spin text-violet-600" />
-        <p className="text-sm font-bold text-slate-700">
-          Loading campaign studio...
-        </p>
+        <p className="text-sm font-bold text-slate-700">Loading campaign studio...</p>
       </div>
     );
   }
@@ -1048,9 +720,7 @@ export function CampaignWizard({
     return (
       <div className="jelly-surface mx-auto max-w-xl p-10 text-center">
         <AlertTriangle className="mx-auto h-9 w-9 text-rose-500" />
-        <h1 className="jelly-text-display mt-3 text-2xl text-slate-900">
-          Campaign unavailable
-        </h1>
+        <h1 className="jelly-text-display mt-3 text-2xl text-slate-900">Campaign unavailable</h1>
         <p className="mt-1 text-sm text-slate-600">{initialError}</p>
         <Link
           href="/campaigns"
@@ -1063,14 +733,9 @@ export function CampaignWizard({
     );
   }
 
-  const budgetMinorPreview = (() => {
-    const num = Number(budgetMajor || "0");
-    return Number.isFinite(num) && num >= 0 ? toMinorUnits(num, user.currency) : 0;
-  })();
-
   return (
     <div className="space-y-5 pb-12">
-      {/* Studio Top Bar */}
+      {/* Studio Top Bar + 3-Step Rail */}
       <div className="jelly-studio-canvas">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -1088,12 +753,11 @@ export function CampaignWizard({
                 </h1>
                 <span className="inline-flex items-center gap-1 rounded-full border border-white bg-white/80 px-2.5 py-0.5 text-[11px] font-bold text-violet-700 shadow-2xs">
                   <Sparkles className="h-3 w-3 text-fuchsia-500" />
-                  <span>Step {step} of 4</span>
+                  <span>Step {step} of 3</span>
                 </span>
               </div>
               <p className="text-xs font-semibold text-slate-600">
-                Guided flow across {CHANNEL_LABEL_MAP[channel]} · saved live to{" "}
-                <span className="text-violet-700">{user.workspaceName}</span>
+                Design first, submit to Meta for approval, then pick recipients &amp; channel when approved.
               </p>
             </div>
           </div>
@@ -1123,8 +787,8 @@ export function CampaignWizard({
           </div>
         </div>
 
-        {/* Interactive 4-Step Progress Rail */}
-        <div className="mt-5 grid grid-cols-2 gap-2.5 md:grid-cols-4">
+        {/* Interactive 3-Step Rail */}
+        <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           {STEPS.map((s) => {
             const isCurrent = step === s.id;
             const isDone = step > s.id;
@@ -1133,7 +797,7 @@ export function CampaignWizard({
                 key={s.id}
                 type="button"
                 onClick={() => goToStep(s.id)}
-                className={`group flex cursor-pointer items-center gap-2.5 rounded-[22px] p-2.5 text-left transition ${
+                className={`flex cursor-pointer items-center gap-2.5 rounded-[22px] p-3 text-left transition ${
                   isCurrent
                     ? "jelly-pill-active text-white"
                     : isDone
@@ -1153,18 +817,10 @@ export function CampaignWizard({
                   {isDone ? <Check className="h-4 w-4" strokeWidth={3} /> : s.id}
                 </span>
                 <div className="min-w-0">
-                  <div
-                    className={`truncate text-xs font-extrabold ${
-                      isCurrent ? "text-white" : "text-slate-900"
-                    }`}
-                  >
+                  <div className={`truncate text-xs font-extrabold ${isCurrent ? "text-white" : "text-slate-900"}`}>
                     {s.title}
                   </div>
-                  <div
-                    className={`truncate text-[10.5px] font-medium ${
-                      isCurrent ? "text-violet-100" : "text-slate-500"
-                    }`}
-                  >
+                  <div className={`truncate text-[10.5px] font-medium ${isCurrent ? "text-violet-100" : "text-slate-500"}`}>
                     {s.subtitle}
                   </div>
                 </div>
@@ -1174,7 +830,6 @@ export function CampaignWizard({
         </div>
       </div>
 
-      {/* Inline alerts */}
       {(error || stepNotice) && (
         <div
           role="alert"
@@ -1182,20 +837,12 @@ export function CampaignWizard({
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
           <span className="flex-1">{error || stepNotice}</span>
-          <button
-            type="button"
-            onClick={() => {
-              setError(null);
-              setStepNotice(null);
-            }}
-            className="text-rose-400 hover:text-rose-700"
-          >
+          <button type="button" onClick={() => { setError(null); setStepNotice(null); }}>
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      {/* Main Split Grid: Wizard Canvas (8) + Sticky Live Preview (4) */}
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
         <div className="space-y-5 xl:col-span-8">
           {/* STEP 1: GOAL & CHANNEL */}
@@ -1213,21 +860,15 @@ export function CampaignWizard({
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g., Festive Diamond Drop — VIP Offer"
+                  placeholder="e.g., Festive Diamond Drop"
                   className="jelly-input w-full rounded-2xl px-4 py-3.5 text-sm sm:text-base"
                 />
               </div>
 
-              {/* Goal Selector */}
               <div>
-                <div className="mb-2.5 flex items-center justify-between">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-violet-700">
-                    Choose Campaign Goal
-                  </span>
-                  <span className="text-[11px] font-semibold text-slate-500">
-                    Tunes AI copy &amp; reporting labels
-                  </span>
-                </div>
+                <span className="mb-2.5 block text-xs font-extrabold uppercase tracking-wider text-violet-700">
+                  Choose Goal
+                </span>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {GOAL_OPTIONS.map((goal) => {
                     const selected = type === goal.value;
@@ -1235,24 +876,27 @@ export function CampaignWizard({
                       <button
                         key={goal.value}
                         type="button"
-                        onClick={() => setType(goal.value)}
-                        className={`relative flex cursor-pointer items-start gap-3 rounded-[24px] p-4 text-left transition ${
+                        onClick={() => {
+                          setType(goal.value);
+                          if (goal.value === "UTILITY" || goal.value === "TRANSACTIONAL") {
+                            setMessageCategory("UTILITY");
+                          } else {
+                            setMessageCategory("MARKETING");
+                          }
+                        }}
+                        className={`flex cursor-pointer items-start gap-3 rounded-[24px] p-4 text-left transition ${goal.cardClass} ${
                           selected
-                            ? `${goal.cardClass} ring-3 ring-violet-500/70 -translate-y-0.5`
-                            : `${goal.cardClass} opacity-80 hover:opacity-100 hover:-translate-y-0.5`
+                            ? "ring-3 ring-violet-500/70 -translate-y-0.5"
+                            : "opacity-80 hover:opacity-100"
                         }`}
                       >
                         <span className="text-2xl leading-none">{goal.emoji}</span>
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-extrabold text-slate-900">
-                            {goal.label}
-                          </div>
-                          <div className="mt-0.5 text-[11px] leading-snug text-slate-600">
-                            {goal.desc}
-                          </div>
+                          <div className="text-xs font-extrabold text-slate-900">{goal.label}</div>
+                          <div className="mt-0.5 text-[11px] leading-snug text-slate-600">{goal.desc}</div>
                         </div>
                         {selected && (
-                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-600 text-white shadow-xs">
+                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-600 text-white">
                             <Check className="h-3 w-3" strokeWidth={3} />
                           </span>
                         )}
@@ -1262,91 +906,77 @@ export function CampaignWizard({
                 </div>
               </div>
 
-              {/* Channel Groups */}
               <div className="space-y-4">
                 <div className="text-xs font-extrabold uppercase tracking-wider text-violet-700">
-                  Pick Primary Channel
+                  Pick Channel
                 </div>
-
                 {(
                   [
-                    { key: "MESSAGING", title: "Direct Messaging (Live Broadcast Execution)" },
+                    { key: "MESSAGING", title: "Direct Messaging (WhatsApp submits to Meta approval first)" },
                     { key: "SOCIAL", title: "Social Content (Synced to Content Studio)" },
                     { key: "ADS", title: "Paid Ads (Linked to Ads Manager)" },
                   ] as const
                 ).map((group) => (
                   <div key={group.key}>
-                    <p className="mb-2 text-[11px] font-bold text-slate-500">
-                      {group.title}
-                    </p>
+                    <p className="mb-2 text-[11px] font-bold text-slate-500">{group.title}</p>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                      {CHANNEL_CATALOG.filter((c) => c.group === group.key).map(
-                        (item) => {
-                          const selected = channel === item.value;
-                          const info = channelStatusInfo(item.value);
-                          return (
-                            <button
-                              key={item.value}
-                              type="button"
-                              onClick={() => {
-                                setChannel(item.value);
-                                if (item.value === "WHATSAPP" && mediaType === "NONE") {
-                                  setMediaType("IMAGE");
-                                }
-                              }}
-                              className={`flex cursor-pointer flex-col justify-between gap-2.5 rounded-[24px] p-4 text-left transition ${
-                                selected
-                                  ? `${item.jellyCard} ring-3 ring-violet-600/80 -translate-y-0.5`
-                                  : `${item.jellyCard} opacity-80 hover:opacity-100 hover:-translate-y-0.5`
+                      {CHANNEL_CATALOG.filter((c) => c.group === group.key).map((item) => {
+                        const selected = channel === item.value;
+                        const info = channelStatusInfo(item.value);
+                        return (
+                          <button
+                            key={item.value}
+                            type="button"
+                            onClick={() => {
+                              setChannel(item.value);
+                              if (item.value === "WHATSAPP" && mediaType === "NONE") {
+                                setMediaType("IMAGE");
+                              }
+                            }}
+                            className={`flex cursor-pointer flex-col justify-between gap-2.5 rounded-[24px] p-4 text-left transition ${item.jellyCard} ${
+                              selected
+                                ? "ring-3 ring-violet-600/80 -translate-y-0.5"
+                                : "opacity-80 hover:opacity-100"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <ChannelBadge channel={item.value} />
+                              {selected && (
+                                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-violet-600 text-white">
+                                  <Check className="h-3 w-3" strokeWidth={3} />
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] leading-snug text-slate-600">{item.tagline}</p>
+                            <span
+                              className={`inline-flex w-fit items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                info.ready
+                                  ? "border-emerald-200 bg-white/85 text-emerald-700"
+                                  : "border-amber-200 bg-amber-50 text-amber-800"
                               }`}
                             >
-                              <div className="flex items-center justify-between gap-2">
-                                <ChannelBadge channel={item.value} />
-                                {selected && (
-                                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-violet-600 text-white">
-                                    <Check className="h-3 w-3" strokeWidth={3} />
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-[11px] leading-snug text-slate-600">
-                                {item.tagline}
-                              </p>
-                              <div className="flex items-center justify-between">
-                                <span
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                                    info.ready
-                                      ? "border-emerald-200 bg-white/85 text-emerald-700"
-                                      : "border-amber-200 bg-amber-50 text-amber-800"
-                                  }`}
-                                >
-                                  <span
-                                    className={`h-1.5 w-1.5 rounded-full ${
-                                      info.ready ? "bg-emerald-500" : "bg-amber-500"
-                                    }`}
-                                  />
-                                  <span>{info.badge}</span>
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        }
-                      )}
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  info.ready ? "bg-emerald-500" : "bg-amber-500"
+                                }`}
+                              />
+                              <span>{info.badge}</span>
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 ))}
               </div>
 
-              {/* Budget */}
               <div className="jelly-card-violet flex flex-col gap-3 rounded-[24px] p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <label
-                    htmlFor="wizard-budget"
-                    className="block text-xs font-extrabold text-slate-900"
-                  >
+                  <label htmlFor="wizard-budget" className="block text-xs font-extrabold text-slate-900">
                     Planned Budget ({currencyMeta.code} {currencyMeta.symbol})
                   </label>
                   <p className="text-[11px] text-slate-600">
-                    Optional — used for ROI reporting on the campaign results page.
+                    Optional — actual WhatsApp Cloud API charges come per delivered message from your Wallet.
                   </p>
                 </div>
                 <input
@@ -1362,393 +992,8 @@ export function CampaignWizard({
             </div>
           )}
 
-          {/* STEP 2: AUDIENCE */}
+          {/* STEP 2: CREATIVE & META TEMPLATE */}
           {step === 2 && (
-            <div className="jelly-surface space-y-5 p-5 sm:p-7">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="jelly-text-display text-xl text-slate-900">
-                    {isMessaging ? "Select Real Audience" : "Target & Handoff Setup"}
-                  </h2>
-                  <p className="text-xs font-medium text-slate-600">
-                    {isMessaging
-                      ? `Pulling live ${channel === "EMAIL" ? "email" : "phone"} contacts directly from your isolated Leads CRM.`
-                      : `Configure how this ${CHANNEL_LABEL_MAP[channel]} campaign connects to your studio.`}
-                  </p>
-                </div>
-                {isMessaging && (
-                  <div className="flex items-center gap-2 rounded-full border-2 border-white bg-emerald-50 px-4 py-1.5 shadow-2xs">
-                    <Users className="h-4 w-4 text-emerald-600" />
-                    <span className="text-xs font-extrabold text-emerald-800 tabular-nums">
-                      {loadingPreview
-                        ? "Counting..."
-                        : `${formatNumber(audiencePreview?.recipientCount ?? 0, user.locale)} valid`}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {isMessaging ? (
-                <>
-                  {/* Audience Preset Cards */}
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                    {AUDIENCE_PRESETS.map((preset) => {
-                      const selected = audienceFilter === preset.value;
-                      const countHint = preset.stageKey
-                        ? capabilities?.audience.byStage[preset.stageKey] ?? 0
-                        : preset.value === "ALL_LEADS"
-                          ? channel === "EMAIL"
-                            ? capabilities?.audience.withEmail ?? 0
-                            : capabilities?.audience.withPhone ?? 0
-                          : null;
-                      return (
-                        <button
-                          key={preset.value}
-                          type="button"
-                          onClick={() => setAudienceFilter(preset.value)}
-                          className={`cursor-pointer rounded-[22px] p-3.5 text-left transition ${
-                            selected
-                              ? "jelly-pill-active text-white"
-                              : "jelly-card-violet hover:-translate-y-0.5"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-extrabold">
-                              {preset.label}
-                            </span>
-                            {countHint !== null && (
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
-                                  selected
-                                    ? "bg-white/25 text-white"
-                                    : "bg-white text-violet-700"
-                                }`}
-                              >
-                                {countHint}
-                              </span>
-                            )}
-                          </div>
-                          <p
-                            className={`mt-1 text-[10.5px] leading-snug ${
-                              selected ? "text-violet-100" : "text-slate-600"
-                            }`}
-                          >
-                            {preset.desc}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Tag filter picker */}
-                  {audienceFilter === "TAG_FILTER" && (
-                    <div className="jelly-card-amber rounded-[24px] p-4 space-y-2.5">
-                      <p className="text-xs font-extrabold text-slate-900">
-                        Select CRM tags to include
-                      </p>
-                      {(capabilities?.audience.tags ?? []).length === 0 ? (
-                        <p className="text-xs text-slate-600">
-                          No tags found in your CRM yet. Add tags on{" "}
-                          <Link href="/leads" className="font-bold text-violet-700 underline">
-                            Leads CRM
-                          </Link>
-                          .
-                        </p>
-                      ) : (
-                        <div className="flex flex-wrap gap-2">
-                          {(capabilities?.audience.tags ?? []).map((tag) => {
-                            const active = selectedTags.includes(tag);
-                            return (
-                              <button
-                                key={tag}
-                                type="button"
-                                onClick={() =>
-                                  setSelectedTags((prev) =>
-                                    prev.includes(tag)
-                                      ? prev.filter((t) => t !== tag)
-                                      : [...prev, tag]
-                                  )
-                                }
-                                className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                                  active
-                                    ? "jelly-pill-active text-white"
-                                    : "border-2 border-white bg-white/90 text-slate-700 hover:bg-white"
-                                }`}
-                              >
-                                #{tag}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Specific leads picker */}
-                  {audienceFilter === "SELECTED_LEADS" && (
-                    <div className="jelly-card-violet rounded-[24px] p-4 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-extrabold text-slate-900">
-                          Selected: {selectedLeadIds.length} lead(s)
-                        </span>
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSelectedLeadIds(filteredLeads.map((l) => l.id))
-                            }
-                            className="text-[11px] font-bold text-violet-700 hover:underline"
-                          >
-                            Select all visible
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedLeadIds([])}
-                            className="text-[11px] font-bold text-slate-500 hover:underline"
-                          >
-                            Clear
-                          </button>
-                        </div>
-                      </div>
-                      <div className="relative">
-                        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                        <input
-                          type="search"
-                          value={leadSearch}
-                          onChange={(e) => setLeadSearch(e.target.value)}
-                          placeholder="Search name, phone, email, company..."
-                          className="jelly-input w-full rounded-full py-2 pl-10 pr-4 text-xs"
-                        />
-                      </div>
-                      <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
-                        {filteredLeads.length === 0 ? (
-                          <p className="py-6 text-center text-xs text-slate-500">
-                            No matching leads with a valid{" "}
-                            {channel === "EMAIL" ? "email" : "phone number"}.
-                          </p>
-                        ) : (
-                          filteredLeads.map((lead) => {
-                            const checked = selectedLeadIds.includes(lead.id);
-                            return (
-                              <label
-                                key={lead.id}
-                                className={`flex cursor-pointer items-center justify-between gap-3 rounded-2xl border-2 px-3 py-2 text-xs transition ${
-                                  checked
-                                    ? "border-violet-400 bg-white shadow-xs"
-                                    : "border-white/70 bg-white/60 hover:bg-white"
-                                }`}
-                              >
-                                <span className="flex items-center gap-2.5 min-w-0">
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() =>
-                                      setSelectedLeadIds((prev) =>
-                                        prev.includes(lead.id)
-                                          ? prev.filter((id) => id !== lead.id)
-                                          : [...prev, lead.id]
-                                      )
-                                    }
-                                    className="h-4 w-4 accent-violet-600"
-                                  />
-                                  <span className="min-w-0">
-                                    <span className="block truncate font-bold text-slate-900">
-                                      {lead.fullName}
-                                    </span>
-                                    <span className="block truncate text-[10.5px] text-slate-500">
-                                      {channel === "EMAIL" ? lead.email : lead.phone}
-                                      {lead.company ? ` · ${lead.company}` : ""}
-                                    </span>
-                                  </span>
-                                </span>
-                                <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-700">
-                                  {lead.stage}
-                                </span>
-                              </label>
-                            );
-                          })
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Custom CSV / paste list */}
-                  {audienceFilter === "CUSTOM_LIST" && (
-                    <div className="jelly-card-sky rounded-[24px] p-4 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-xs font-extrabold text-slate-900">
-                          Paste contacts or upload CSV
-                        </p>
-                        <div>
-                          <input
-                            ref={csvInputRef}
-                            type="file"
-                            accept=".csv,.txt"
-                            onChange={handleCsvFilePick}
-                            className="hidden"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => csvInputRef.current?.click()}
-                            className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px]"
-                          >
-                            <UploadCloud className="h-3.5 w-3.5 text-sky-600" />
-                            <span>Upload CSV</span>
-                          </button>
-                        </div>
-                      </div>
-                      <textarea
-                        rows={5}
-                        value={customContactsText}
-                        onChange={(e) => setCustomContactsText(e.target.value)}
-                        placeholder={
-                          channel === "EMAIL"
-                            ? "Name,Email,Company\nPriya Sharma,priya@acme.com,Acme Studio\nhello@brand.com"
-                            : "Name,Phone,Company\nAarav Mehta,+919876543210,Acme Jewellers\n+14155550199"
-                        }
-                        className="jelly-input w-full rounded-2xl p-3 font-mono text-xs"
-                      />
-                    </div>
-                  )}
-
-                  {/* Deduplication & Live Validation Summary */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-[22px] border-2 border-white bg-white/80 p-3.5 shadow-xs">
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={skipDuplicates}
-                        onChange={(e) => setSkipDuplicates(e.target.checked)}
-                        className="h-4 w-4 accent-violet-600"
-                      />
-                      <span>Automatically skip duplicate contacts</span>
-                    </label>
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-                      <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-800">
-                        {audiencePreview?.recipientCount ?? 0} valid
-                      </span>
-                      {(audiencePreview?.invalidCount ?? 0) > 0 && (
-                        <span className="rounded-full bg-amber-100 px-2.5 py-1 text-amber-800">
-                          {audiencePreview?.invalidCount} invalid skipped
-                        </span>
-                      )}
-                      {(audiencePreview?.duplicateCount ?? 0) > 0 && (
-                        <span className="rounded-full bg-violet-100 px-2.5 py-1 text-violet-700">
-                          {audiencePreview?.duplicateCount} duplicates removed
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Sample preview chips */}
-                  {(audiencePreview?.samples ?? []).length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        Sample matched recipients
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        {audiencePreview!.samples.slice(0, 5).map((s, idx) => (
-                          <span
-                            key={`${s.target}-${idx}`}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-violet-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-700 shadow-2xs"
-                          >
-                            <span className="font-bold text-violet-700">
-                              {s.name}
-                            </span>
-                            <span className="text-slate-400">{s.target}</span>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {(capabilities?.audience.totalLeads ?? 0) === 0 &&
-                    audienceFilter !== "CUSTOM_LIST" && (
-                      <div className="jelly-card-rose flex flex-wrap items-center justify-between gap-3 rounded-[22px] p-4">
-                        <p className="text-xs font-bold text-rose-900">
-                          Your Leads CRM is empty right now — add leads or switch to{" "}
-                          <button
-                            type="button"
-                            onClick={() => setAudienceFilter("CUSTOM_LIST")}
-                            className="underline"
-                          >
-                            Paste / Upload CSV
-                          </button>
-                          .
-                        </p>
-                        <Link
-                          href="/leads"
-                          className="jelly-btn-rose inline-flex items-center gap-1 rounded-full px-4 py-1.5 text-xs"
-                        >
-                          <span>Open Leads CRM</span>
-                          <ExternalLink className="h-3.5 w-3.5" />
-                        </Link>
-                      </div>
-                    )}
-                </>
-              ) : (
-                <div className="space-y-4">
-                  {isSocial && (
-                    <div className="jelly-card-rose rounded-[24px] p-5 space-y-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h3 className="text-sm font-extrabold text-slate-900">
-                            Sync directly to Social Content Studio
-                          </h3>
-                          <p className="mt-1 text-xs text-slate-600">
-                            When you launch or schedule this {CHANNEL_LABEL_MAP[channel]} campaign, Cielora creates a linked post in your Content Studio queue so you can publish or track engagement.
-                          </p>
-                        </div>
-                        <input
-                          type="checkbox"
-                          checked={createLinkedSocialPost}
-                          onChange={(e) => setCreateLinkedSocialPost(e.target.checked)}
-                          className="mt-1 h-5 w-5 accent-fuchsia-600"
-                        />
-                      </div>
-                      <Link
-                        href="/social"
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-fuchsia-700 hover:underline"
-                      >
-                        <span>Open Social Marketing Studio</span>
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </Link>
-                    </div>
-                  )}
-
-                  {isAd && (
-                    <div className="jelly-card-amber rounded-[24px] p-5 space-y-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h3 className="text-sm font-extrabold text-slate-900">
-                            Create Track-Only Ad in Ads Manager
-                          </h3>
-                          <p className="mt-1 text-xs text-slate-600">
-                            Creates a zero-charge tracking entry in Ads Manager with your headline, copy, and planned daily budget ({formatCurrency(budgetMinorPreview, user.currency, user.locale)}). Connect Meta Ads inside Ads Manager when ready to spend.
-                          </p>
-                        </div>
-                        <input
-                          type="checkbox"
-                          checked={createLinkedAd}
-                          onChange={(e) => setCreateLinkedAd(e.target.checked)}
-                          className="mt-1 h-5 w-5 accent-amber-600"
-                        />
-                      </div>
-                      <Link
-                        href="/ads"
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 hover:underline"
-                      >
-                        <span>Open Ads Manager</span>
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </Link>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* STEP 3: CREATIVE & COPY */}
-          {step === 3 && (
             <div className="jelly-surface space-y-5 p-5 sm:p-7">
               {/* Inline AI Copywriter Card */}
               <div className="jelly-dark-berry space-y-3 rounded-[26px] p-4 sm:p-5 text-white">
@@ -1766,7 +1011,6 @@ export function CampaignWizard({
                   )}
                 </div>
 
-                {/* Prompt row */}
                 <div className="flex flex-col gap-2.5 sm:flex-row">
                   <input
                     type="text"
@@ -1778,7 +1022,7 @@ export function CampaignWizard({
                         if (!aiGenerating) handleGenerateAiCopy();
                       }
                     }}
-                    placeholder="Describe your offer in plain words, e.g. Download Apna POS and get 7 days free trial"
+                    placeholder="Describe your offer, e.g. Download Apna POS and get 7 days free trial"
                     className="jelly-input-dark flex-1 rounded-full px-4 py-2.5 text-xs placeholder:text-violet-200/80"
                   />
                   <button
@@ -1787,20 +1031,13 @@ export function CampaignWizard({
                     onClick={handleGenerateAiCopy}
                     className="jelly-pill-mint inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-5 py-2.5 text-xs whitespace-nowrap disabled:opacity-60"
                   >
-                    {aiGenerating ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Sparkles className="h-3.5 w-3.5" />
-                    )}
+                    {aiGenerating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                     <span>{aiGenerating ? "Writing..." : "Generate 3 Texts"}</span>
                   </button>
                 </div>
 
-                {/* Tone & Language controls */}
                 <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  <span className="text-[10.5px] font-bold uppercase tracking-wide text-violet-200">
-                    Tone:
-                  </span>
+                  <span className="text-[10.5px] font-bold uppercase tracking-wide text-violet-200">Tone:</span>
                   {(
                     [
                       { id: "PROMOTIONAL", label: "Promo" },
@@ -1816,20 +1053,14 @@ export function CampaignWizard({
                       type="button"
                       onClick={() => setAiTone(t.id)}
                       className={`cursor-pointer rounded-full px-2.5 py-1 text-[10.5px] font-bold transition ${
-                        aiTone === t.id
-                          ? "bg-white text-[#2B0F68] shadow-xs"
-                          : "bg-white/15 text-violet-100 hover:bg-white/25"
+                        aiTone === t.id ? "bg-white text-[#2B0F68]" : "bg-white/15 text-violet-100 hover:bg-white/25"
                       }`}
                     >
                       {t.label}
                     </button>
                   ))}
-
                   <span className="mx-1 hidden h-3.5 w-px bg-white/25 sm:inline-block" />
-
-                  <span className="text-[10.5px] font-bold uppercase tracking-wide text-violet-200">
-                    Language:
-                  </span>
+                  <span className="text-[10.5px] font-bold uppercase tracking-wide text-violet-200">Language:</span>
                   {(
                     [
                       { id: "ENGLISH", label: "English" },
@@ -1842,9 +1073,7 @@ export function CampaignWizard({
                       type="button"
                       onClick={() => setAiLanguage(lang.id)}
                       className={`cursor-pointer rounded-full px-2.5 py-1 text-[10.5px] font-bold transition ${
-                        aiLanguage === lang.id
-                          ? "bg-amber-300 text-[#2B0F68] shadow-xs"
-                          : "bg-white/15 text-violet-100 hover:bg-white/25"
+                        aiLanguage === lang.id ? "bg-amber-300 text-[#2B0F68]" : "bg-white/15 text-violet-100 hover:bg-white/25"
                       }`}
                     >
                       {lang.label}
@@ -1856,17 +1085,12 @@ export function CampaignWizard({
                   <div className="flex items-start gap-2 rounded-2xl border border-rose-300/40 bg-rose-500/25 px-3.5 py-2 text-[11.5px] font-semibold text-rose-50">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-200" />
                     <span className="flex-1">{aiError}</span>
-                    <button
-                      type="button"
-                      onClick={() => setAiError(null)}
-                      className="text-rose-100 hover:text-white"
-                    >
+                    <button type="button" onClick={() => setAiError(null)}>
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 )}
 
-                {/* 3 Generated Variations Picker */}
                 {aiVariants.length > 0 && (
                   <div className="grid grid-cols-1 gap-2 pt-1 md:grid-cols-3">
                     {aiVariants.map((variant, idx) => {
@@ -1877,32 +1101,20 @@ export function CampaignWizard({
                           type="button"
                           onClick={() => applyAiVariant(variant, idx, true)}
                           className={`flex cursor-pointer flex-col gap-1.5 rounded-2xl border p-3 text-left transition ${
-                            selected
-                              ? "border-amber-300 bg-white text-slate-900 shadow-lg"
-                              : "border-white/20 bg-white/12 text-white hover:bg-white/20"
+                            selected ? "border-amber-300 bg-white text-slate-900 shadow-lg" : "border-white/20 bg-white/12 text-white hover:bg-white/20"
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span
                               className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                                selected
-                                  ? "bg-violet-100 text-violet-800"
-                                  : "bg-white/20 text-amber-200"
+                                selected ? "bg-violet-100 text-violet-800" : "bg-white/20 text-amber-200"
                               }`}
                             >
                               {variant.angle}
                             </span>
-                            {selected && (
-                              <span className="text-[10px] font-extrabold text-emerald-600">
-                                Applied ✓
-                              </span>
-                            )}
+                            {selected && <span className="text-[10px] font-extrabold text-emerald-600">Applied ✓</span>}
                           </div>
-                          <p
-                            className={`line-clamp-3 text-[11px] leading-snug ${
-                              selected ? "text-slate-700" : "text-violet-100"
-                            }`}
-                          >
+                          <p className={`line-clamp-3 text-[11px] leading-snug ${selected ? "text-slate-700" : "text-violet-100"}`}>
                             {variant.description}
                           </p>
                         </button>
@@ -1912,147 +1124,57 @@ export function CampaignWizard({
                 )}
               </div>
 
-              {/* WhatsApp Provider & Template Options */}
-              {channel === "WHATSAPP" && (
-                <div className="jelly-card-mint space-y-3 rounded-[24px] p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-xs font-extrabold text-emerald-950">
-                      WhatsApp Delivery Route
+              {/* WhatsApp Meta Template Settings */}
+              {isWhatsApp && (
+                <div className="jelly-card-mint grid grid-cols-1 gap-3 rounded-[24px] p-4 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-extrabold text-emerald-950">
+                      Meta Template Name
+                    </label>
+                    <input
+                      type="text"
+                      value={templateNameCustom}
+                      onChange={(e) => setTemplateNameCustom(e.target.value)}
+                      placeholder={derivedTemplateSlug}
+                      className="jelly-input w-full rounded-xl px-3 py-2 font-mono text-xs"
+                    />
+                    <span className="mt-0.5 block text-[10px] text-emerald-800">
+                      Slug: <code>{derivedTemplateSlug}</code>
                     </span>
-                    <div className="jelly-segmented inline-flex p-1">
-                      {(
-                        [
-                          { id: "AUTO", label: "Auto" },
-                          { id: "CLOUD_API", label: "Cloud API" },
-                          { id: "QR_DEVICE", label: "QR Phone" },
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setProviderMode(opt.id)}
-                          className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
-                            providerMode === opt.id
-                              ? "jelly-pill-active text-white"
-                              : "text-slate-600 hover:text-slate-900"
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
                   </div>
-
-                  {providerMode === "QR_DEVICE" && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] font-bold text-emerald-900">
-                        Linked Phone:
-                      </span>
-                      {(capabilities?.channels.whatsappQrDevices ?? []).length > 0 ? (
-                        <select
-                          value={deviceSessionId}
-                          onChange={(e) => setDeviceSessionId(e.target.value)}
-                          className="jelly-input rounded-full px-3.5 py-1.5 text-xs"
-                        >
-                          {capabilities!.channels.whatsappQrDevices.map((dev) => (
-                            <option key={dev.id} value={dev.id}>
-                              {dev.label}
-                              {dev.phoneLabel ? ` (${dev.phoneLabel})` : ""}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <Link
-                          href="/automation"
-                          className="text-xs font-bold text-emerald-800 underline"
-                        >
-                          No QR phone linked — connect in Automation
-                        </Link>
-                      )}
-                    </div>
-                  )}
-
-                  {providerMode !== "QR_DEVICE" &&
-                    capabilities?.channels.whatsappCloud.connected && (
-                      <div className="space-y-2 border-t border-emerald-200/60 pt-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[11px] font-extrabold text-emerald-950">
-                            Meta-Approved Template (recommended for cold reach)
-                          </span>
-                          <div className="flex items-center gap-2">
-                            {loadingTemplates && (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-700" />
-                            )}
-                            <select
-                              value={messageCategory}
-                              onChange={(e) =>
-                                setMessageCategory(e.target.value as "MARKETING" | "UTILITY")
-                              }
-                              className="rounded-full border border-emerald-200 bg-white px-2.5 py-1 text-[10.5px] font-bold text-emerald-900"
-                            >
-                              <option value="MARKETING">Marketing</option>
-                              <option value="UTILITY">Utility</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        <select
-                          value={templateName}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (!val) {
-                              setTemplateName("");
-                              setTemplateParams([]);
-                              setTemplateHeaderHasImage(false);
-                              return;
-                            }
-                            const found = templates.find((t) => t.name === val);
-                            if (found) applyTemplateChoice(found);
-                          }}
-                          className="jelly-input w-full rounded-2xl px-3.5 py-2 text-xs"
-                        >
-                          <option value="">Custom free-form message (24h window / QR)</option>
-                          {templates.map((tpl) => (
-                            <option key={tpl.id} value={tpl.name}>
-                              {tpl.name} ({tpl.language} · {tpl.category})
-                            </option>
-                          ))}
-                        </select>
-
-                        {selectedTemplate && selectedTemplate.variableCount > 0 && (
-                          <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
-                            {Array.from({ length: selectedTemplate.variableCount }).map(
-                              (_, idx) => (
-                                <input
-                                  key={idx}
-                                  type="text"
-                                  value={templateParams[idx] ?? ""}
-                                  onChange={(e) =>
-                                    setTemplateParams((prev) => {
-                                      const next = [...prev];
-                                      next[idx] = e.target.value;
-                                      return next;
-                                    })
-                                  }
-                                  placeholder={`Variable {{${idx + 1}}} (e.g. {{first_name}})`}
-                                  className="jelly-input rounded-xl px-3 py-1.5 text-xs"
-                                />
-                              )
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
+                  <div>
+                    <label className="mb-1 block text-[11px] font-extrabold text-emerald-950">
+                      Category (Pricing)
+                    </label>
+                    <select
+                      value={messageCategory}
+                      onChange={(e) => setMessageCategory(e.target.value as "MARKETING" | "UTILITY")}
+                      className="jelly-input w-full rounded-xl px-3 py-2 text-xs"
+                    >
+                      <option value="MARKETING">Marketing</option>
+                      <option value="UTILITY">Utility</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-extrabold text-emerald-950">
+                      Template Language
+                    </label>
+                    <select
+                      value={templateLanguage}
+                      onChange={(e) => setTemplateLanguage(e.target.value)}
+                      className="jelly-input w-full rounded-xl px-3 py-2 text-xs"
+                    >
+                      {WHATSAPP_TEMPLATE_LANGUAGES.map((l) => (
+                        <option key={l.code} value={l.code}>{l.label}</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               )}
 
-              {/* Email Subject */}
               {channel === "EMAIL" && (
                 <div>
-                  <label
-                    htmlFor="wizard-email-subject"
-                    className="mb-1.5 block text-xs font-extrabold text-slate-900"
-                  >
+                  <label htmlFor="wizard-email-subject" className="mb-1.5 block text-xs font-extrabold text-slate-900">
                     Email Subject Line
                   </label>
                   <input
@@ -2066,32 +1188,22 @@ export function CampaignWizard({
                 </div>
               )}
 
-              {/* Media Upload / Presets */}
+              {/* Header Media */}
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-slate-900">
-                    Header Media
-                  </span>
+                  <span className="text-xs font-extrabold text-slate-900">Header Media</span>
                   <div className="jelly-segmented inline-flex p-1">
                     <button
                       type="button"
                       onClick={() => setMediaType("NONE")}
-                      className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold ${
-                        mediaType === "NONE"
-                          ? "jelly-pill-active text-white"
-                          : "text-slate-600"
-                      }`}
+                      className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold ${mediaType === "NONE" ? "jelly-pill-active text-white" : "text-slate-600"}`}
                     >
                       No media
                     </button>
                     <button
                       type="button"
                       onClick={() => setMediaType("IMAGE")}
-                      className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold ${
-                        mediaType === "IMAGE"
-                          ? "jelly-pill-active text-white"
-                          : "text-slate-600"
-                      }`}
+                      className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold ${mediaType === "IMAGE" ? "jelly-pill-active text-white" : "text-slate-600"}`}
                     >
                       Image
                     </button>
@@ -2112,7 +1224,7 @@ export function CampaignWizard({
                         type="button"
                         disabled={uploadingMedia}
                         onClick={() => fileInputRef.current?.click()}
-                        className="flex h-[74px] w-[132px] cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-violet-300 bg-violet-50/70 text-[11px] font-extrabold text-violet-700 transition hover:bg-violet-100/70"
+                        className="flex h-[74px] w-[132px] cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-violet-300 bg-violet-50/70 text-[11px] font-extrabold text-violet-700 hover:bg-violet-100/70"
                       >
                         <UploadCloud className="h-5 w-5" />
                         <span>{uploadingMedia ? "Uploading..." : "Upload image"}</span>
@@ -2120,11 +1232,7 @@ export function CampaignWizard({
 
                       {mediaUrl && (
                         <div className="relative h-[74px] w-[132px] overflow-hidden rounded-2xl border-2 border-white shadow-sm">
-                          <img
-                            src={mediaUrl}
-                            alt="Campaign creative"
-                            className="h-full w-full object-cover"
-                          />
+                          <img src={mediaUrl} alt="Campaign creative" className="h-full w-full object-cover" />
                           <button
                             type="button"
                             onClick={() => setMediaUrl("")}
@@ -2140,59 +1248,40 @@ export function CampaignWizard({
                         type="url"
                         value={mediaUrl.startsWith("data:") ? "" : mediaUrl}
                         onChange={(e) => setMediaUrl(e.target.value)}
-                        placeholder="Or paste public https:// image URL"
+                        placeholder="Public https:// JPEG or PNG URL"
                         className="jelly-input min-w-[200px] flex-1 rounded-xl px-3.5 py-2 text-xs"
                       />
                     </div>
-
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] font-bold text-slate-500">
-                        Studio presets:
-                      </span>
+                      <span className="text-[11px] font-bold text-slate-500">Presets:</span>
                       {STUDIO_MEDIA_PRESETS.map((preset) => (
                         <button
                           key={preset.id}
                           type="button"
-                          onClick={() => {
-                            setMediaType("IMAGE");
-                            setMediaUrl(preset.src);
-                          }}
-                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border-2 px-2.5 py-1 text-[11px] font-bold transition ${
-                            mediaUrl === preset.src
-                              ? "border-violet-500 bg-violet-50 text-violet-700"
-                              : "border-white bg-white/80 text-slate-600 hover:bg-white"
+                          onClick={() => { setMediaType("IMAGE"); setMediaUrl(preset.src); }}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border-2 px-2.5 py-1 text-[11px] font-bold ${
+                            mediaUrl === preset.src ? "border-violet-500 bg-violet-50 text-violet-700" : "border-white bg-white/80 text-slate-600"
                           }`}
                         >
-                          <img
-                            src={preset.src}
-                            alt=""
-                            aria-hidden="true"
-                            className="h-4 w-5 rounded object-cover"
-                          />
+                          <img src={preset.src} alt="" aria-hidden="true" className="h-4 w-5 rounded object-cover" />
                           <span>{preset.label}</span>
                         </button>
                       ))}
                     </div>
-
-                    {usingDataUrlMedia && isMessaging && (
+                    {usingDataUrlMedia && isWhatsApp && (
                       <p className="flex items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-1.5 text-[11px] font-semibold text-amber-800">
                         <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                        <span>
-                          Local image previews &amp; saves in your campaign, but live WhatsApp delivery requires a public HTTPS URL.
-                        </span>
+                        <span>Meta template review requires a public HTTPS JPEG/PNG URL (not a local data URL).</span>
                       </p>
                     )}
                   </div>
                 )}
               </div>
 
-              {/* Message Body Composer */}
+              {/* Message Body Composer + AI Polish Strip */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label
-                    htmlFor="wizard-body"
-                    className="text-xs font-extrabold text-slate-900"
-                  >
+                  <label htmlFor="wizard-body" className="text-xs font-extrabold text-slate-900">
                     Message Copy
                   </label>
                   {channel === "SMS" && (
@@ -2205,81 +1294,33 @@ export function CampaignWizard({
                 <div className="overflow-hidden rounded-[24px] border-2 border-white bg-white/95 shadow-sm">
                   <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-violet-100 bg-[#FAF7FF] px-3 py-2">
                     <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        aria-label="Bold"
-                        onClick={() => applyDescriptionFormat("*", "*", "Headline")}
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-violet-100 text-violet-700 hover:bg-violet-200"
-                      >
-                        <Bold className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Italic"
-                        onClick={() => applyDescriptionFormat("_", "_", "emphasis")}
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-600 hover:bg-violet-100"
-                      >
-                        <Italic className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Strikethrough"
-                        onClick={() => applyDescriptionFormat("~", "~", "old")}
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-600 hover:bg-violet-100"
-                      >
-                        <Strikethrough className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Bullet list"
-                        onClick={() => insertToken(description && !description.endsWith("\n") ? "\n• " : "• ")}
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-600 hover:bg-violet-100"
-                      >
-                        <List className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Emoji picker"
-                        onClick={() => setEmojiOpen((v) => !v)}
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-600 hover:bg-violet-100"
-                      >
-                        <Smile className="h-3.5 w-3.5" />
-                      </button>
+                      <button type="button" aria-label="Bold" onClick={() => applyDescriptionFormat("*", "*", "Headline")} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-violet-100 text-violet-700 hover:bg-violet-200"><Bold className="h-3.5 w-3.5" /></button>
+                      <button type="button" aria-label="Italic" onClick={() => applyDescriptionFormat("_", "_", "emphasis")} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-600 hover:bg-violet-100"><Italic className="h-3.5 w-3.5" /></button>
+                      <button type="button" aria-label="Strikethrough" onClick={() => applyDescriptionFormat("~", "~", "old")} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-600 hover:bg-violet-100"><Strikethrough className="h-3.5 w-3.5" /></button>
+                      <button type="button" aria-label="Bullet list" onClick={() => insertToken(description && !description.endsWith("\n") ? "\n• " : "• ")} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-600 hover:bg-violet-100"><List className="h-3.5 w-3.5" /></button>
+                      <button type="button" aria-label="Emoji picker" onClick={() => setEmojiOpen((v) => !v)} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-600 hover:bg-violet-100"><Smile className="h-3.5 w-3.5" /></button>
                       {emojiOpen && (
                         <div className="absolute left-3 top-11 z-30 grid grid-cols-6 gap-1 rounded-2xl border border-violet-100 bg-white p-2 shadow-xl">
                           {EMOJI_PALETTE.map((em) => (
-                            <button
-                              key={em}
-                              type="button"
-                              onClick={() => {
-                                insertToken(em);
-                                setEmojiOpen(false);
-                              }}
-                              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-base hover:bg-violet-50"
-                            >
+                            <button key={em} type="button" onClick={() => { insertToken(em); setEmojiOpen(false); }} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-base hover:bg-violet-50">
                               {em}
                             </button>
                           ))}
                         </div>
                       )}
                     </div>
-
-                    {isMessaging && (
-                      <div className="flex flex-wrap items-center gap-1">
-                        {["{{first_name}}", "{{company}}", channel === "EMAIL" ? "{{email}}" : "{{phone}}"].map(
-                          (tok) => (
-                            <button
-                              key={tok}
-                              type="button"
-                              onClick={() => insertToken(tok)}
-                              className="cursor-pointer rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-violet-700 ring-1 ring-violet-200 hover:bg-violet-50"
-                            >
-                              {tok}
-                            </button>
-                          )
-                        )}
-                      </div>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1">
+                      {["{{first_name}}", "{{company}}"].map((tok) => (
+                        <button
+                          key={tok}
+                          type="button"
+                          onClick={() => insertToken(tok)}
+                          className="cursor-pointer rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-violet-700 ring-1 ring-violet-200 hover:bg-violet-50"
+                        >
+                          {tok}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <textarea
@@ -2289,14 +1330,13 @@ export function CampaignWizard({
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder={
-                      channel === "WHATSAPP"
-                        ? "*The Festive Edit ✨*\nHi {{first_name}}, enjoy early access to our limited collection!"
-                        : "Write your campaign headline and main message..."
+                      isWhatsApp
+                        ? "*Run billing faster with Apna POS ✨*\nHi {{first_name}}, start your trial today and manage inventory effortlessly!"
+                        : "Write your campaign message..."
                     }
                     className="w-full resize-y bg-transparent px-4 py-3 text-sm leading-relaxed text-slate-800 placeholder:text-slate-400 focus:outline-none"
                   />
 
-                  {/* AI Quick Rewrite / Polish Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-violet-100 bg-[#FAF7FF] px-3 py-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="inline-flex items-center gap-1 pr-1 text-[10.5px] font-extrabold text-violet-700">
@@ -2312,30 +1352,25 @@ export function CampaignWizard({
                           { id: "ADD_EMOJIS", label: "Add Emojis" },
                           { id: "PROFESSIONAL", label: "Formal" },
                         ] as const
-                      ).map((chip) => {
-                        const busy = aiRewritingStyle === chip.id;
-                        return (
-                          <button
-                            key={chip.id}
-                            type="button"
-                            disabled={aiRewritingStyle !== null || description.trim().length < 2}
-                            onClick={() => handleAiRewrite(chip.id)}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-violet-200 bg-white px-2.5 py-1 text-[10.5px] font-bold text-slate-700 transition hover:border-violet-400 hover:bg-violet-50 hover:text-violet-800 disabled:cursor-not-allowed disabled:opacity-45"
-                          >
-                            {busy && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
-                            <span>{chip.label}</span>
-                          </button>
-                        );
-                      })}
+                      ).map((chip) => (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          disabled={aiRewritingStyle !== null || description.trim().length < 2}
+                          onClick={() => handleAiRewrite(chip.id)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-violet-200 bg-white px-2.5 py-1 text-[10.5px] font-bold text-slate-700 hover:border-violet-400 hover:bg-violet-50 disabled:opacity-45"
+                        >
+                          {aiRewritingStyle === chip.id && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                          <span>{chip.label}</span>
+                        </button>
+                      ))}
                       <button
                         type="button"
                         disabled={aiRewritingStyle !== null || description.trim().length < 2}
                         onClick={() => handleAiRewrite("FRIENDLY", "HINGLISH")}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10.5px] font-bold text-amber-800 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-45"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10.5px] font-bold text-amber-800 hover:bg-amber-100 disabled:opacity-45"
                       >
-                        {aiRewritingStyle === "LANG_HINGLISH" && (
-                          <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                        )}
+                        {aiRewritingStyle === "LANG_HINGLISH" && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
                         <span>Hinglish</span>
                       </button>
                     </div>
@@ -2351,20 +1386,21 @@ export function CampaignWizard({
                     )}
                   </div>
                 </div>
+                {isWhatsApp && (
+                  <p className="text-[11px] font-medium text-slate-500">
+                    Friendly tags like <code>{"{{first_name}}"}</code> are auto-converted into Meta positional placeholders (<code>{"{{1}}"}</code>) on submission.
+                  </p>
+                )}
               </div>
 
-              {/* Footer Text */}
               <div>
-                <label
-                  htmlFor="wizard-footer"
-                  className="mb-1.5 block text-xs font-extrabold text-slate-900"
-                >
+                <label htmlFor="wizard-footer" className="mb-1.5 block text-xs font-extrabold text-slate-900">
                   Footer Text (optional)
                 </label>
                 <input
                   id="wizard-footer"
                   type="text"
-                  maxLength={120}
+                  maxLength={60}
                   value={footerText}
                   onChange={(e) => setFooterText(e.target.value)}
                   placeholder="e.g., Cielora Studio · Reply STOP to opt out"
@@ -2372,12 +1408,9 @@ export function CampaignWizard({
                 />
               </div>
 
-              {/* Interactive Action Buttons */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-slate-900">
-                    Call-to-Action Buttons (up to 3)
-                  </span>
+                  <span className="text-xs font-extrabold text-slate-900">Call-to-Action Buttons (up to 3)</span>
                   {actions.length < 3 && (
                     <button
                       type="button"
@@ -2389,40 +1422,26 @@ export function CampaignWizard({
                     </button>
                   )}
                 </div>
-
                 <div className="space-y-2.5">
                   {actions.map((act) => {
-                    const meta =
-                      ACTION_TYPE_OPTIONS.find((o) => o.value === act.type) ??
-                      ACTION_TYPE_OPTIONS[0];
+                    const meta = ACTION_TYPE_OPTIONS.find((o) => o.value === act.type) ?? ACTION_TYPE_OPTIONS[0];
                     return (
-                      <div
-                        key={act.id}
-                        className="jelly-card-violet space-y-2 rounded-[22px] p-3"
-                      >
+                      <div key={act.id} className="jelly-card-violet space-y-2 rounded-[22px] p-3">
                         <div className="flex flex-wrap items-center gap-2">
                           <select
                             value={act.type}
-                            onChange={(e) =>
-                              handleUpdateAction(act.id, {
-                                type: e.target.value as ActionTypeValue,
-                              })
-                            }
+                            onChange={(e) => handleUpdateAction(act.id, { type: e.target.value as ActionTypeValue })}
                             className="jelly-input rounded-xl px-3 py-2 text-xs"
                           >
                             {ACTION_TYPE_OPTIONS.map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                              </option>
+                              <option key={opt.value} value={opt.value}>{opt.label}</option>
                             ))}
                           </select>
                           <input
                             type="text"
-                            maxLength={40}
+                            maxLength={25}
                             value={act.label}
-                            onChange={(e) =>
-                              handleUpdateAction(act.id, { label: e.target.value })
-                            }
+                            onChange={(e) => handleUpdateAction(act.id, { label: e.target.value })}
                             placeholder={meta.placeholder}
                             className="jelly-input min-w-[140px] flex-1 rounded-xl px-3 py-2 text-xs"
                           />
@@ -2437,19 +1456,11 @@ export function CampaignWizard({
                         </div>
                         {act.type !== "QUICK_REPLY" && (
                           <div className="flex items-center gap-2 pl-1">
-                            {act.type === "VISIT_WEBSITE" ? (
-                              <Globe className="h-3.5 w-3.5 shrink-0 text-violet-500" />
-                            ) : act.type === "CALL_PHONE" ? (
-                              <Phone className="h-3.5 w-3.5 shrink-0 text-violet-500" />
-                            ) : (
-                              <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-violet-500" />
-                            )}
+                            {act.type === "VISIT_WEBSITE" ? <Globe className="h-3.5 w-3.5 shrink-0 text-violet-500" /> : act.type === "CALL_PHONE" ? <Phone className="h-3.5 w-3.5 shrink-0 text-violet-500" /> : <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-violet-500" />}
                             <input
                               type="text"
                               value={act.url}
-                              onChange={(e) =>
-                                handleUpdateAction(act.id, { url: e.target.value })
-                              }
+                              onChange={(e) => handleUpdateAction(act.id, { url: e.target.value })}
                               placeholder={meta.targetPlaceholder}
                               className="jelly-input w-full rounded-xl px-3 py-1.5 text-xs"
                             />
@@ -2463,26 +1474,26 @@ export function CampaignWizard({
             </div>
           )}
 
-          {/* STEP 4: SCHEDULE & LAUNCH */}
-          {step === 4 && (
+          {/* STEP 3: REVIEW & SUBMIT TO META */}
+          {step === 3 && (
             <div className="jelly-surface space-y-5 p-5 sm:p-7">
               <div>
                 <h2 className="jelly-text-display text-xl text-slate-900">
-                  Review &amp; Launch
+                  {isWhatsApp ? "Submit to Meta Message Templates" : "Review & Save Campaign"}
                 </h2>
                 <p className="text-xs font-medium text-slate-600">
-                  Verify readiness before saving, scheduling, or sending live to your audience.
+                  {isWhatsApp
+                    ? "We do not ask who to send to yet! First submit your template for Meta review. Once Approved, click Send Campaign to choose a WhatsApp channel, enter numbers / CRM / groups, and pay per delivered message from your Wallet."
+                    : "Verify your campaign summary before activating or saving as draft."}
                 </p>
               </div>
 
-              {/* Pre-flight Checklist */}
+              {/* Approval Checklist */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {readinessItems.map((item) => (
                   <div
                     key={item.label}
-                    className={`flex items-start gap-3 rounded-[22px] p-4 ${
-                      item.ok ? "jelly-card-mint" : "jelly-card-amber"
-                    }`}
+                    className={`flex items-start gap-3 rounded-[22px] p-4 ${item.ok ? "jelly-card-mint" : "jelly-card-amber"}`}
                   >
                     {item.ok ? (
                       <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
@@ -2490,18 +1501,11 @@ export function CampaignWizard({
                       <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
                     )}
                     <div className="min-w-0">
-                      <div className="text-xs font-extrabold text-slate-900">
-                        {item.label}
-                      </div>
-                      <div className="mt-0.5 text-[11px] font-medium text-slate-700">
-                        {item.detail}
-                      </div>
+                      <div className="text-xs font-extrabold text-slate-900">{item.label}</div>
+                      <div className="mt-0.5 text-[11px] font-medium text-slate-700">{item.detail}</div>
                       {!item.ok && item.href && (
-                        <Link
-                          href={item.href}
-                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 underline"
-                        >
-                          <span>Configure sender</span>
+                        <Link href={item.href} className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 underline">
+                          <span>Open Setup</span>
                           <ExternalLink className="h-3 w-3" />
                         </Link>
                       )}
@@ -2513,171 +1517,67 @@ export function CampaignWizard({
               {/* Summary Strip */}
               <div className="jelly-card-violet grid grid-cols-2 gap-3 rounded-[24px] p-4 text-xs sm:grid-cols-4">
                 <div>
-                  <span className="text-[10.5px] font-bold uppercase text-violet-600">
-                    Channel
-                  </span>
-                  <div className="mt-1 font-extrabold text-slate-900">
-                    {CHANNEL_LABEL_MAP[channel]}
-                  </div>
+                  <span className="text-[10.5px] font-bold uppercase text-violet-600">Channel</span>
+                  <div className="mt-1 font-extrabold text-slate-900">{CHANNEL_LABEL_MAP[channel]}</div>
                 </div>
                 <div>
-                  <span className="text-[10.5px] font-bold uppercase text-violet-600">
-                    Goal
-                  </span>
-                  <div className="mt-1 font-extrabold text-slate-900">
-                    {type.charAt(0) + type.slice(1).toLowerCase()}
-                  </div>
+                  <span className="text-[10.5px] font-bold uppercase text-violet-600">Goal</span>
+                  <div className="mt-1 font-extrabold text-slate-900">{type.charAt(0) + type.slice(1).toLowerCase()}</div>
                 </div>
-                <div>
-                  <span className="text-[10.5px] font-bold uppercase text-violet-600">
-                    Audience
-                  </span>
-                  <div className="mt-1 font-extrabold text-slate-900">
-                    {isMessaging
-                      ? `${AUDIENCE_FILTER_LABEL[audienceFilter]} (${audiencePreview?.recipientCount ?? 0})`
-                      : "Studio Linked"}
+                {isWhatsApp ? (
+                  <div>
+                    <span className="text-[10.5px] font-bold uppercase text-violet-600">Template</span>
+                    <div className="mt-1 truncate font-mono font-extrabold text-slate-900">{derivedTemplateSlug}</div>
                   </div>
-                </div>
+                ) : (
+                  <div>
+                    <span className="text-[10.5px] font-bold uppercase text-violet-600">Buttons</span>
+                    <div className="mt-1 font-extrabold text-slate-900">{actions.filter((a) => a.label.trim()).length} CTA</div>
+                  </div>
+                )}
                 <div>
-                  <span className="text-[10.5px] font-bold uppercase text-violet-600">
-                    Budget
-                  </span>
+                  <span className="text-[10.5px] font-bold uppercase text-violet-600">Budget</span>
                   <div className="mt-1 font-extrabold text-slate-900">
                     {formatCurrency(budgetMinorPreview, user.currency, user.locale)}
                   </div>
                 </div>
               </div>
 
-              {/* Delivery Timing Cards */}
-              <div className="space-y-3">
-                <div className="text-xs font-extrabold uppercase tracking-wider text-violet-700">
-                  When should this launch?
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  {(
-                    [
-                      {
-                        id: "SEND_NOW" as LaunchMode,
-                        title: isMessaging ? "Send Now" : "Activate Now",
-                        desc: isMessaging
-                          ? "Starts dispatching immediately"
-                          : "Marks campaign active today",
-                        Icon: Rocket,
-                        cls: "jelly-card-mint",
-                      },
-                      {
-                        id: "SCHEDULE" as LaunchMode,
-                        title: "Schedule Later",
-                        desc: `Pick date & time (${user.timezone})`,
-                        Icon: CalendarClock,
-                        cls: "jelly-card-amber",
-                      },
-                      {
-                        id: "DRAFT" as LaunchMode,
-                        title: "Save as Draft",
-                        desc: "Finish & launch anytime later",
-                        Icon: FileText,
-                        cls: "jelly-card-violet",
-                      },
-                    ]
-                  ).map((opt) => {
-                    const selected = launchMode === opt.id;
-                    const Icon = opt.Icon;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setLaunchMode(opt.id)}
-                        className={`flex cursor-pointer flex-col gap-2 rounded-[24px] p-4 text-left transition ${
-                          selected
-                            ? `${opt.cls} ring-3 ring-violet-600/80 -translate-y-0.5`
-                            : `${opt.cls} opacity-75 hover:opacity-100`
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <Icon className="h-5 w-5 text-violet-700" />
-                          {selected && (
-                            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-violet-600 text-white">
-                              <Check className="h-3 w-3" strokeWidth={3} />
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs font-extrabold text-slate-900">
-                          {opt.title}
-                        </div>
-                        <div className="text-[11px] text-slate-600">
-                          {opt.desc}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Schedule Date/Time Controls */}
-              {launchMode === "SCHEDULE" && (
-                <div className="jelly-card-amber grid grid-cols-1 gap-3 rounded-[24px] p-4 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="wizard-schedule-date"
-                      className="mb-1 block text-xs font-extrabold text-slate-900"
-                    >
-                      Date ({user.timezone})
-                    </label>
-                    <input
-                      id="wizard-schedule-date"
-                      type="date"
-                      value={scheduleDate}
-                      onChange={(e) => setScheduleDate(e.target.value)}
-                      className="jelly-input w-full rounded-xl px-3.5 py-2 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="wizard-schedule-time"
-                      className="mb-1 block text-xs font-extrabold text-slate-900"
-                    >
-                      Time ({user.timezone})
-                    </label>
-                    <input
-                      id="wizard-schedule-time"
-                      type="time"
-                      value={scheduleTime}
-                      onChange={(e) => setScheduleTime(e.target.value)}
-                      className="jelly-input w-full rounded-xl px-3.5 py-2 text-xs"
-                    />
+              {isWhatsApp && (
+                <div className="jelly-dark-berry flex flex-wrap items-center gap-3 rounded-[24px] p-4 text-white">
+                  <ShieldCheck className="h-8 w-8 shrink-0 text-emerald-300" />
+                  <div className="min-w-0 flex-1 text-xs">
+                    <div className="font-extrabold">What happens next?</div>
+                    <p className="mt-0.5 text-violet-100">
+                      1. Submitted straight to <strong>Meta Message Templates</strong> (<code>PENDING</code>). · 2. Refresh status anytime on your Campaigns hub. · 3. Once <strong>APPROVED</strong>, click <strong>Send Campaign</strong> to pick WhatsApp Cloud API or QR Phone, choose Numbers / CRM / Groups, and pay per delivered message via Wallet.
+                    </p>
                   </div>
                 </div>
               )}
 
-              {/* Anti-ban throttle pacing for QR phone */}
-              {channel === "WHATSAPP" &&
-                providerMode === "QR_DEVICE" &&
-                launchMode !== "DRAFT" && (
-                  <div className="jelly-card-sky flex flex-wrap items-center justify-between gap-3 rounded-[24px] p-4">
-                    <div>
-                      <div className="text-xs font-extrabold text-slate-900">
-                        Safe QR Sending Pace
-                      </div>
-                      <div className="text-[11px] text-slate-600">
-                        Adds a gentle delay between messages to protect your WhatsApp number.
-                      </div>
-                    </div>
-                    <select
-                      value={qrDelayMs}
-                      onChange={(e) => setQrDelayMs(Number(e.target.value))}
-                      className="jelly-input rounded-full px-3.5 py-2 text-xs"
-                    >
-                      <option value={1500}>Balanced (1.5s delay)</option>
-                      <option value={2500}>Safe (2.5s delay)</option>
-                      <option value={4000}>Extra Careful (4s delay)</option>
-                    </select>
+              {isSocial && (
+                <label className="jelly-card-rose flex cursor-pointer items-center justify-between gap-3 rounded-[22px] p-4 text-xs">
+                  <div>
+                    <div className="font-extrabold text-slate-900">Also queue draft in Social Content Studio</div>
+                    <div className="text-slate-600">Creates a matching post ready to schedule on Instagram/Facebook/LinkedIn.</div>
                   </div>
-                )}
+                  <input type="checkbox" checked={createLinkedSocialPost} onChange={(e) => setCreateLinkedSocialPost(e.target.checked)} className="h-5 w-5 accent-fuchsia-600" />
+                </label>
+              )}
+
+              {isAd && (
+                <label className="jelly-card-amber flex cursor-pointer items-center justify-between gap-3 rounded-[22px] p-4 text-xs">
+                  <div>
+                    <div className="font-extrabold text-slate-900">Also create Track-Only Ad in Ads Manager</div>
+                    <div className="text-slate-600">Zero charge — ready to connect spend when you launch.</div>
+                  </div>
+                  <input type="checkbox" checked={createLinkedAd} onChange={(e) => setCreateLinkedAd(e.target.checked)} className="h-5 w-5 accent-amber-600" />
+                </label>
+              )}
             </div>
           )}
 
-          {/* Wizard Navigation Footer */}
+          {/* Footer Navigation */}
           <div className="jelly-surface flex flex-wrap items-center justify-between gap-3 px-5 py-4">
             <button
               type="button"
@@ -2689,7 +1589,7 @@ export function CampaignWizard({
             </button>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              {step < 4 ? (
+              {step < 3 ? (
                 <button
                   type="button"
                   onClick={() => goToStep((step + 1) as WizardStep)}
@@ -2699,61 +1599,58 @@ export function CampaignWizard({
                   <ArrowRight className="h-4 w-4" />
                 </button>
               ) : (
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => handleSubmit(launchMode)}
-                  className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-7 py-2.5 text-xs sm:text-sm disabled:opacity-60 ${
-                    launchMode === "SEND_NOW"
-                      ? "jelly-pill-mint"
-                      : "jelly-btn-violet"
-                  }`}
-                >
-                  {saving ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : launchMode === "SEND_NOW" ? (
-                    <Send className="h-4 w-4" />
-                  ) : launchMode === "SCHEDULE" ? (
-                    <CalendarClock className="h-4 w-4" />
-                  ) : (
-                    <Save className="h-4 w-4" />
-                  )}
-                  <span>
-                    {saving
-                      ? "Processing..."
-                      : launchMode === "SEND_NOW"
-                        ? isMessaging
-                          ? "Launch & Send Now"
-                          : "Activate Campaign"
-                        : launchMode === "SCHEDULE"
-                          ? "Schedule Campaign"
-                          : "Save Draft"}
-                  </span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleSubmit("DRAFT")}
+                    className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-5 py-2.5 text-xs disabled:opacity-60"
+                  >
+                    <FileText className="h-4 w-4 text-violet-600" />
+                    <span>Save Draft</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleSubmit(isWhatsApp ? "SUBMIT_META" : "DRAFT")}
+                    className="jelly-pill-mint inline-flex cursor-pointer items-center gap-2 rounded-full px-7 py-2.5 text-xs sm:text-sm disabled:opacity-60"
+                  >
+                    {saving && savingMode === "SUBMIT_META" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Rocket className="h-4 w-4" />
+                    )}
+                    <span>
+                      {isWhatsApp
+                        ? saving
+                          ? "Submitting to Meta..."
+                          : "Submit to Meta for Approval"
+                        : saving
+                          ? "Saving..."
+                          : "Save Campaign"}
+                    </span>
+                  </button>
+                </>
               )}
             </div>
           </div>
         </div>
 
-        {/* Sticky Live Adaptive Phone Preview (Desktop) */}
+        {/* Sticky Live Preview */}
         <div className="hidden xl:sticky xl:top-6 xl:col-span-4 xl:block">
           <div className="jelly-card-violet rounded-[32px] p-5">
             <div className="mb-3 flex items-center justify-between">
               <div>
-                <h2 className="jelly-text-display text-lg text-[#1E103D]">
-                  Live Preview
-                </h2>
+                <h2 className="jelly-text-display text-lg text-[#1E103D]">Live Preview</h2>
                 <p className="text-[11px] font-semibold text-slate-600">
-                  {sampleRecipient
-                    ? `Personalized as ${sampleRecipient.name}`
-                    : "Adapts to chosen channel"}
+                  {isWhatsApp ? `Template: ${derivedTemplateSlug}` : CHANNEL_LABEL_MAP[channel]}
                 </p>
               </div>
               <span className="rounded-full border border-white bg-white/90 px-2.5 py-1 text-[10.5px] font-bold text-violet-700 shadow-2xs">
                 {CHANNEL_LABEL_MAP[channel]}
               </span>
             </div>
-
             <CampaignPreviewPhone
               workspaceName={user.workspaceName}
               channel={channel}
@@ -2767,8 +1664,7 @@ export function CampaignWizard({
               actions={actions}
               locale={user.locale}
               timezone={user.timezone}
-              sampleRecipient={sampleRecipient}
-              templateName={channel === "WHATSAPP" ? templateName || null : null}
+              templateName={isWhatsApp ? derivedTemplateSlug : null}
             />
           </div>
         </div>
@@ -2777,20 +1673,11 @@ export function CampaignWizard({
       {/* Mobile Preview Drawer */}
       {mobilePreviewOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 xl:hidden">
-          <div
-            className="fixed inset-0 bg-slate-950/55 backdrop-blur-xs"
-            onClick={() => setMobilePreviewOpen(false)}
-          />
+          <div className="fixed inset-0 bg-slate-950/55 backdrop-blur-xs" onClick={() => setMobilePreviewOpen(false)} />
           <div className="jelly-card-violet relative z-10 max-h-[92vh] w-full max-w-sm overflow-y-auto rounded-[30px] p-4 shadow-2xl">
             <div className="mb-3 flex items-center justify-between">
-              <span className="jelly-text-display text-lg text-slate-900">
-                Live Preview
-              </span>
-              <button
-                type="button"
-                onClick={() => setMobilePreviewOpen(false)}
-                className="jelly-btn-icon rounded-full p-1.5 text-slate-700"
-              >
+              <span className="jelly-text-display text-lg text-slate-900">Live Preview</span>
+              <button type="button" onClick={() => setMobilePreviewOpen(false)} className="jelly-btn-icon rounded-full p-1.5 text-slate-700">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -2807,8 +1694,7 @@ export function CampaignWizard({
               actions={actions}
               locale={user.locale}
               timezone={user.timezone}
-              sampleRecipient={sampleRecipient}
-              templateName={channel === "WHATSAPP" ? templateName || null : null}
+              templateName={isWhatsApp ? derivedTemplateSlug : null}
             />
           </div>
         </div>

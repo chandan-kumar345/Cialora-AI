@@ -26,6 +26,7 @@ import {
   Sparkles,
   Target,
   Users,
+  Wallet,
   X,
   Zap,
 } from "lucide-react";
@@ -70,6 +71,7 @@ const OVERVIEW_ITEMS = [
   },
   { href: "/ads", label: "Ads Manager", icon: Target },
   { href: "/messaging", label: "Bulk Messaging", icon: MessageSquare },
+  { href: "/wallet", label: "Wallet", icon: Wallet },
   { href: "/leads", label: "Leads CRM", icon: Users },
   { href: "/quotes", label: "Quotes & Invoices", icon: FileText },
   { href: "/automation", label: "Automation", icon: Zap },

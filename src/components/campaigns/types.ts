@@ -52,6 +52,9 @@ export interface CampaignBroadcastSummary {
   invalidCount?: number;
   duplicateCount?: number;
   lastError?: string | null;
+  isTemplateRecord?: boolean;
+  chargedUnitRateCents?: number;
+  totalChargedCents?: number;
   recipientCount: number;
   deliveredCount: number;
   failedCount: number;
@@ -59,6 +62,19 @@ export interface CampaignBroadcastSummary {
   scheduledAt: string | null;
   sentAt: string | null;
   createdAt?: string;
+}
+
+export interface CampaignMetaTemplateInfo {
+  id: string | null;
+  name: string;
+  language: string;
+  category: string;
+  status: string;
+  rejectionReason: string | null;
+  hasImageHeader: boolean;
+  variableCount: number;
+  submittedAt: string | null;
+  lastCheckedAt: string | null;
 }
 
 export interface CampaignLeadSummary {
@@ -109,12 +125,15 @@ export interface CampaignHubItem {
   updatedAt?: string;
   broadcastCount?: number;
   linkedLeadsCount?: number;
+  totalChargedCents?: number;
+  metaTemplate?: CampaignMetaTemplateInfo | null;
   latestBroadcast?: CampaignBroadcastSummary | null;
 }
 
 export interface CampaignDetailRecord extends CampaignHubItem {
   metricsDaily: CampaignDailyMetric[];
   bulkMessages: CampaignBroadcastSummary[];
+  sendRuns?: CampaignBroadcastSummary[];
   leads: CampaignLeadSummary[];
 }
 
@@ -536,6 +555,69 @@ export function convertLocalDateTimeToIso(
   } catch {
     return new Date(utcGuess).toISOString();
   }
+}
+
+export const WHATSAPP_TEMPLATE_LANGUAGES = [
+  { code: "en_US", label: "English (US)" },
+  { code: "en", label: "English (Global)" },
+  { code: "hi", label: "Hindi (हिंदी)" },
+  { code: "es", label: "Spanish" },
+  { code: "pt_BR", label: "Portuguese (BR)" },
+  { code: "ar", label: "Arabic" },
+];
+
+export const META_STATUS_BADGE: Record<
+  string,
+  { label: string; cls: string; dot: string }
+> = {
+  NOT_SUBMITTED: {
+    label: "Not Submitted",
+    cls: "bg-slate-100 text-slate-600 border-slate-200",
+    dot: "bg-slate-400",
+  },
+  PENDING: {
+    label: "Pending Meta Review",
+    cls: "bg-amber-100 text-amber-800 border-amber-200",
+    dot: "bg-amber-500",
+  },
+  IN_APPEAL: {
+    label: "In Appeal",
+    cls: "bg-amber-100 text-amber-800 border-amber-200",
+    dot: "bg-amber-500",
+  },
+  APPROVED: {
+    label: "Meta Approved",
+    cls: "bg-emerald-100 text-emerald-800 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
+  REJECTED: {
+    label: "Rejected by Meta",
+    cls: "bg-rose-100 text-rose-700 border-rose-200",
+    dot: "bg-rose-500",
+  },
+  PAUSED: {
+    label: "Meta Paused",
+    cls: "bg-orange-100 text-orange-800 border-orange-200",
+    dot: "bg-orange-500",
+  },
+  DISABLED: {
+    label: "Meta Disabled",
+    cls: "bg-rose-100 text-rose-700 border-rose-200",
+    dot: "bg-rose-500",
+  },
+  SUBMIT_ERROR: {
+    label: "Submission Failed",
+    cls: "bg-rose-100 text-rose-700 border-rose-200",
+    dot: "bg-rose-500",
+  },
+};
+
+export function slugifyTemplateLabel(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 60);
 }
 
 export function isoToLocalDateTimeInputs(
