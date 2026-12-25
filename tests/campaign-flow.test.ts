@@ -113,23 +113,131 @@ describe("Campaign 4-Step Wizard Launch, Lifecycle & Isolation Tests", () => {
     cookieB = resB.cookies.get(SESSION_COOKIE_NAME)?.value ?? "";
   });
 
-  it("generates structured campaign copy via ai-copy endpoint", async () => {
-    const res = await aiCopyRoute(
-      makeReq("http://localhost:3000/api/campaigns/ai-copy", {
-        method: "POST",
-        cookie: cookieA,
-        body: {
-          name: "Festive Drop",
-          channel: "WHATSAPP",
-          type: "PROMOTIONAL",
-          prompt: "Weekend festive collection launch",
-        },
-      })
-    );
-    assert.equal(res.status, 200);
-    const json = await res.json();
-    assert.ok(typeof json.description === "string" && json.description.length > 10);
-    assert.ok(typeof json.ctaLabel === "string" && json.ctaLabel.length > 0);
+  it("returns honest 503 when GEMINI_API_KEY is missing and parses 3 Gemini variants + rewrite when configured", async () => {
+    const prevKey = process.env.GEMINI_API_KEY;
+    const prevFetch = globalThis.fetch;
+    try {
+      delete process.env.GEMINI_API_KEY;
+      const missingRes = await aiCopyRoute(
+        makeReq("http://localhost:3000/api/campaigns/ai-copy", {
+          method: "POST",
+          cookie: cookieA,
+          body: {
+            mode: "GENERATE",
+            name: "Apna POS",
+            channel: "WHATSAPP",
+            type: "PROMOTIONAL",
+            prompt: "download apna poss and get 7 days free trial",
+          },
+        })
+      );
+      assert.equal(missingRes.status, 503);
+
+      process.env.GEMINI_API_KEY = "test-gemini-key";
+      let capturedUrl = "";
+      globalThis.fetch = async (url) => {
+        capturedUrl = String(url);
+        return new Response(
+          JSON.stringify({
+            output_text: JSON.stringify({
+              variants: [
+                {
+                  angle: "Benefit-Led",
+                  subject: "",
+                  description: "*Run billing faster with Apna POS*\nHi {{first_name}}, start your trial today.",
+                  footerText: "Maya Studio",
+                  ctaLabel: "Start Free Trial",
+                },
+                {
+                  angle: "Short & Punchy",
+                  subject: "",
+                  description: "Hi {{first_name}}, simplify billing with Apna POS. Try it now!",
+                  footerText: "Maya Studio",
+                  ctaLabel: "Download Now",
+                },
+                {
+                  angle: "Direct & Friendly",
+                  subject: "",
+                  description: "Hey {{first_name}}, ready to upgrade your store billing? Check out Apna POS.",
+                  footerText: "Maya Studio",
+                  ctaLabel: "Explore Apna POS",
+                },
+              ],
+            }),
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      };
+
+      const genRes = await aiCopyRoute(
+        makeReq("http://localhost:3000/api/campaigns/ai-copy", {
+          method: "POST",
+          cookie: cookieA,
+          body: {
+            mode: "GENERATE",
+            name: "Apna POS",
+            channel: "WHATSAPP",
+            type: "PROMOTIONAL",
+            tone: "PROMOTIONAL",
+            language: "ENGLISH",
+            prompt: "download apna poss and get 7 days free trial",
+          },
+        })
+      );
+      assert.equal(genRes.status, 200);
+      assert.ok(capturedUrl.includes("/v1beta/interactions"));
+      const genJson = await genRes.json();
+      assert.equal(genJson.source, "gemini");
+      assert.equal(genJson.variants.length, 3);
+      assert.equal(genJson.variants[0].ctaLabel, "Start Free Trial");
+
+      // Rewrite mode check
+      globalThis.fetch = async () =>
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        angle: "Shorter",
+                        subject: "",
+                        description: "Hi {{first_name}}, try Apna POS today!",
+                        footerText: "Maya Studio",
+                        ctaLabel: "Try Now",
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+
+      const rewriteRes = await aiCopyRoute(
+        makeReq("http://localhost:3000/api/campaigns/ai-copy", {
+          method: "POST",
+          cookie: cookieA,
+          body: {
+            mode: "REWRITE",
+            channel: "WHATSAPP",
+            type: "PROMOTIONAL",
+            rewriteStyle: "SHORTER",
+            currentText: "Hi {{first_name}}, please download Apna POS and try it out today.",
+          },
+        })
+      );
+      assert.equal(rewriteRes.status, 200);
+      const rwJson = await rewriteRes.json();
+      assert.equal(rwJson.source, "gemini");
+      assert.equal(rwJson.description, "Hi {{first_name}}, try Apna POS today!");
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = prevKey;
+    }
   });
 
   it("saves a draft WhatsApp campaign with linked BulkMessage and custom CSV audience", async () => {

@@ -30,6 +30,7 @@ import {
   Sparkles,
   Strikethrough,
   Trash2,
+  Undo2,
   UploadCloud,
   Users,
   Wand2,
@@ -217,10 +218,34 @@ export function CampaignWizard({
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
 
-  // Inline AI Copy helper
+  // Inline AI Copywriter & Rewrite state
   const [aiPrompt, setAiPrompt] = useState("");
+  const [aiTone, setAiTone] = useState<
+    "FRIENDLY" | "PROMOTIONAL" | "URGENT" | "PROFESSIONAL" | "CASUAL" | "LUXURY"
+  >("PROMOTIONAL");
+  const [aiLanguage, setAiLanguage] = useState<"ENGLISH" | "HINGLISH" | "HINDI">(
+    "ENGLISH"
+  );
   const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiRewritingStyle, setAiRewritingStyle] = useState<string | null>(null);
   const [aiBadge, setAiBadge] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiVariants, setAiVariants] = useState<
+    Array<{
+      angle: string;
+      subject: string;
+      description: string;
+      footerText: string;
+      ctaLabel: string;
+    }>
+  >([]);
+  const [activeVariantIdx, setActiveVariantIdx] = useState<number>(0);
+  const [undoSnapshot, setUndoSnapshot] = useState<{
+    subject: string;
+    description: string;
+    footerText: string;
+    ctaLabel: string;
+  } | null>(null);
 
   // Step 4: Schedule & Launch
   const defaultSched = useMemo(
@@ -598,45 +623,172 @@ export function CampaignWizard({
     e.target.value = "";
   };
 
+  const applyAiVariant = (
+    variant: {
+      angle: string;
+      subject: string;
+      description: string;
+      footerText: string;
+      ctaLabel: string;
+    },
+    idx: number,
+    saveUndo = true
+  ) => {
+    if (saveUndo && (description.trim() || subject.trim())) {
+      setUndoSnapshot({
+        subject,
+        description,
+        footerText,
+        ctaLabel: actions[0]?.label ?? "",
+      });
+    }
+    if (variant.subject && channel === "EMAIL") setSubject(variant.subject);
+    if (variant.description) setDescription(variant.description);
+    if (variant.footerText) setFooterText(variant.footerText);
+    if (variant.ctaLabel) {
+      setActions((prev) => {
+        const next = [...prev];
+        if (next.length === 0) {
+          return [
+            {
+              id: "action-ai",
+              type: "VISIT_WEBSITE",
+              label: variant.ctaLabel,
+              url: "",
+            },
+          ];
+        }
+        next[0] = { ...next[0], label: variant.ctaLabel };
+        return next;
+      });
+    }
+    setActiveVariantIdx(idx);
+  };
+
   const handleGenerateAiCopy = async () => {
-    const prompt = aiPrompt.trim() || `${name.trim() || "Special campaign"} for ${CHANNEL_LABEL_MAP[channel]}`;
+    const prompt =
+      aiPrompt.trim() ||
+      `${name.trim() || "Special campaign"} for ${CHANNEL_LABEL_MAP[channel]}`;
     setAiGenerating(true);
-    setError(null);
+    setAiError(null);
+    setAiBadge(null);
     try {
       const res = await fetch("/api/campaigns/ai-copy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          mode: "GENERATE",
           name: name.trim(),
           channel,
           type,
           prompt,
+          tone: aiTone,
+          language: aiLanguage,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Could not generate copy.");
+        setAiError(data.error ?? "Could not generate AI copy.");
         return;
       }
-      if (data.subject && channel === "EMAIL") setSubject(data.subject);
-      if (data.description) setDescription(data.description);
-      if (data.footerText) setFooterText(data.footerText);
-      if (data.ctaLabel) {
-        setActions((prev) => {
-          const next = [...prev];
-          if (next.length === 0) {
-            return [{ id: "action-ai", type: "VISIT_WEBSITE", label: data.ctaLabel, url: "" }];
-          }
-          next[0] = { ...next[0], label: data.ctaLabel };
-          return next;
-        });
-      }
-      setAiBadge(data.source === "gemini" ? "Drafted with Gemini AI" : "Drafted smart copy");
+      const list = Array.isArray(data.variants) && data.variants.length > 0
+        ? (data.variants as typeof aiVariants)
+        : [
+            {
+              angle: data.angle || "Draft",
+              subject: data.subject || "",
+              description: data.description || "",
+              footerText: data.footerText || "",
+              ctaLabel: data.ctaLabel || "",
+            },
+          ];
+      setAiVariants(list);
+      applyAiVariant(list[0], 0, true);
+      setAiBadge(
+        data.model ? `Gemini AI · ${data.model}` : "Drafted with Gemini AI"
+      );
     } catch {
-      setError("Network error while drafting campaign copy.");
+      setAiError("Network error while contacting Gemini AI.");
     } finally {
       setAiGenerating(false);
     }
+  };
+
+  const handleAiRewrite = async (
+    rewriteStyle:
+      | "FIX_GRAMMAR"
+      | "SHORTER"
+      | "PERSUASIVE"
+      | "FRIENDLY"
+      | "URGENT"
+      | "ADD_EMOJIS"
+      | "EXPAND"
+      | "PROFESSIONAL",
+    languageOverride?: "ENGLISH" | "HINGLISH" | "HINDI"
+  ) => {
+    if (description.trim().length < 2) {
+      setAiError("Write or generate some text first before polishing.");
+      return;
+    }
+    setAiRewritingStyle(languageOverride ? `LANG_${languageOverride}` : rewriteStyle);
+    setAiError(null);
+    try {
+      const res = await fetch("/api/campaigns/ai-copy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "REWRITE",
+          name: name.trim(),
+          channel,
+          type,
+          tone: aiTone,
+          language: languageOverride ?? aiLanguage,
+          rewriteStyle,
+          currentSubject: subject,
+          currentText: description,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAiError(data.error ?? "AI polish failed. Please try again.");
+        return;
+      }
+      applyAiVariant(
+        {
+          angle: data.angle || "Polished",
+          subject: data.subject || subject,
+          description: data.description || description,
+          footerText: data.footerText || footerText,
+          ctaLabel: data.ctaLabel || actions[0]?.label || "",
+        },
+        0,
+        true
+      );
+      if (languageOverride) setAiLanguage(languageOverride);
+      setAiBadge(
+        data.model ? `Polished · ${data.model}` : "Polished with Gemini AI"
+      );
+    } catch {
+      setAiError("Network error while polishing text.");
+    } finally {
+      setAiRewritingStyle(null);
+    }
+  };
+
+  const handleUndoAi = () => {
+    if (!undoSnapshot) return;
+    setSubject(undoSnapshot.subject);
+    setDescription(undoSnapshot.description);
+    setFooterText(undoSnapshot.footerText);
+    if (undoSnapshot.ctaLabel) {
+      setActions((prev) => {
+        if (prev.length === 0) return prev;
+        const next = [...prev];
+        next[0] = { ...next[0], label: undoSnapshot.ctaLabel };
+        return next;
+      });
+    }
+    setUndoSnapshot(null);
   };
 
   const handleAddAction = () => {
@@ -1598,43 +1750,166 @@ export function CampaignWizard({
           {/* STEP 3: CREATIVE & COPY */}
           {step === 3 && (
             <div className="jelly-surface space-y-5 p-5 sm:p-7">
-              {/* Inline AI Copy Generator Bar */}
-              <div className="jelly-dark-berry rounded-[26px] p-4 text-white">
+              {/* Inline AI Copywriter Card */}
+              <div className="jelly-dark-berry space-y-3 rounded-[26px] p-4 sm:p-5 text-white">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Wand2 className="h-4 w-4 text-amber-300" />
-                    <span className="jelly-text-display text-base">
-                      Draft Copy with Cielora AI
+                    <span className="jelly-text-display text-base sm:text-lg">
+                      Write Campaign Text with Cielora AI
                     </span>
                   </div>
                   {aiBadge && (
-                    <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-200">
+                    <span className="rounded-full border border-emerald-300/40 bg-emerald-400/20 px-3 py-0.5 text-[10.5px] font-bold text-emerald-100">
                       {aiBadge}
                     </span>
                   )}
                 </div>
-                <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+
+                {/* Prompt row */}
+                <div className="flex flex-col gap-2.5 sm:flex-row">
                   <input
                     type="text"
                     value={aiPrompt}
                     onChange={(e) => setAiPrompt(e.target.value)}
-                    placeholder="e.g., Weekend 20% festive sale on gold jewellery, ends Sunday"
-                    className="jelly-input-dark flex-1 rounded-full px-4 py-2 text-xs placeholder:text-violet-200/80"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        if (!aiGenerating) handleGenerateAiCopy();
+                      }
+                    }}
+                    placeholder="Describe your offer in plain words, e.g. Download Apna POS and get 7 days free trial"
+                    className="jelly-input-dark flex-1 rounded-full px-4 py-2.5 text-xs placeholder:text-violet-200/80"
                   />
                   <button
                     type="button"
                     disabled={aiGenerating}
                     onClick={handleGenerateAiCopy}
-                    className="jelly-pill-mint inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-5 py-2 text-xs disabled:opacity-60"
+                    className="jelly-pill-mint inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-5 py-2.5 text-xs whitespace-nowrap disabled:opacity-60"
                   >
                     {aiGenerating ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
                       <Sparkles className="h-3.5 w-3.5" />
                     )}
-                    <span>Generate Copy</span>
+                    <span>{aiGenerating ? "Writing..." : "Generate 3 Texts"}</span>
                   </button>
                 </div>
+
+                {/* Tone & Language controls */}
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wide text-violet-200">
+                    Tone:
+                  </span>
+                  {(
+                    [
+                      { id: "PROMOTIONAL", label: "Promo" },
+                      { id: "FRIENDLY", label: "Friendly" },
+                      { id: "URGENT", label: "Urgent" },
+                      { id: "PROFESSIONAL", label: "Pro" },
+                      { id: "CASUAL", label: "Casual" },
+                      { id: "LUXURY", label: "Luxury" },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setAiTone(t.id)}
+                      className={`cursor-pointer rounded-full px-2.5 py-1 text-[10.5px] font-bold transition ${
+                        aiTone === t.id
+                          ? "bg-white text-[#2B0F68] shadow-xs"
+                          : "bg-white/15 text-violet-100 hover:bg-white/25"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+
+                  <span className="mx-1 hidden h-3.5 w-px bg-white/25 sm:inline-block" />
+
+                  <span className="text-[10.5px] font-bold uppercase tracking-wide text-violet-200">
+                    Language:
+                  </span>
+                  {(
+                    [
+                      { id: "ENGLISH", label: "English" },
+                      { id: "HINGLISH", label: "Hinglish" },
+                      { id: "HINDI", label: "हिंदी" },
+                    ] as const
+                  ).map((lang) => (
+                    <button
+                      key={lang.id}
+                      type="button"
+                      onClick={() => setAiLanguage(lang.id)}
+                      className={`cursor-pointer rounded-full px-2.5 py-1 text-[10.5px] font-bold transition ${
+                        aiLanguage === lang.id
+                          ? "bg-amber-300 text-[#2B0F68] shadow-xs"
+                          : "bg-white/15 text-violet-100 hover:bg-white/25"
+                      }`}
+                    >
+                      {lang.label}
+                    </button>
+                  ))}
+                </div>
+
+                {aiError && (
+                  <div className="flex items-start gap-2 rounded-2xl border border-rose-300/40 bg-rose-500/25 px-3.5 py-2 text-[11.5px] font-semibold text-rose-50">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-200" />
+                    <span className="flex-1">{aiError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setAiError(null)}
+                      className="text-rose-100 hover:text-white"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {/* 3 Generated Variations Picker */}
+                {aiVariants.length > 0 && (
+                  <div className="grid grid-cols-1 gap-2 pt-1 md:grid-cols-3">
+                    {aiVariants.map((variant, idx) => {
+                      const selected = activeVariantIdx === idx;
+                      return (
+                        <button
+                          key={`${variant.angle}-${idx}`}
+                          type="button"
+                          onClick={() => applyAiVariant(variant, idx, true)}
+                          className={`flex cursor-pointer flex-col gap-1.5 rounded-2xl border p-3 text-left transition ${
+                            selected
+                              ? "border-amber-300 bg-white text-slate-900 shadow-lg"
+                              : "border-white/20 bg-white/12 text-white hover:bg-white/20"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                                selected
+                                  ? "bg-violet-100 text-violet-800"
+                                  : "bg-white/20 text-amber-200"
+                              }`}
+                            >
+                              {variant.angle}
+                            </span>
+                            {selected && (
+                              <span className="text-[10px] font-extrabold text-emerald-600">
+                                Applied ✓
+                              </span>
+                            )}
+                          </div>
+                          <p
+                            className={`line-clamp-3 text-[11px] leading-snug ${
+                              selected ? "text-slate-700" : "text-violet-100"
+                            }`}
+                          >
+                            {variant.description}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* WhatsApp Provider & Template Options */}
@@ -2020,6 +2295,61 @@ export function CampaignWizard({
                     }
                     className="w-full resize-y bg-transparent px-4 py-3 text-sm leading-relaxed text-slate-800 placeholder:text-slate-400 focus:outline-none"
                   />
+
+                  {/* AI Quick Rewrite / Polish Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-violet-100 bg-[#FAF7FF] px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 pr-1 text-[10.5px] font-extrabold text-violet-700">
+                        <Sparkles className="h-3 w-3" />
+                        <span>AI Polish:</span>
+                      </span>
+                      {(
+                        [
+                          { id: "FIX_GRAMMAR", label: "Fix Grammar" },
+                          { id: "SHORTER", label: "Shorter" },
+                          { id: "PERSUASIVE", label: "More Persuasive" },
+                          { id: "EXPAND", label: "Bullet Points" },
+                          { id: "ADD_EMOJIS", label: "Add Emojis" },
+                          { id: "PROFESSIONAL", label: "Formal" },
+                        ] as const
+                      ).map((chip) => {
+                        const busy = aiRewritingStyle === chip.id;
+                        return (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            disabled={aiRewritingStyle !== null || description.trim().length < 2}
+                            onClick={() => handleAiRewrite(chip.id)}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-violet-200 bg-white px-2.5 py-1 text-[10.5px] font-bold text-slate-700 transition hover:border-violet-400 hover:bg-violet-50 hover:text-violet-800 disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            {busy && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                            <span>{chip.label}</span>
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        disabled={aiRewritingStyle !== null || description.trim().length < 2}
+                        onClick={() => handleAiRewrite("FRIENDLY", "HINGLISH")}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10.5px] font-bold text-amber-800 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        {aiRewritingStyle === "LANG_HINGLISH" && (
+                          <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                        )}
+                        <span>Hinglish</span>
+                      </button>
+                    </div>
+                    {undoSnapshot && (
+                      <button
+                        type="button"
+                        onClick={handleUndoAi}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10.5px] font-bold text-slate-600 hover:bg-slate-50"
+                      >
+                        <Undo2 className="h-3 w-3" />
+                        <span>Undo</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 

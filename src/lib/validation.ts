@@ -291,11 +291,39 @@ export const campaignLifecycleActionSchema = z.object({
   action: z.enum(["pause", "resume", "complete", "duplicate", "retry_failed"]),
 });
 
+export const CAMPAIGN_AI_TONES = [
+  "FRIENDLY",
+  "PROMOTIONAL",
+  "URGENT",
+  "PROFESSIONAL",
+  "CASUAL",
+  "LUXURY",
+] as const;
+
+export const CAMPAIGN_AI_LANGUAGES = ["ENGLISH", "HINGLISH", "HINDI"] as const;
+
+export const CAMPAIGN_AI_REWRITE_MODES = [
+  "FIX_GRAMMAR",
+  "SHORTER",
+  "PERSUASIVE",
+  "FRIENDLY",
+  "URGENT",
+  "ADD_EMOJIS",
+  "EXPAND",
+  "PROFESSIONAL",
+] as const;
+
 export const campaignAiCopySchema = z.object({
+  mode: z.enum(["GENERATE", "REWRITE"]).optional().default("GENERATE"),
   name: z.string().trim().max(140).optional().default(""),
   channel: z.enum(CAMPAIGN_CHANNELS),
   type: z.enum(CAMPAIGN_TYPES),
-  prompt: z.string().trim().min(2, "Describe your offer or goal.").max(600),
+  prompt: z.string().trim().max(1000).optional().default(""),
+  tone: z.enum(CAMPAIGN_AI_TONES).optional().default("FRIENDLY"),
+  language: z.enum(CAMPAIGN_AI_LANGUAGES).optional().default("ENGLISH"),
+  rewriteStyle: z.enum(CAMPAIGN_AI_REWRITE_MODES).optional(),
+  currentSubject: z.string().trim().max(200).optional().default(""),
+  currentText: z.string().trim().max(4000).optional().default(""),
 });
 
 export const SOCIAL_POST_TYPES = ["POST", "REEL", "CAROUSEL", "STORY"] as const;
