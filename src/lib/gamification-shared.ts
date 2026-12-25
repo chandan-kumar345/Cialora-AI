@@ -27,9 +27,14 @@ export interface SpinFormFieldsConfig {
   showEmail: boolean;
 }
 
+export type GamificationGameType = "SPIN_WHEEL" | "JELLY_POP";
+
 export interface SpinCampaignConfig {
   slug: string;
   isActive: boolean;
+  gameType: GamificationGameType;
+  jellyGoalScore: number;
+  jellyDurationSec: number;
   businessName: string;
   headline: string;
   subtitle: string;
@@ -77,6 +82,9 @@ export interface SpinEntryRecord {
   redeemedAt?: string | null;
   redeemedNote?: string | null;
   redeemedBy?: string | null;
+  gameType?: GamificationGameType;
+  gameScore?: number | null;
+  gameMaxCombo?: number | null;
 }
 
 export type RewardRedemptionStatus = "REDEEMED" | "ACTIVE" | "EXPIRED" | "NO_PRIZE";
@@ -92,9 +100,12 @@ export interface UpcomingSpecialDate {
 }
 
 export interface SpinWheelPreset {
-  id: "retail" | "cafe" | "festive" | "lead";
+  id: "retail" | "cafe" | "festive" | "lead" | "jelly";
   label: string;
   tagline: string;
+  gameType?: GamificationGameType;
+  jellyGoalScore?: number;
+  jellyDurationSec?: number;
   headline: string;
   subtitle: string;
   buttonLabel: string;
@@ -175,6 +186,25 @@ export const WHEEL_PRESETS: SpinWheelPreset[] = [
       { id: "l3", label: "FREE E-GUIDE", description: "Exclusive starter playbook & templates!", color: "#0EA5E9", weight: 28, couponPrefix: "GUIDE" },
       { id: "l4", label: "VIP UPGRADE", description: "Free upgrade to priority tier!", color: "#EC4899", weight: 10, couponPrefix: "VIPUP", stockLimit: 15 },
       { id: "l5", label: "₹300 CREDIT", description: "Instant credit toward any plan!", color: "#F59E0B", weight: 15, couponPrefix: "CR300" },
+    ],
+  },
+  {
+    id: "jelly",
+    label: "Jelly Pop Rush",
+    tagline: "Tap bouncing 3D jellies to win!",
+    gameType: "JELLY_POP",
+    jellyGoalScore: 12,
+    jellyDurationSec: 15,
+    headline: "Pop the Jellies & Win!",
+    subtitle: "Squish & pop glossy jellies in 15 seconds to unlock an instant reward coupon on WhatsApp!",
+    buttonLabel: "PLAY NOW",
+    termsText: "One game per visit. Golden Star Jellies give +3 bonus points!",
+    slices: [
+      { id: "j1", label: "15% OFF", description: "Sweet 15% off your next order!", color: "#EC4899", weight: 28, couponPrefix: "JELLY15" },
+      { id: "j2", label: "FREE TREAT", description: "Claim a surprise candy/treat on us!", color: "#7C3AED", weight: 18, couponPrefix: "TREAT" },
+      { id: "j3", label: "FLAT ₹150 OFF", description: "Instant ₹150 off bills above ₹699!", color: "#0EA5E9", weight: 22, couponPrefix: "POP150" },
+      { id: "j4", label: "20% VIP PASS", description: "Top-tier Jelly Champion discount!", color: "#10B981", weight: 12, couponPrefix: "VIP20" },
+      { id: "j5", label: "FREE DELIVERY", description: "Zero delivery charges on next order!", color: "#F59E0B", weight: 20, couponPrefix: "JELLYDL" },
     ],
   },
 ];
@@ -406,6 +436,9 @@ export function decodeSpinConfig(
   const defaults: SpinCampaignConfig = {
     slug: fallbackSlug,
     isActive: true,
+    gameType: "SPIN_WHEEL",
+    jellyGoalScore: 12,
+    jellyDurationSec: 15,
     businessName: "Cielora AI",
     headline: "Spin & Win Exciting Rewards!",
     subtitle: "Enter your details below and spin the jelly wheel to unlock your instant coupon.",
@@ -437,6 +470,15 @@ export function decodeSpinConfig(
     return {
       slug: typeof parsed.slug === "string" && parsed.slug ? parsed.slug : fallbackSlug,
       isActive: parsed.isActive !== false,
+      gameType: parsed.gameType === "JELLY_POP" ? "JELLY_POP" : "SPIN_WHEEL",
+      jellyGoalScore:
+        typeof parsed.jellyGoalScore === "number" && Number.isFinite(parsed.jellyGoalScore)
+          ? Math.max(3, Math.min(100, Math.floor(parsed.jellyGoalScore)))
+          : 12,
+      jellyDurationSec:
+        typeof parsed.jellyDurationSec === "number" && Number.isFinite(parsed.jellyDurationSec)
+          ? Math.max(8, Math.min(45, Math.floor(parsed.jellyDurationSec)))
+          : 15,
       businessName:
         typeof parsed.businessName === "string" && parsed.businessName.trim()
           ? parsed.businessName.trim()

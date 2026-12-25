@@ -35,6 +35,9 @@ export default async function PublicSpinPage({
     <PublicSpinExperience
       campaign={{
         slug: config.slug,
+        gameType: config.gameType,
+        jellyGoalScore: config.jellyGoalScore,
+        jellyDurationSec: config.jellyDurationSec,
         businessName: config.businessName,
         headline: config.headline,
         subtitle: config.subtitle,

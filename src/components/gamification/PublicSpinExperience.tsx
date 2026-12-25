@@ -16,12 +16,14 @@ import {
   ShieldCheck,
   Sparkles,
   Ticket,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
   X,
   Zap,
 } from "lucide-react";
+import JellyPopGame from "@/components/gamification/JellyPopGame";
 import SpinWheelVisual, {
   ConfettiBurst,
   type WheelSliceVisual,
@@ -30,6 +32,9 @@ import { spinAudio } from "@/lib/spin-audio";
 
 export interface PublicSpinCampaignData {
   slug: string;
+  gameType?: "SPIN_WHEEL" | "JELLY_POP";
+  jellyGoalScore?: number;
+  jellyDurationSec?: number;
   businessName: string;
   headline: string;
   subtitle: string;
@@ -62,6 +67,8 @@ interface SpinOutcome {
   isNoPrize: boolean;
   expiresDays: number;
   waStatus: "SENT" | "FAILED" | "NOT_CONFIGURED";
+  gameScore?: number | null;
+  gameMaxCombo?: number | null;
 }
 
 function isSafeHttpUrl(url: string | null | undefined): url is string {
@@ -74,6 +81,10 @@ export default function PublicSpinExperience({
 }: {
   campaign: PublicSpinCampaignData;
 }) {
+  const isJellyGame = campaign.gameType === "JELLY_POP";
+  const jellyGoal = campaign.jellyGoalScore ?? 12;
+  const jellyDuration = campaign.jellyDurationSec ?? 15;
+
   const fields = campaign.formFields ?? {
     showBirthday: true,
     showAnniversary: true,
@@ -91,6 +102,7 @@ export default function PublicSpinExperience({
   const [kidsCount, setKidsCount] = useState("");
   const [familyNote, setFamilyNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [stageError, setStageError] = useState<string | null>(null);
 
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [showResultModal, setShowResultModal] = useState(false);
@@ -101,6 +113,7 @@ export default function PublicSpinExperience({
 
   const [requesting, setRequesting] = useState(false);
   const [spinning, setSpinning] = useState(false);
+  const [jellyActive, setJellyActive] = useState(false);
   const [rotationDeg, setRotationDeg] = useState(0);
   const [spinId, setSpinId] = useState(0);
   const [outcome, setOutcome] = useState<SpinOutcome | null>(null);
@@ -124,29 +137,24 @@ export default function PublicSpinExperience({
     setSoundOn(next);
     if (next) {
       spinAudio.unlock();
-      spinAudio.playPegTick(0.2);
+      if (isJellyGame) spinAudio.playJellyPop(2);
+      else spinAudio.playPegTick(0.2);
     }
   };
 
   const openDetailsOrResult = () => {
-    if (!isAvailable || spinning || requesting) return;
+    if (!isAvailable || spinning || jellyActive || requesting) return;
     if (outcome) {
       setShowResultModal(true);
       return;
     }
     setError(null);
+    setStageError(null);
     if (soundOn) spinAudio.unlock();
     setShowDetailsModal(true);
   };
 
-  const handleSpinComplete = useCallback(() => {
-    const finalOutcome = pendingOutcomeRef.current;
-    if (!finalOutcome) {
-      setSpinning(false);
-      return;
-    }
-    pendingOutcomeRef.current = null;
-    setSpinning(false);
+  const revealOutcome = useCallback((finalOutcome: SpinOutcome) => {
     setOutcome(finalOutcome);
     setShowResultModal(true);
     if (finalOutcome.isNoPrize) {
@@ -158,10 +166,100 @@ export default function PublicSpinExperience({
     }
   }, []);
 
-  const handleSubmitAndSpin = async (e: React.FormEvent) => {
+  const handleSpinComplete = useCallback(() => {
+    const finalOutcome = pendingOutcomeRef.current;
+    if (!finalOutcome) {
+      setSpinning(false);
+      return;
+    }
+    pendingOutcomeRef.current = null;
+    setSpinning(false);
+    revealOutcome(finalOutcome);
+  }, [revealOutcome]);
+
+  const submitRewardRequest = useCallback(
+    async (extra?: { gameScore?: number; gameMaxCombo?: number }) => {
+      const res = await fetch(`/api/spin/${encodeURIComponent(campaign.slug)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          phone: phone.trim(),
+          email: fields.showEmail ? email.trim() || null : null,
+          birthday: fields.showBirthday ? birthday || null : null,
+          anniversary: fields.showAnniversary ? anniversary || null : null,
+          spouseName: fields.showFamilyDetails ? spouseName.trim() || null : null,
+          kidsCount:
+            fields.showFamilyDetails && kidsCount !== ""
+              ? Math.max(0, Number(kidsCount))
+              : null,
+          familyNote: fields.showFamilyDetails ? familyNote.trim() || null : null,
+          ...(typeof extra?.gameScore === "number" ? { gameScore: extra.gameScore } : {}),
+          ...(typeof extra?.gameMaxCombo === "number"
+            ? { gameMaxCombo: extra.gameMaxCombo }
+            : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, data };
+    },
+    [
+      campaign.slug,
+      name,
+      phone,
+      email,
+      birthday,
+      anniversary,
+      spouseName,
+      kidsCount,
+      familyNote,
+      fields.showEmail,
+      fields.showBirthday,
+      fields.showAnniversary,
+      fields.showFamilyDetails,
+    ]
+  );
+
+  const handleJellyComplete = useCallback(
+    async (result: { score: number; maxCombo: number; hitGoal: boolean }) => {
+      setJellyActive(false);
+      setRequesting(true);
+      setStageError(null);
+      try {
+        const { ok, data } = await submitRewardRequest({
+          gameScore: result.score,
+          gameMaxCombo: result.maxCombo,
+        });
+        setRequesting(false);
+        if (!ok) {
+          setStageError(
+            data.error || "Could not unlock your reward. Please check your phone number."
+          );
+          return;
+        }
+        revealOutcome({
+          rewardLabel: data.rewardLabel,
+          rewardDescription: data.rewardDescription || "",
+          couponCode: data.couponCode,
+          isNoPrize: Boolean(data.isNoPrize),
+          expiresDays: data.expiresDays || campaign.expiresDays,
+          waStatus: data.waStatus || "NOT_CONFIGURED",
+          gameScore: result.score,
+          gameMaxCombo: result.maxCombo,
+        });
+      } catch {
+        setRequesting(false);
+        setStageError("Network error while unlocking your reward. Please try again.");
+      }
+    },
+    [submitRewardRequest, revealOutcome, campaign.expiresDays]
+  );
+
+  const handleSubmitAndPlay = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (spinning || requesting || outcome) return;
+    if (spinning || jellyActive || requesting || outcome) return;
     setError(null);
+    setStageError(null);
 
     if (name.trim().length < 2) {
       setError("Please enter your full name.");
@@ -181,32 +279,23 @@ export default function PublicSpinExperience({
       return;
     }
 
-    // Unlock Web Audio synchronously inside user gesture so ticks & fanfare play on mobile
     if (soundOn) {
       spinAudio.unlock();
     }
 
+    // For Jelly Pop Rush: close popup immediately and launch the arcade round!
+    if (isJellyGame) {
+      setShowDetailsModal(false);
+      if (soundOnRef.current) spinAudio.playSpinStart();
+      setJellyActive(true);
+      return;
+    }
+
+    // For Spin Wheel: fetch server-authoritative slice first, then close & launch wheel
     setRequesting(true);
     try {
-      const res = await fetch(`/api/spin/${encodeURIComponent(campaign.slug)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(),
-          phone: phone.trim(),
-          email: fields.showEmail ? email.trim() || null : null,
-          birthday: fields.showBirthday ? birthday || null : null,
-          anniversary: fields.showAnniversary ? anniversary || null : null,
-          spouseName: fields.showFamilyDetails ? spouseName.trim() || null : null,
-          kidsCount:
-            fields.showFamilyDetails && kidsCount !== ""
-              ? Math.max(0, Number(kidsCount))
-              : null,
-          familyNote: fields.showFamilyDetails ? familyNote.trim() || null : null,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
+      const { ok, data } = await submitRewardRequest();
+      if (!ok) {
         setRequesting(false);
         setError(data.error || "Could not complete spin. Please check your details.");
         return;
@@ -227,7 +316,6 @@ export default function PublicSpinExperience({
         waStatus: data.waStatus || "NOT_CONFIGURED",
       };
 
-      // Close popup and immediately launch the wheel!
       setRequesting(false);
       setShowDetailsModal(false);
       setSpinning(true);
@@ -252,9 +340,11 @@ export default function PublicSpinExperience({
   };
 
   const spinRuleBadge = campaign.oneTimePerPhone
-    ? "1 spin per customer"
+    ? isJellyGame
+      ? "1 play per customer"
+      : "1 spin per customer"
     : campaign.cooldownHours > 0
-      ? `1 spin / ${campaign.cooldownHours}h`
+      ? `1 play / ${campaign.cooldownHours}h`
       : "Free instant play";
 
   const prizeChips = campaign.slices.filter((s) => !s.isNoPrize).slice(0, 6);
@@ -267,7 +357,7 @@ export default function PublicSpinExperience({
           "radial-gradient(ellipse 68% 45% at 10% 8%, rgba(244,114,182,0.28) 0%, transparent 65%), radial-gradient(ellipse 60% 50% at 92% 10%, rgba(167,139,250,0.34) 0%, transparent 68%), radial-gradient(ellipse 60% 45% at 80% 94%, rgba(110,231,183,0.3) 0%, transparent 68%), linear-gradient(155deg, #FAF5FF 0%, #FDF2F8 46%, #ECFDF5 100%)",
       }}
     >
-      {/* Static lightweight decorative candy orbs (zero heavy blur animation) */}
+      {/* Static decorative glossy candy orbs */}
       <div
         aria-hidden="true"
         className="animate-jelly-float pointer-events-none absolute top-14 left-[6%] hidden h-16 w-16 rounded-full border-2 border-white/80 opacity-80 lg:block"
@@ -311,7 +401,7 @@ export default function PublicSpinExperience({
           <button
             type="button"
             onClick={handleToggleSound}
-            aria-label={soundOn ? "Mute wheel sounds" : "Enable wheel sounds"}
+            aria-label={soundOn ? "Mute game sounds" : "Enable game sounds"}
             className="jelly-pill inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-[11.5px] font-bold text-violet-900"
           >
             {soundOn ? (
@@ -322,6 +412,25 @@ export default function PublicSpinExperience({
             <span>{soundOn ? "Sound On" : "Muted"}</span>
           </button>
         </header>
+
+        {stageError && (
+          <div
+            role="alert"
+            className="jelly-card-rose mx-auto flex max-w-2xl items-start justify-between gap-3 rounded-2xl px-4 py-3 text-xs font-semibold text-rose-800"
+          >
+            <span className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <span>{stageError}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setStageError(null)}
+              className="shrink-0 cursor-pointer rounded-full p-0.5 text-rose-600 hover:bg-rose-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Main Showcase Stage */}
         {!isAvailable ? (
@@ -340,12 +449,12 @@ export default function PublicSpinExperience({
             </h1>
             <p className="text-xs leading-relaxed text-slate-600">
               {campaign.availability?.message ||
-                "This Spin & Win wheel is not active right now."}
+                "This gamification offer is not active right now."}
             </p>
           </div>
         ) : (
           <main className="jelly-studio-canvas grid grid-cols-1 items-center gap-6 p-5 sm:p-8 lg:grid-cols-12 lg:gap-8">
-            {/* Right on Desktop, Below Headline on Mobile: Centerpiece Wheel Stage */}
+            {/* Right on Desktop, Top on Mobile: Game Stage */}
             <div className="order-1 flex flex-col items-center lg:order-2 lg:col-span-6">
               <div
                 className="relative flex w-full max-w-[400px] flex-col items-center rounded-[38px] border-2 border-white/95 px-4 py-6 sm:p-7"
@@ -356,24 +465,43 @@ export default function PublicSpinExperience({
                     "inset 0 3px 0 rgba(255,255,255,1), 0 26px 54px -22px rgba(109,40,217,0.34)",
                 }}
               >
-                <SpinWheelVisual
-                  slices={campaign.slices}
-                  rotationDeg={rotationDeg}
-                  spinId={spinId}
-                  durationMs={4600}
-                  spinning={spinning || requesting}
-                  soundEnabled={soundOn}
-                  buttonLabel={outcome ? "WON!" : campaign.buttonLabel}
-                  onSpinClick={openDetailsOrResult}
-                  onSpinComplete={handleSpinComplete}
-                  size={330}
-                />
+                {isJellyGame ? (
+                  <JellyPopGame
+                    active={jellyActive}
+                    durationSec={jellyDuration}
+                    goalScore={jellyGoal}
+                    soundEnabled={soundOn}
+                    buttonLabel={campaign.buttonLabel}
+                    onRequestPlay={openDetailsOrResult}
+                    onComplete={(res) => void handleJellyComplete(res)}
+                  />
+                ) : (
+                  <SpinWheelVisual
+                    slices={campaign.slices}
+                    rotationDeg={rotationDeg}
+                    spinId={spinId}
+                    durationMs={4600}
+                    spinning={spinning || requesting}
+                    soundEnabled={soundOn}
+                    buttonLabel={outcome ? "WON!" : campaign.buttonLabel}
+                    onSpinClick={openDetailsOrResult}
+                    onSpinComplete={handleSpinComplete}
+                    size={330}
+                  />
+                )}
 
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                  {spinning ? (
+                  {requesting ? (
                     <span className="jelly-pill-active inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[11.5px] font-bold">
                       <Sparkles className="h-3.5 w-3.5" />
-                      Good luck, {name.trim().split(/\s+/)[0] || "friend"}!
+                      Unlocking your reward...
+                    </span>
+                  ) : spinning || jellyActive ? (
+                    <span className="jelly-pill-active inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[11.5px] font-bold">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {jellyActive
+                        ? `Pop fast, ${name.trim().split(/\s+/)[0] || "player"}!`
+                        : `Good luck, ${name.trim().split(/\s+/)[0] || "friend"}!`}
                     </span>
                   ) : outcome ? (
                     <button
@@ -386,7 +514,8 @@ export default function PublicSpinExperience({
                     </button>
                   ) : (
                     <span className="rounded-full bg-white/90 px-3.5 py-1.5 text-[11px] font-bold text-violet-800 ring-1 ring-violet-200/80">
-                      Tap <strong>{campaign.buttonLabel}</strong> to enter details &amp; spin!
+                      Tap <strong>{campaign.buttonLabel}</strong> to enter details &amp;{" "}
+                      {isJellyGame ? "play!" : "spin!"}
                     </span>
                   )}
                 </div>
@@ -397,7 +526,9 @@ export default function PublicSpinExperience({
             <div className="order-2 space-y-5 text-center lg:order-1 lg:col-span-6 lg:text-left">
               <div className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3.5 py-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-pink-600 shadow-xs ring-1 ring-pink-200/80">
                 <Zap className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
-                <span>Instant WhatsApp Rewards</span>
+                <span>
+                  {isJellyGame ? "Jelly Pop Rush · Arcade Rewards" : "Instant WhatsApp Rewards"}
+                </span>
               </div>
 
               <div className="space-y-2.5">
@@ -409,7 +540,6 @@ export default function PublicSpinExperience({
                 </p>
               </div>
 
-              {/* Prize Preview Pills */}
               {prizeChips.length > 0 && (
                 <div className="space-y-2">
                   <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-violet-700/80">
@@ -432,11 +562,10 @@ export default function PublicSpinExperience({
                 </div>
               )}
 
-              {/* Primary CTA */}
               <div className="flex flex-col items-center gap-2.5 pt-1 sm:flex-row sm:justify-center lg:justify-start">
                 <button
                   type="button"
-                  disabled={spinning || requesting}
+                  disabled={spinning || jellyActive || requesting}
                   onClick={openDetailsOrResult}
                   className="cielora-gradient-btn jelly-cta-pill jelly-text-btn inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full px-8 py-4 text-[15px] text-white shadow-xl disabled:opacity-70 sm:w-auto"
                 >
@@ -444,6 +573,11 @@ export default function PublicSpinExperience({
                     <>
                       <Ticket className="h-5 w-5" />
                       <span>View My Reward</span>
+                    </>
+                  ) : jellyActive ? (
+                    <>
+                      <Sparkles className="h-5 w-5" />
+                      <span>Pop the Jellies!</span>
                     </>
                   ) : spinning ? (
                     <>
@@ -459,7 +593,6 @@ export default function PublicSpinExperience({
                 </button>
               </div>
 
-              {/* Trust Strip */}
               <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 pt-1 text-[11px] font-semibold text-violet-900/70 lg:justify-start">
                 <span className="inline-flex items-center gap-1">
                   <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
@@ -489,7 +622,7 @@ export default function PublicSpinExperience({
         </footer>
       </div>
 
-      {/* POPUP 1: ENTER DETAILS TO SPIN */}
+      {/* POPUP 1: ENTER DETAILS TO PLAY */}
       {showDetailsModal && (
         <div
           role="dialog"
@@ -499,11 +632,10 @@ export default function PublicSpinExperience({
           onClick={() => !requesting && setShowDetailsModal(false)}
         >
           <form
-            onSubmit={handleSubmitAndSpin}
+            onSubmit={handleSubmitAndPlay}
             onClick={(e) => e.stopPropagation()}
             className="jelly-surface jelly-reward-pop flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden text-xs"
           >
-            {/* Popup Header */}
             <div
               className="relative px-6 pt-5 pb-4 text-center"
               style={{
@@ -527,14 +659,16 @@ export default function PublicSpinExperience({
                 id="spin-details-title"
                 className="jelly-text-display text-[22px] leading-tight text-[#240B52]"
               >
-                Enter Details to Spin
+                {isJellyGame ? "Enter Details to Play" : "Enter Details to Spin"}
               </h2>
               <p className="mt-1 text-[11.5px] font-medium text-violet-900/75">
-                Fill your name &amp; WhatsApp number to unlock the wheel and receive your reward!
+                Fill your name &amp; WhatsApp number to{" "}
+                {isJellyGame
+                  ? `pop jellies for ${jellyDuration}s and win your reward!`
+                  : "unlock the wheel and receive your reward!"}
               </p>
             </div>
 
-            {/* Popup Body */}
             <div className="space-y-3.5 overflow-y-auto px-5 py-4 sm:px-6">
               {error && (
                 <div
@@ -665,7 +799,6 @@ export default function PublicSpinExperience({
               )}
             </div>
 
-            {/* Popup Footer CTA */}
             <div className="space-y-2 border-t border-violet-100 bg-white/75 px-5 py-4 sm:px-6">
               <button
                 type="submit"
@@ -673,7 +806,13 @@ export default function PublicSpinExperience({
                 className="cielora-gradient-btn jelly-cta-pill jelly-text-btn flex w-full cursor-pointer items-center justify-center gap-2 rounded-full py-3.5 text-sm text-white shadow-lg disabled:opacity-65"
               >
                 <Sparkles className="h-4 w-4" />
-                <span>{requesting ? "Unlocking Wheel..." : "Unlock & Spin Now!"}</span>
+                <span>
+                  {requesting
+                    ? "Unlocking..."
+                    : isJellyGame
+                      ? "Start Jelly Pop Rush!"
+                      : "Unlock & Spin Now!"}
+                </span>
               </button>
               {campaign.termsText && (
                 <p className="text-center text-[10px] text-slate-500">
@@ -708,8 +847,22 @@ export default function PublicSpinExperience({
             </button>
 
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 via-pink-500 to-violet-600 text-white shadow-lg">
-              <Gift className="h-8 w-8" />
+              {isJellyGame ? <Trophy className="h-8 w-8" /> : <Gift className="h-8 w-8" />}
             </div>
+
+            {isJellyGame && typeof outcome.gameScore === "number" && (
+              <div className="inline-flex items-center gap-2 rounded-full bg-violet-100 px-3.5 py-1 text-[11px] font-extrabold text-violet-900">
+                <span>Score: {outcome.gameScore} pts</span>
+                {typeof outcome.gameMaxCombo === "number" && outcome.gameMaxCombo >= 2 && (
+                  <span>· Max x{outcome.gameMaxCombo}</span>
+                )}
+                {outcome.gameScore >= jellyGoal && (
+                  <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-[9.5px] text-white">
+                    Goal Hit!
+                  </span>
+                )}
+              </div>
+            )}
 
             <div>
               <p className="text-[11px] font-extrabold uppercase tracking-widest text-pink-600">

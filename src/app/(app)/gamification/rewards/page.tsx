@@ -68,6 +68,9 @@ interface RewardEntryRow {
   waMessageId?: string | null;
   waError: string | null;
   spunAt: string;
+  gameType?: "SPIN_WHEEL" | "JELLY_POP";
+  gameScore?: number | null;
+  gameMaxCombo?: number | null;
 }
 
 interface WheelSummaryRow {
@@ -957,6 +960,11 @@ export default function RewardsDashboardPage() {
                             <span className="inline-block max-w-[140px] truncate rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-violet-800 ring-1 ring-violet-200">
                               {e.campaignName}
                             </span>
+                            {e.gameType === "JELLY_POP" && (
+                              <p className="mt-0.5 text-[9.5px] font-extrabold text-pink-600">
+                                Jelly Pop{typeof e.gameScore === "number" ? ` · ${e.gameScore} pts` : ""}
+                              </p>
+                            )}
                             <p className="mt-0.5 text-[10px] text-slate-400">
                               {formatDate(e.spunAt, user.locale)}
                             </p>

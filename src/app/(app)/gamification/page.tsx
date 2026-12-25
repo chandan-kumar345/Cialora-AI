@@ -32,10 +32,12 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import JellyPopGame from "@/components/gamification/JellyPopGame";
 import SpinWheelVisual from "@/components/gamification/SpinWheelVisual";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import {
   WHEEL_PRESETS,
+  type GamificationGameType,
   type SpinFormFieldsConfig,
   type SpinWheelPreset,
 } from "@/lib/gamification-shared";
@@ -57,6 +59,9 @@ interface SpinSlice {
 interface SpinCampaignConfig {
   slug: string;
   isActive: boolean;
+  gameType: GamificationGameType;
+  jellyGoalScore: number;
+  jellyDurationSec: number;
   businessName: string;
   headline: string;
   subtitle: string;
@@ -138,6 +143,9 @@ interface CapabilitiesPayload {
 
 interface CreateDraftState {
   presetId: SpinWheelPreset["id"];
+  gameType: GamificationGameType;
+  jellyGoalScore: number;
+  jellyDurationSec: number;
   name: string;
   slug: string;
   businessName: string;
@@ -201,6 +209,9 @@ function makeSlugPreview(input: string): string {
 function buildCreateDraft(preset: SpinWheelPreset, workspaceName: string): CreateDraftState {
   return {
     presetId: preset.id,
+    gameType: preset.gameType ?? "SPIN_WHEEL",
+    jellyGoalScore: preset.jellyGoalScore ?? 12,
+    jellyDurationSec: preset.jellyDurationSec ?? 15,
     name: "",
     slug: "",
     businessName: workspaceName || "Cielora AI",
@@ -314,6 +325,8 @@ export default function GamificationPage() {
   const [previewRot, setPreviewRot] = useState(0);
   const [previewSpinId, setPreviewSpinId] = useState(0);
   const [previewSpinning, setPreviewSpinning] = useState(false);
+  const [previewJellyActive, setPreviewJellyActive] = useState(false);
+  const [previewJellyResult, setPreviewJellyResult] = useState<string | null>(null);
   const previewSoundRef = useRef(true);
   const [previewSoundOn, setPreviewSoundOn] = useState(true);
 
@@ -393,6 +406,9 @@ export default function GamificationPage() {
     setCreateDraft((prev) => ({
       ...prev,
       presetId: preset.id,
+      ...(preset.gameType ? { gameType: preset.gameType } : {}),
+      ...(preset.jellyGoalScore ? { jellyGoalScore: preset.jellyGoalScore } : {}),
+      ...(preset.jellyDurationSec ? { jellyDurationSec: preset.jellyDurationSec } : {}),
       headline: preset.headline,
       subtitle: preset.subtitle,
       buttonLabel: preset.buttonLabel,
@@ -444,6 +460,9 @@ export default function GamificationPage() {
         body: JSON.stringify({
           name: createDraft.name.trim(),
           slug: createDraft.slug.trim() || undefined,
+          gameType: createDraft.gameType,
+          jellyGoalScore: Math.max(3, Math.min(100, Math.floor(Number(createDraft.jellyGoalScore) || 12))),
+          jellyDurationSec: Math.max(8, Math.min(45, Math.floor(Number(createDraft.jellyDurationSec) || 15))),
           businessName: createDraft.businessName.trim() || user.workspaceName || "Cielora AI",
           headline: createDraft.headline.trim(),
           subtitle: createDraft.subtitle.trim(),
@@ -491,6 +510,9 @@ export default function GamificationPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: `${selectedCampaign.name} Copy`.slice(0, 100),
+          gameType: draftConfig.gameType,
+          jellyGoalScore: draftConfig.jellyGoalScore,
+          jellyDurationSec: draftConfig.jellyDurationSec,
           businessName: draftConfig.businessName,
           headline: draftConfig.headline,
           subtitle: draftConfig.subtitle,
@@ -882,6 +904,9 @@ export default function GamificationPage() {
                   }`}
                 >
                   <span>{c.name}</span>
+                  <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[9px] font-extrabold text-violet-700">
+                    {c.config.gameType === "JELLY_POP" ? "Jelly" : "Wheel"}
+                  </span>
                   <span className="opacity-75">({c.entryCount})</span>
                   {c.availabilityStatus && (
                     <span
@@ -1031,6 +1056,67 @@ export default function GamificationPage() {
                         <span>{draftConfig.isActive ? "Active (Live)" : "Paused"}</span>
                       </label>
                     </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block font-bold text-slate-700">Game Type</label>
+                      <select
+                        value={draftConfig.gameType}
+                        onChange={(e) => {
+                          setPreviewJellyActive(false);
+                          setPreviewJellyResult(null);
+                          setDraftConfig({
+                            ...draftConfig,
+                            gameType: e.target.value as GamificationGameType,
+                          });
+                        }}
+                        className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 font-semibold"
+                      >
+                        <option value="SPIN_WHEEL">Spin &amp; Win Wheel</option>
+                        <option value="JELLY_POP">Jelly Pop Rush (Arcade)</option>
+                      </select>
+                    </div>
+                    {draftConfig.gameType === "JELLY_POP" && (
+                      <>
+                        <div>
+                          <label className="mb-1 block font-bold text-slate-700">
+                            Target Score (pts)
+                          </label>
+                          <input
+                            type="number"
+                            min={3}
+                            max={100}
+                            value={draftConfig.jellyGoalScore}
+                            onChange={(e) =>
+                              setDraftConfig({
+                                ...draftConfig,
+                                jellyGoalScore: Math.max(3, Math.min(100, Number(e.target.value))),
+                              })
+                            }
+                            className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block font-bold text-slate-700">
+                            Round Time (sec)
+                          </label>
+                          <input
+                            type="number"
+                            min={8}
+                            max={45}
+                            value={draftConfig.jellyDurationSec}
+                            onChange={(e) =>
+                              setDraftConfig({
+                                ...draftConfig,
+                                jellyDurationSec: Math.max(8, Math.min(45, Number(e.target.value))),
+                              })
+                            }
+                            className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2"
+                          />
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1550,20 +1636,52 @@ export default function GamificationPage() {
                       </p>
                     </div>
 
-                    <div className="rounded-[28px] border border-white bg-white/80 px-2 py-4 shadow-inner">
-                      <SpinWheelVisual
-                        slices={draftConfig.slices}
-                        rotationDeg={previewRot}
-                        spinId={previewSpinId}
-                        durationMs={4200}
-                        spinning={previewSpinning}
-                        soundEnabled={previewSoundOn}
-                        buttonLabel={draftConfig.buttonLabel}
-                        onSpinClick={triggerPreviewSpin}
-                        onSpinComplete={handlePreviewSpinComplete}
-                        size={248}
-                      />
+                    <div className="rounded-[28px] border border-white bg-white/80 px-2.5 py-4 shadow-inner">
+                      {draftConfig.gameType === "JELLY_POP" ? (
+                        <JellyPopGame
+                          active={previewJellyActive}
+                          durationSec={draftConfig.jellyDurationSec}
+                          goalScore={draftConfig.jellyGoalScore}
+                          soundEnabled={previewSoundOn}
+                          buttonLabel={draftConfig.buttonLabel}
+                          compact
+                          onRequestPlay={() => {
+                            if (previewSoundOn) {
+                              spinAudio.unlock();
+                              spinAudio.playSpinStart();
+                            }
+                            setPreviewJellyResult(null);
+                            setPreviewJellyActive(true);
+                          }}
+                          onComplete={(res) => {
+                            setPreviewJellyActive(false);
+                            setPreviewJellyResult(
+                              `Score: ${res.score} pts · Max x${res.maxCombo}${res.hitGoal ? " (Goal Hit!)" : ""}`
+                            );
+                            if (previewSoundRef.current) spinAudio.playWinFanfare();
+                          }}
+                        />
+                      ) : (
+                        <SpinWheelVisual
+                          slices={draftConfig.slices}
+                          rotationDeg={previewRot}
+                          spinId={previewSpinId}
+                          durationMs={4200}
+                          spinning={previewSpinning}
+                          soundEnabled={previewSoundOn}
+                          buttonLabel={draftConfig.buttonLabel}
+                          onSpinClick={triggerPreviewSpin}
+                          onSpinComplete={handlePreviewSpinComplete}
+                          size={248}
+                        />
+                      )}
                     </div>
+
+                    {previewJellyResult && draftConfig.gameType === "JELLY_POP" && (
+                      <p className="rounded-full bg-emerald-100 px-3 py-1 text-[10px] font-extrabold text-emerald-800">
+                        {previewJellyResult}
+                      </p>
+                    )}
 
                     <div className="flex flex-wrap justify-center gap-1">
                       {draftConfig.slices
@@ -1586,11 +1704,28 @@ export default function GamificationPage() {
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
                       <button
                         type="button"
-                        disabled={previewSpinning}
-                        onClick={triggerPreviewSpin}
+                        disabled={draftConfig.gameType === "JELLY_POP" ? previewJellyActive : previewSpinning}
+                        onClick={() => {
+                          if (draftConfig.gameType === "JELLY_POP") {
+                            if (previewSoundOn) {
+                              spinAudio.unlock();
+                              spinAudio.playSpinStart();
+                            }
+                            setPreviewJellyResult(null);
+                            setPreviewJellyActive(true);
+                          } else {
+                            triggerPreviewSpin();
+                          }
+                        }}
                         className="cielora-gradient-btn jelly-cta-pill cursor-pointer rounded-full px-4 py-2 text-[11px] font-bold text-white shadow-md disabled:opacity-60"
                       >
-                        {previewSpinning ? "Spinning..." : "Test Spin"}
+                        {draftConfig.gameType === "JELLY_POP"
+                          ? previewJellyActive
+                            ? "Playing..."
+                            : "Test Play"
+                          : previewSpinning
+                            ? "Spinning..."
+                            : "Test Spin"}
                       </button>
                       <button
                         type="button"
@@ -1973,10 +2108,101 @@ export default function GamificationPage() {
                   <span>{error}</span>
                 </div>
               )}
-              {/* 1. Industry Presets */}
-              <div className="space-y-2">
-                <p className="font-extrabold text-[#240B52]">1. Starter Preset</p>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {/* 1. Game Type + Starter Presets */}
+              <div className="space-y-2.5">
+                <p className="font-extrabold text-[#240B52]">1. Choose Game &amp; Starter Preset</p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCreateDraft((prev) => ({
+                        ...prev,
+                        gameType: "SPIN_WHEEL",
+                        ...(prev.presetId === "jelly"
+                          ? {
+                              presetId: WHEEL_PRESETS[0].id,
+                              headline: WHEEL_PRESETS[0].headline,
+                              subtitle: WHEEL_PRESETS[0].subtitle,
+                              buttonLabel: WHEEL_PRESETS[0].buttonLabel,
+                              termsText: WHEEL_PRESETS[0].termsText,
+                              slices: structuredClone(WHEEL_PRESETS[0].slices),
+                            }
+                          : {}),
+                      }))
+                    }
+                    className={`cursor-pointer rounded-2xl border-2 p-3 text-left transition ${
+                      createDraft.gameType === "SPIN_WHEEL"
+                        ? "border-violet-600 bg-violet-50 shadow-xs"
+                        : "border-white bg-white/80 hover:border-violet-200"
+                    }`}
+                  >
+                    <p className="font-extrabold text-[#240B52]">🎡 Spin &amp; Win Wheel</p>
+                    <p className="mt-0.5 text-[10px] text-slate-500">
+                      Classic glossy spinning wheel with sound &amp; weighted slices
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const jellyPreset = WHEEL_PRESETS.find((p) => p.id === "jelly");
+                      if (jellyPreset) applyPresetToCreate(jellyPreset);
+                      else setCreateDraft((prev) => ({ ...prev, gameType: "JELLY_POP" }));
+                    }}
+                    className={`cursor-pointer rounded-2xl border-2 p-3 text-left transition ${
+                      createDraft.gameType === "JELLY_POP"
+                        ? "border-pink-500 bg-pink-50 shadow-xs"
+                        : "border-white bg-white/80 hover:border-pink-200"
+                    }`}
+                  >
+                    <p className="font-extrabold text-[#240B52]">🍬 Jelly Pop Rush</p>
+                    <p className="mt-0.5 text-[10px] text-slate-500">
+                      Tap bouncing 3D jelly candies &amp; Golden Stars to win rewards!
+                    </p>
+                  </button>
+                </div>
+
+                {createDraft.gameType === "JELLY_POP" && (
+                  <div className="grid grid-cols-2 gap-3 rounded-2xl border border-pink-200/70 bg-pink-50/50 p-3">
+                    <div>
+                      <label className="mb-1 block font-bold text-slate-700">
+                        Target Score (pts)
+                      </label>
+                      <input
+                        type="number"
+                        min={3}
+                        max={100}
+                        value={createDraft.jellyGoalScore}
+                        onChange={(e) =>
+                          setCreateDraft({
+                            ...createDraft,
+                            jellyGoalScore: Math.max(3, Math.min(100, Number(e.target.value))),
+                          })
+                        }
+                        className="w-full rounded-xl border border-pink-200 bg-white px-3 py-1.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-slate-700">
+                        Round Time (sec)
+                      </label>
+                      <input
+                        type="number"
+                        min={8}
+                        max={45}
+                        value={createDraft.jellyDurationSec}
+                        onChange={(e) =>
+                          setCreateDraft({
+                            ...createDraft,
+                            jellyDurationSec: Math.max(8, Math.min(45, Number(e.target.value))),
+                          })
+                        }
+                        className="w-full rounded-xl border border-pink-200 bg-white px-3 py-1.5"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                   {WHEEL_PRESETS.map((p) => (
                     <button
                       key={p.id}

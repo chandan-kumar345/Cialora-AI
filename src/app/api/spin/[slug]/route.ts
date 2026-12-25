@@ -45,6 +45,8 @@ const spinSubmitSchema = z.object({
   spouseName: z.string().trim().max(100).optional().nullable(),
   kidsCount: z.number().int().min(0).max(20).optional().nullable(),
   familyNote: z.string().trim().max(240).optional().nullable(),
+  gameScore: z.number().int().min(0).max(250).optional().nullable(),
+  gameMaxCombo: z.number().int().min(0).max(100).optional().nullable(),
 });
 
 export async function GET(_request: NextRequest, context: RouteParams) {
@@ -65,6 +67,9 @@ export async function GET(_request: NextRequest, context: RouteParams) {
   const availability = getSpinCampaignAvailability(config, totalSpins);
   return apiOk({
     slug: config.slug,
+    gameType: config.gameType,
+    jellyGoalScore: config.jellyGoalScore,
+    jellyDurationSec: config.jellyDurationSec,
     businessName: config.businessName,
     headline: config.headline,
     subtitle: config.subtitle,
@@ -259,6 +264,15 @@ export async function POST(request: NextRequest, context: RouteParams) {
     waMessageId: waResult.messageId,
     waError: waResult.error,
     spunAt: new Date().toISOString(),
+    gameType: config.gameType,
+    gameScore:
+      config.gameType === "JELLY_POP" && typeof parsed.data.gameScore === "number"
+        ? parsed.data.gameScore
+        : null,
+    gameMaxCombo:
+      config.gameType === "JELLY_POP" && typeof parsed.data.gameMaxCombo === "number"
+        ? parsed.data.gameMaxCombo
+        : null,
   };
 
   await Promise.all([
@@ -291,5 +305,8 @@ export async function POST(request: NextRequest, context: RouteParams) {
     isNoPrize: Boolean(slice.isNoPrize),
     expiresDays: config.expiresDays,
     waStatus: waResult.status,
+    gameType: config.gameType,
+    gameScore: entryRecord.gameScore,
+    gameMaxCombo: entryRecord.gameMaxCombo,
   });
 }

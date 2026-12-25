@@ -190,8 +190,14 @@
   .jelly-cta-pill:focus-visible,
   .jelly-reward-pop,
   .jelly-confetti-piece,
-  .jelly-pulse-ring {
+  .jelly-pulse-ring,
+  .jelly-arcade-bob,
+  .jelly-pop-burst,
+  .jelly-score-float {
     animation: none;
+  }
+  .jelly-arcade-bob {
+    transform: none;
   }
   .spin-wheel-disc,
   .spin-pointer-flapper {
@@ -1176,4 +1182,66 @@ body {
 
 .jelly-pulse-ring {
   animation: jellyPulseRing 2.1s ease-in-out infinite;
+}
+
+/* Jelly Pop Arcade Motion (GPU-only transform & opacity) */
+@keyframes jellyArcadeBob {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  32% {
+    transform: translate3d(0, -10px, 0) scale3d(0.95, 1.06, 1);
+  }
+  66% {
+    transform: translate3d(0, 6px, 0) scale3d(1.06, 0.94, 1);
+  }
+}
+
+.jelly-arcade-bob {
+  will-change: transform;
+  animation: jellyArcadeBob var(--jb-dur, 2.6s) ease-in-out var(--jb-delay, 0ms) infinite;
+}
+
+.jelly-arcade-bob:active {
+  transform: scale3d(1.18, 0.82, 1);
+  transition: transform 70ms ease;
+}
+
+@keyframes jellyPopBurst {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--jp-x, 0px), var(--jp-y, -28px), 0) scale3d(0.35, 0.35, 1);
+  }
+}
+
+.jelly-pop-burst {
+  position: absolute;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: jellyPopBurst 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes jellyScoreFloat {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 6px, 0) scale3d(0.75, 0.75, 1);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(-50%, -14px, 0) scale3d(1.15, 1.15, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -44px, 0) scale3d(0.95, 0.95, 1);
+  }
+}
+
+.jelly-score-float {
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: jellyScoreFloat 620ms cubic-bezier(0.22, 1.1, 0.36, 1) forwards;
 }

@@ -46,6 +46,9 @@ describe("Spin & Win Gamification helpers", () => {
     const encoded = encodeSpinConfig({
       slug: "festive-wheel",
       isActive: true,
+      gameType: "JELLY_POP",
+      jellyGoalScore: 15,
+      jellyDurationSec: 20,
       businessName: "Cielora Cafe",
       headline: "Spin to Save!",
       subtitle: "Win instant deals",
@@ -72,6 +75,9 @@ describe("Spin & Win Gamification helpers", () => {
     });
     const decoded = decodeSpinConfig(encoded);
     assert.equal(decoded.slug, "festive-wheel");
+    assert.equal(decoded.gameType, "JELLY_POP");
+    assert.equal(decoded.jellyGoalScore, 15);
+    assert.equal(decoded.jellyDurationSec, 20);
     assert.equal(decoded.oneTimePerPhone, true);
     assert.equal(decoded.cooldownHours, 48);
     assert.equal(decoded.expiresDays, 14);
@@ -85,6 +91,9 @@ describe("Spin & Win Gamification helpers", () => {
 
     const fallback = decodeSpinConfig("corrupt", "fallback-slug");
     assert.equal(fallback.slug, "fallback-slug");
+    assert.equal(fallback.gameType, "SPIN_WHEEL");
+    assert.equal(fallback.jellyGoalScore, 12);
+    assert.equal(fallback.jellyDurationSec, 15);
     assert.equal(fallback.soundEnabled, true);
     assert.equal(fallback.autoSendWhatsApp, true);
     assert.equal(fallback.formFields.showBirthday, true);

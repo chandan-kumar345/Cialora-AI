@@ -191,6 +191,87 @@ class SpinAudioEngine {
       // Ignore
     }
   }
+
+  /**
+   * Juicy rising jelly bloop/pop scaled by current combo streak.
+   */
+  playJellyPop(combo = 1): void {
+    try {
+      const ctx = this.getContext();
+      if (!ctx || ctx.state !== "running") return;
+      const now = ctx.currentTime;
+      const pitchBoost = 1 + Math.min(combo - 1, 10) * 0.065;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(260 * pitchBoost, now);
+      osc.frequency.exponentialRampToValueAtTime(640 * pitchBoost, now + 0.065);
+      osc.frequency.exponentialRampToValueAtTime(340 * pitchBoost, now + 0.12);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.11, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    } catch {
+      // Ignore
+    }
+  }
+
+  /**
+   * Sparkling double-chime for popping a Golden Star Jelly (+3 pts).
+   */
+  playGoldenJellyPop(): void {
+    try {
+      const ctx = this.getContext();
+      if (!ctx || ctx.state !== "running") return;
+      const now = ctx.currentTime;
+      [659.25, 987.77, 1318.5].forEach((freq, i) => {
+        const t = now + i * 0.045;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.1, t + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.25);
+      });
+    } catch {
+      // Ignore
+    }
+  }
+
+  /**
+   * Gentle countdown beep for final 3 seconds of the arcade round.
+   */
+  playCountdownTick(finalZero = false): void {
+    try {
+      const ctx = this.getContext();
+      if (!ctx || ctx.state !== "running") return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(finalZero ? 880 : 520, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.075, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (finalZero ? 0.2 : 0.09));
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.22);
+    } catch {
+      // Ignore
+    }
+  }
 }
 
 export const spinAudio = new SpinAudioEngine();

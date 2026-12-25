@@ -51,6 +51,9 @@ const createSchema = z.object({
   name: z.string().trim().min(2).max(100),
   slug: z.string().trim().min(2).max(60).optional(),
   isActive: z.boolean().optional(),
+  gameType: z.enum(["SPIN_WHEEL", "JELLY_POP"]).optional(),
+  jellyGoalScore: z.number().int().min(3).max(100).optional(),
+  jellyDurationSec: z.number().int().min(8).max(45).optional(),
   businessName: z.string().trim().max(80).optional(),
   headline: z.string().trim().min(2).max(100).optional(),
   subtitle: z.string().trim().max(240).optional(),
@@ -81,6 +84,9 @@ const patchSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
   slug: z.string().trim().min(2).max(60).optional(),
   isActive: z.boolean().optional(),
+  gameType: z.enum(["SPIN_WHEEL", "JELLY_POP"]).optional(),
+  jellyGoalScore: z.number().int().min(3).max(100).optional(),
+  jellyDurationSec: z.number().int().min(8).max(45).optional(),
   businessName: z.string().trim().max(80).optional(),
   headline: z.string().trim().min(2).max(100).optional(),
   subtitle: z.string().trim().max(240).optional(),
@@ -141,6 +147,9 @@ function parseEntryLog(row: {
       redeemedAt: parsed.redeemedAt ?? null,
       redeemedNote: parsed.redeemedNote ?? null,
       redeemedBy: parsed.redeemedBy ?? null,
+      gameType: parsed.gameType === "JELLY_POP" ? "JELLY_POP" : "SPIN_WHEEL",
+      gameScore: typeof parsed.gameScore === "number" ? parsed.gameScore : null,
+      gameMaxCombo: typeof parsed.gameMaxCombo === "number" ? parsed.gameMaxCombo : null,
     };
   } catch {
     return null;
@@ -274,6 +283,9 @@ export async function POST(request: NextRequest) {
     const config = {
       slug,
       isActive: data.isActive !== false,
+      gameType: data.gameType === "JELLY_POP" ? ("JELLY_POP" as const) : ("SPIN_WHEEL" as const),
+      jellyGoalScore: data.jellyGoalScore ?? 12,
+      jellyDurationSec: data.jellyDurationSec ?? 15,
       businessName: data.businessName?.trim() || user.workspaceName || "Cielora AI",
       headline: data.headline?.trim() || "Spin & Win Exciting Rewards!",
       subtitle:
@@ -311,7 +323,10 @@ export async function POST(request: NextRequest) {
       data: {
         userId: user.id,
         name: data.name,
-        description: `Spin & Win Gamification wheel (/spin/${slug})`,
+        description:
+          config.gameType === "JELLY_POP"
+            ? `Jelly Pop Rush gamification game (/spin/${slug})`
+            : `Spin & Win Gamification wheel (/spin/${slug})`,
         channel: "WHATSAPP",
         type: GAMIFICATION_CAMPAIGN_TYPE,
         status: config.isActive ? "ACTIVE" : "PAUSED",
@@ -391,6 +406,11 @@ export async function PATCH(request: NextRequest) {
       ...prevCfg,
       slug: nextSlug,
       ...(typeof data.isActive === "boolean" ? { isActive: data.isActive } : {}),
+      ...(data.gameType !== undefined ? { gameType: data.gameType } : {}),
+      ...(data.jellyGoalScore !== undefined ? { jellyGoalScore: data.jellyGoalScore } : {}),
+      ...(data.jellyDurationSec !== undefined
+        ? { jellyDurationSec: data.jellyDurationSec }
+        : {}),
       ...(data.businessName !== undefined ? { businessName: data.businessName } : {}),
       ...(data.headline !== undefined ? { headline: data.headline } : {}),
       ...(data.subtitle !== undefined ? { subtitle: data.subtitle } : {}),
