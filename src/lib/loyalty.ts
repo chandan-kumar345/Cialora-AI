@@ -28,6 +28,7 @@ import { sendLinkedWhatsAppMessage } from "@/lib/whatsapp-baileys";
 import {
   isBridgeConfigured,
   isDaemonEnabled,
+  makeDeviceScopedJid,
   queueDaemonCommand,
   sendBridgeTextMessage,
   waitForDaemonCommand,
@@ -390,47 +391,58 @@ async function sendLoyaltyWhatsAppDispatch(input: {
   // Fallback: linked QR device session (when bridge/daemon is configured)
   const qr = caps.qrSessions[0];
   if (qr) {
+    const rawJid = `${to}@s.whatsapp.net`;
+    const scopedJid = makeDeviceScopedJid(qr.id, rawJid);
+    const clientMsgId = `loyalty:${crypto.randomUUID().slice(0, 14)}`;
     try {
       if (isBridgeConfigured()) {
-        const res = await sendBridgeTextMessage({
-          userId: input.userId,
-          sessionId: qr.id,
-          toPhone: `+${to}`,
-          text: input.bodyText,
-        });
+        const ok = await sendBridgeTextMessage(
+          input.userId,
+          scopedJid,
+          input.bodyText,
+          qr.id
+        );
         return {
-          status: res.ok ? "SENT" : "FAILED",
+          status: ok ? "SENT" : "FAILED",
           provider: "QR_DEVICE",
-          messageId: res.messageId ?? null,
-          error: res.ok ? null : res.error || "QR bridge send failed.",
+          messageId: ok ? clientMsgId : null,
+          error: ok ? null : "QR bridge could not confirm send.",
         };
       }
       if (isDaemonEnabled()) {
-        const cmd = await queueDaemonCommand({
+        const commandId = await queueDaemonCommand({
           userId: input.userId,
           sessionId: qr.id,
           type: "SEND_TEXT",
-          payload: { toPhone: `+${to}`, text: input.bodyText },
+          payload: {
+            recipientJid: scopedJid,
+            text: input.bodyText,
+            clientMsgId,
+          },
+          ttlMs: 25_000,
         });
-        const done = await waitForDaemonCommand(cmd.id, 12_000);
+        const done = await waitForDaemonCommand(commandId, 15_000);
         return {
           status: done.status === "DONE" ? "SENT" : "FAILED",
           provider: "QR_DEVICE",
-          messageId: cmd.id,
-          error: done.status === "DONE" ? null : done.errorMessage || "QR daemon send timed out.",
+          messageId: done.status === "DONE" ? clientMsgId : null,
+          error:
+            done.status === "DONE"
+              ? null
+              : done.errorMessage || "QR daemon send timed out.",
         };
       }
-      const res = await sendLinkedWhatsAppMessage({
-        userId: input.userId,
-        sessionId: qr.id,
-        toPhone: `+${to}`,
-        text: input.bodyText,
-      });
+      const ok = await sendLinkedWhatsAppMessage(
+        input.userId,
+        scopedJid,
+        input.bodyText,
+        qr.id
+      );
       return {
-        status: res.ok ? "SENT" : "FAILED",
+        status: ok ? "SENT" : "FAILED",
         provider: "QR_DEVICE",
-        messageId: res.messageId ?? null,
-        error: res.ok ? null : res.error || "Linked WhatsApp device send failed.",
+        messageId: ok ? clientMsgId : null,
+        error: ok ? null : "Linked WhatsApp device could not confirm send.",
       };
     } catch (err) {
       return {
