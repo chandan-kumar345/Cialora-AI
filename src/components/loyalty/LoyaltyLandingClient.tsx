@@ -72,6 +72,7 @@ export function LoyaltyLandingClient() {
   const [posOrderAmount, setPosOrderAmount] = useState("500");
   const [posOrderType, setPosOrderType] = useState<LoyaltyOrderType>("DINE_IN");
   const [posCustomer, setPosCustomer] = useState<CustomerLoyaltyView | null>(null);
+  const [posCouponsCount, setPosCouponsCount] = useState(0);
   const [posDiscount, setPosDiscount] = useState(0);
   const [posStageId, setPosStageId] = useState<string | null>(null);
   const [posSettling, setPosSettling] = useState(false);
@@ -146,11 +147,12 @@ export function LoyaltyLandingClient() {
     });
   }, [currency, locale, posPhone, loadOverview]);
 
-  // Instant cached customer balance check as cashier types phone
+  // Instant cached customer balance + name & gamification coupon lookup as cashier types phone
   useEffect(() => {
     const digits = posPhone.replace(/\D/g, "");
     if (digits.length < 7) {
       setPosCustomer(null);
+      setPosCouponsCount(0);
       setPosDiscount(0);
       setPosStageId(null);
       return;
@@ -158,7 +160,30 @@ export function LoyaltyLandingClient() {
     const cached = peekCachedCustomerLoyalty(posPhone);
     if (cached) setPosCustomer(cached);
 
-    const timer = window.setTimeout(() => {
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/loyalty/customer/lookup?phone=${encodeURIComponent(posPhone)}&orderType=${encodeURIComponent(posOrderType)}`,
+          { cache: "no-store" }
+        );
+        if (res.ok) {
+          const json = await res.json();
+          if (json.customer) {
+            setPosCustomer(json.customer as CustomerLoyaltyView);
+          }
+          setPosCouponsCount(Number(json.activeCouponCount || 0));
+          const resolvedName =
+            typeof json.customerName === "string" && json.customerName.trim()
+              ? json.customerName.trim()
+              : "";
+          if (resolvedName && !posName.trim()) {
+            setPosName(resolvedName);
+          }
+          return;
+        }
+      } catch {
+        // Fallback to fast cached lookup helper
+      }
       getCustomerLoyaltyFast(posPhone, { orderType: posOrderType }).then((fresh) => {
         if (fresh) {
           setPosCustomer(fresh);
@@ -384,10 +409,17 @@ export function LoyaltyLandingClient() {
             </div>
           </div>
           {posCustomer && (
-            <div className="inline-flex items-center gap-2 rounded-full border border-purple-200 bg-white px-3.5 py-1.5 text-xs font-bold text-purple-800 shadow-sm">
-              <Coins className="h-3.5 w-3.5 text-purple-600" />
-              {posCustomer.customerName}:{" "}
-              {formatMajorMoney(posCustomer.cashbackBalance, currency, locale)}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-2 rounded-full border border-purple-200 bg-white px-3.5 py-1.5 text-xs font-bold text-purple-800 shadow-sm">
+                <Coins className="h-3.5 w-3.5 text-purple-600" />
+                {posCustomer.customerName}:{" "}
+                {formatMajorMoney(posCustomer.cashbackBalance, currency, locale)}
+              </div>
+              {posCouponsCount > 0 && (
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-700 shadow-sm">
+                  🎁 {posCouponsCount} active coupon{posCouponsCount === 1 ? "" : "s"}
+                </div>
+              )}
             </div>
           )}
         </div>

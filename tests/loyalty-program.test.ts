@@ -22,6 +22,14 @@ import {
   PATCH as loyaltyPatchRoute,
 } from "../src/app/api/loyalty/[id]/route";
 import { GET as customerGetRoute } from "../src/app/api/loyalty/customer/route";
+import { GET as customerLookupRoute } from "../src/app/api/loyalty/customer/lookup/route";
+import { POST as quickPostRoute } from "../src/app/api/loyalty/quick/route";
+import {
+  GAMIFICATION_CAMPAIGN_TYPE,
+  GAMIFICATION_SPIN_ACTION,
+  encodeSpinConfig,
+  DEFAULT_WHEEL_SLICES,
+} from "../src/lib/gamification-shared";
 import { POST as otpSendRoute } from "../src/app/api/loyalty/otp/send/route";
 import { POST as otpVerifyRoute } from "../src/app/api/loyalty/otp/verify/route";
 import { POST as settleOrderRoute } from "../src/app/api/loyalty/orders/settle/route";
@@ -394,5 +402,184 @@ describe("Loyalty Cashback Program, OTP Redemption, Idempotency & Realtime", () 
       })
     );
     assert.equal((await custB.json()).customer.cashbackBalance, 0);
+  });
+
+  it("auto-fetches customer name and gamification coupons via /api/loyalty/customer/lookup and redeems with OTP", async () => {
+    // 401 when unauthenticated
+    const unauth = await customerLookupRoute(
+      makeReq("http://localhost:3000/api/loyalty/customer/lookup?phone=9123456789")
+    );
+    assert.equal(unauth.status, 401);
+
+    const spinPhone = "+919123456789";
+    const couponCode = `WIN10-${runId.slice(-4).toUpperCase()}`;
+    const entryId = `spin_${runId}`;
+    const camp = await prisma.campaign.create({
+      data: {
+        userId: userIdA,
+        name: "Test Spin Wheel",
+        channel: "WHATSAPP",
+        type: GAMIFICATION_CAMPAIGN_TYPE,
+        status: "ACTIVE",
+        footerText: `test-wheel-${runId}`,
+        actionsJson: encodeSpinConfig({
+          slug: `test-wheel-${runId}`,
+          isActive: true,
+          gameType: "SPIN_WHEEL",
+          jellyGoalScore: 12,
+          jellyDurationSec: 15,
+          businessName: "Cafe Test",
+          headline: "Spin & Win",
+          subtitle: "Win prizes",
+          buttonLabel: "SPIN",
+          oneTimePerPhone: false,
+          cooldownHours: 24,
+          expiresDays: 10,
+          startsAt: null,
+          endsAt: null,
+          maxTotalSpins: null,
+          termsText: "",
+          soundEnabled: true,
+          autoSendWhatsApp: false,
+          ctaLabel: null,
+          ctaUrl: null,
+          formFields: {
+            showBirthday: true,
+            showAnniversary: true,
+            showFamilyDetails: true,
+            showEmail: false,
+          },
+          rewardMessageTemplate: "Hi {{first_name}} {{coupon}}",
+          templateName: null,
+          templateLanguage: "en_US",
+          templateCategory: "UTILITY",
+          providerMode: "AUTO",
+          deviceSessionId: null,
+          slices: DEFAULT_WHEEL_SLICES,
+        }),
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        userId: userIdA,
+        action: GAMIFICATION_SPIN_ACTION,
+        entityType: "Campaign",
+        entityId: camp.id,
+        metadataJson: JSON.stringify({
+          entryId,
+          slug: `test-wheel-${runId}`,
+          name: "Aarav Verma",
+          phone: spinPhone,
+          birthday: null,
+          anniversary: null,
+          familyDetails: null,
+          rewardSliceId: "s1",
+          rewardLabel: "10% OFF",
+          couponCode,
+          isNoPrize: false,
+          waStatus: "NOT_CONFIGURED",
+          waProvider: null,
+          waMessageId: null,
+          waError: null,
+          spunAt: new Date().toISOString(),
+        }),
+      },
+    });
+
+    // Lookup with raw 10-digit number -> must auto-fetch name AND won coupon even without CustomerLoyalty row!
+    const lookupRes = await customerLookupRoute(
+      makeReq("http://localhost:3000/api/loyalty/customer/lookup?phone=9123456789", {
+        cookie: cookieA,
+      })
+    );
+    assert.equal(lookupRes.status, 200);
+    const lookupJson = await lookupRes.json();
+    assert.equal(lookupJson.found, true);
+    assert.equal(lookupJson.customerName, "Aarav Verma");
+    assert.equal(lookupJson.activeCouponCount, 1);
+    assert.equal(lookupJson.coupons[0].couponCode, couponCode);
+    assert.equal(lookupJson.coupons[0].rewardLabel, "10% OFF");
+
+    // Tenant B must NOT see Merchant A's customer name or coupon
+    const lookupB = await customerLookupRoute(
+      makeReq("http://localhost:3000/api/loyalty/customer/lookup?phone=9123456789", {
+        cookie: cookieB,
+      })
+    );
+    const jsonB = await lookupB.json();
+    assert.equal(jsonB.activeCouponCount, 0);
+    assert.equal(jsonB.customerName, "");
+
+    // Send OTP for coupon-only redemption (cashbackAmount = 0)
+    const sendOtpRes = await quickPostRoute(
+      makeReq("http://localhost:3000/api/loyalty/quick", {
+        method: "POST",
+        cookie: cookieA,
+        body: {
+          action: "send_otp",
+          phone: "9123456789",
+          customerName: "Aarav Verma",
+          billAmount: 0,
+          cashbackAmount: 0,
+          couponEntryIds: [entryId],
+        },
+      })
+    );
+    assert.equal(sendOtpRes.status, 200);
+    const sendOtpJson = await sendOtpRes.json();
+    assert.match(sendOtpJson.devOtpPreview, /^\d{4}$/);
+
+    // Verify OTP & redeem coupon
+    const verifyRes = await quickPostRoute(
+      makeReq("http://localhost:3000/api/loyalty/quick", {
+        method: "POST",
+        cookie: cookieA,
+        body: {
+          action: "verify_and_redeem",
+          phone: "9123456789",
+          stageId: sendOtpJson.stageId,
+          otp: sendOtpJson.devOtpPreview,
+          customerName: "Aarav Verma",
+          billAmount: 0,
+          cashbackAmount: 0,
+          couponEntryIds: [entryId],
+          orderType: "DINE_IN",
+        },
+      })
+    );
+    assert.equal(verifyRes.status, 200);
+    const verifyJson = await verifyRes.json();
+    assert.equal(verifyJson.redeemedCoupons.length, 1);
+    assert.equal(verifyJson.redeemedCoupons[0].couponCode, couponCode);
+
+    // OTP replay blocked
+    const replayRes = await quickPostRoute(
+      makeReq("http://localhost:3000/api/loyalty/quick", {
+        method: "POST",
+        cookie: cookieA,
+        body: {
+          action: "verify_and_redeem",
+          phone: "9123456789",
+          stageId: sendOtpJson.stageId,
+          otp: sendOtpJson.devOtpPreview,
+          billAmount: 0,
+          cashbackAmount: 0,
+          couponEntryIds: [entryId],
+          orderType: "DINE_IN",
+        },
+      })
+    );
+    assert.equal(replayRes.status, 409);
+
+    // Lookup again confirms coupon is now REDEEMED (activeCouponCount = 0)
+    const afterLookup = await customerLookupRoute(
+      makeReq("http://localhost:3000/api/loyalty/customer/lookup?phone=9123456789", {
+        cookie: cookieA,
+      })
+    );
+    const afterJson = await afterLookup.json();
+    assert.equal(afterJson.activeCouponCount, 0);
+    assert.equal(afterJson.coupons[0].redemptionStatus, "REDEEMED");
   });
 });

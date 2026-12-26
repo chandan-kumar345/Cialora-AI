@@ -79,6 +79,16 @@ export function QuickLoyaltyModal({
   const [orderType, setOrderType] = useState<LoyaltyOrderType>("DINE_IN");
 
   const [loadingLookup, setLoadingLookup] = useState(false);
+  const [autoFetching, setAutoFetching] = useState(false);
+  const [lookupStatus, setLookupStatus] = useState<{
+    found: boolean;
+    name: string;
+    activeCoupons: number;
+    totalCoupons: number;
+    cashbackBalance: number;
+  } | null>(null);
+  const nameEditedRef = useRef(false);
+  const lastAutoPhoneRef = useRef("");
   const [customer, setCustomer] = useState<CustomerLoyaltyView | null>(null);
   const [coupons, setCoupons] = useState<CustomerCouponItem[]>([]);
   const [resolvedCurrency, setResolvedCurrency] = useState(currency);
@@ -179,6 +189,9 @@ export function QuickLoyaltyModal({
     setStep("LOOKUP");
     setPhoneInput("");
     setCustomerName("");
+    nameEditedRef.current = false;
+    lastAutoPhoneRef.current = "";
+    setLookupStatus(null);
     setBillInput("500");
     setCustomer(null);
     setCoupons([]);
@@ -196,6 +209,77 @@ export function QuickLoyaltyModal({
     setCooldown(0);
   };
 
+  const fetchLookupData = async (targetPhone: string, silent = false) => {
+    if (!silent) setLoadingLookup(true);
+    else setAutoFetching(true);
+    try {
+      const res = await fetch(
+        `/api/loyalty/customer/lookup?phone=${encodeURIComponent(targetPhone)}&orderType=${encodeURIComponent(orderType)}`,
+        { cache: "no-store" }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.customer) {
+        if (!silent) setError(data.error || "Could not look up customer loyalty details.");
+        return null;
+      }
+      const fetchedCoupons = Array.isArray(data.coupons)
+        ? (data.coupons as CustomerCouponItem[])
+        : [];
+      setCustomer(data.customer as CustomerLoyaltyView);
+      setCoupons(fetchedCoupons);
+      if (data.branding) {
+        setResolvedBusiness(data.branding.businessName || businessName);
+        setResolvedCurrency(data.branding.currency || currency);
+        setResolvedLocale(data.branding.locale || locale);
+      }
+      const resolvedName =
+        typeof data.customerName === "string" && data.customerName.trim()
+          ? data.customerName.trim()
+          : data.customer.customerName &&
+              data.customer.customerName !== "New Customer" &&
+              data.customer.customerName !== "Valued Customer"
+            ? String(data.customer.customerName).trim()
+            : "";
+      if (resolvedName && (!nameEditedRef.current || !customerName.trim())) {
+        setCustomerName(resolvedName);
+      }
+      setLookupStatus({
+        found: Boolean(data.found),
+        name: resolvedName,
+        activeCoupons: fetchedCoupons.filter((c) => c.redemptionStatus === "ACTIVE").length,
+        totalCoupons: fetchedCoupons.length,
+        cashbackBalance: Number(data.customer.cashbackBalance || 0),
+      });
+      return { data, fetchedCoupons };
+    } catch {
+      if (!silent) setError("Network error while looking up customer.");
+      return null;
+    } finally {
+      if (!silent) setLoadingLookup(false);
+      else setAutoFetching(false);
+    }
+  };
+
+  // Auto-fetch customer name, cashback balance & ALL gamification coupons as user types phone
+  useEffect(() => {
+    if (!open || step !== "LOOKUP") return;
+    const digits = phoneInput.replace(/\D/g, "");
+    if (digits.length < 10) {
+      if (digits.length < 7) {
+        setLookupStatus(null);
+        lastAutoPhoneRef.current = "";
+      }
+      return;
+    }
+    if (lastAutoPhoneRef.current === fullPhone) return;
+    const timer = window.setTimeout(() => {
+      lastAutoPhoneRef.current = fullPhone;
+      void fetchLookupData(fullPhone, true);
+    }, 280);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, step, phoneInput, dialCode, fullPhone, orderType]);
+
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -203,48 +287,17 @@ export function QuickLoyaltyModal({
       setError("Please enter a valid mobile number.");
       return;
     }
-    setLoadingLookup(true);
-    try {
-      const res = await fetch(
-        `/api/loyalty/quick?phone=${encodeURIComponent(fullPhone)}&orderType=${encodeURIComponent(orderType)}`,
-        { cache: "no-store" }
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.customer) {
-        setError(data.error || "Could not look up customer loyalty details.");
-        return;
-      }
-      setCustomer(data.customer as CustomerLoyaltyView);
-      const fetchedCoupons = Array.isArray(data.coupons)
-        ? (data.coupons as CustomerCouponItem[])
-        : [];
-      setCoupons(fetchedCoupons);
-      if (data.branding) {
-        setResolvedBusiness(data.branding.businessName || businessName);
-        setResolvedCurrency(data.branding.currency || currency);
-        setResolvedLocale(data.branding.locale || locale);
-      }
-      if (
-        !customerName.trim() &&
-        data.customer.customerName &&
-        data.customer.customerName !== "New Customer" &&
-        data.customer.customerName !== "Valued Customer"
-      ) {
-        setCustomerName(data.customer.customerName);
-      }
-      setSelectedCouponIds([]);
-      setCashbackToRedeem(0);
-      setCustomCashbackText("0");
-      setCouponFilter(
-        fetchedCoupons.some((c) => c.redemptionStatus === "ACTIVE") ? "ACTIVE" : "ALL"
-      );
-      setShowHistory(false);
-      setStep("REDEEM");
-    } catch {
-      setError("Network error while looking up customer.");
-    } finally {
-      setLoadingLookup(false);
-    }
+    const result = await fetchLookupData(fullPhone, false);
+    if (!result) return;
+    setSelectedCouponIds([]);
+    setCashbackToRedeem(0);
+    setCustomCashbackText("0");
+    // Always show all coupons so merchant immediately sees won/redeemed/expired coupons
+    setCouponFilter(
+      result.fetchedCoupons.some((c) => c.redemptionStatus === "ACTIVE") ? "ACTIVE" : "ALL"
+    );
+    setShowHistory(false);
+    setStep("REDEEM");
   };
 
   const toggleCoupon = (entryId: string) => {
@@ -555,23 +608,69 @@ export function QuickLoyaltyModal({
                     required
                     autoFocus
                     value={phoneInput}
-                    onChange={(e) => setPhoneInput(e.target.value)}
+                    onChange={(e) => {
+                      setPhoneInput(e.target.value);
+                      nameEditedRef.current = false;
+                    }}
+                    onBlur={() => {
+                      if (phoneInput.replace(/\D/g, "").length >= 7 && lastAutoPhoneRef.current !== fullPhone) {
+                        lastAutoPhoneRef.current = fullPhone;
+                        void fetchLookupData(fullPhone, true);
+                      }
+                    }}
                     placeholder="Enter mobile number"
                     className="jelly-input min-w-0 flex-1 rounded-2xl px-3.5 py-3 text-sm"
                   />
                 </div>
+                {autoFetching && (
+                  <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-violet-600">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Fetching customer name &amp; coupons...
+                  </p>
+                )}
+                {!autoFetching && lookupStatus && (
+                  <div
+                    className={`mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl px-3 py-1.5 text-[11px] font-bold ${
+                      lookupStatus.found
+                        ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200"
+                        : "bg-slate-50 text-slate-500 ring-1 ring-slate-200"
+                    }`}
+                  >
+                    {lookupStatus.found ? (
+                      <>
+                        <span>✓ {lookupStatus.name || "Customer found"}</span>
+                        <span>·</span>
+                        <span>
+                          {lookupStatus.activeCoupons} active coupon{lookupStatus.activeCoupons === 1 ? "" : "s"}
+                          {lookupStatus.totalCoupons > lookupStatus.activeCoupons
+                            ? ` (${lookupStatus.totalCoupons} total)`
+                            : ""}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {formatMajorMoney(lookupStatus.cashbackBalance, resolvedCurrency, resolvedLocale)} cashback
+                        </span>
+                      </>
+                    ) : (
+                      <span>New customer — no saved name or coupons yet.</span>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div>
                 <label className="mb-1 block font-bold text-[#240B52]">
-                  Customer Name <span className="font-normal text-slate-400">(optional)</span>
+                  Customer Name <span className="font-normal text-slate-400">(auto-fetched)</span>
                 </label>
                 <div className="relative">
                   <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
+                    onChange={(e) => {
+                      nameEditedRef.current = true;
+                      setCustomerName(e.target.value);
+                    }}
                     placeholder="Customer name"
                     className="jelly-input w-full rounded-2xl py-3 pr-3.5 pl-10 text-sm"
                   />

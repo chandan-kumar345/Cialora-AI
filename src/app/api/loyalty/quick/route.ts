@@ -3,13 +3,11 @@ import { z } from "zod";
 import { withProtectedRoute } from "@/lib/auth";
 import {
   awardPointsForCompletedOrder,
-  getCustomerCouponsForPhone,
-  getCustomerLoyaltySummary,
+  lookupCustomerProfileAndCoupons,
   sendQuickLoyaltyOtp,
   verifyAndRedeemQuickLoyalty,
   type LoyaltyOrderType,
 } from "@/lib/loyalty";
-import { prisma } from "@/lib/db";
 import { apiError, apiOk } from "@/lib/security";
 
 export const runtime = "nodejs";
@@ -61,29 +59,12 @@ export async function GET(request: NextRequest) {
         ? (orderTypeRaw as LoyaltyOrderType)
         : "DINE_IN";
 
-    const [profile, customer, coupons] = await Promise.all([
-      prisma.user.findUnique({
-        where: { id: user.id },
-        select: { workspaceName: true, currency: true, locale: true, country: true },
-      }),
-      getCustomerLoyaltySummary(user.id, phone, orderType),
-      getCustomerCouponsForPhone(user.id, phone),
-    ]);
-
-    if (!customer) {
+    const lookup = await lookupCustomerProfileAndCoupons(user.id, phone, orderType);
+    if (!lookup) {
       return apiError("Could not normalize customer phone number.", 400);
     }
 
-    return apiOk({
-      branding: {
-        businessName: profile?.workspaceName || "Cielora Store",
-        currency: profile?.currency || "INR",
-        locale: profile?.locale || "en-IN",
-        country: profile?.country || "IN",
-      },
-      customer,
-      coupons,
-    });
+    return apiOk(lookup);
   });
 }
 

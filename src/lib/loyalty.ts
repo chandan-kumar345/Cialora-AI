@@ -1646,7 +1646,101 @@ function phoneTailMatches(candidate: string | undefined | null, normalizedPhone:
   return false;
 }
 
-export async function getCustomerCouponsForPhone(userId: string, rawPhone: string) {
+export interface CustomerCouponRecord {
+  logId: string;
+  entryId: string;
+  campaignId: string;
+  campaignName: string;
+  slug: string;
+  rewardLabel: string;
+  rewardDescription: string;
+  couponCode: string;
+  sliceColor: string;
+  isNoPrize: boolean;
+  expiresDays: number;
+  expiresAt: string | null;
+  redemptionStatus: "ACTIVE" | "REDEEMED" | "EXPIRED" | "NO_PRIZE";
+  redeemed: boolean;
+  redeemedAt: string | null;
+  spunAt: string;
+  gameType: "SPIN_WHEEL" | "JELLY_POP";
+}
+
+function isGenericCustomerName(name: string | null | undefined): boolean {
+  if (!name) return true;
+  const clean = name.trim().toLowerCase();
+  return !clean || clean === "new customer" || clean === "valued customer" || clean === "customer";
+}
+
+function phoneTailDigits(raw: string): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+function parseLeadNoteCoupons(
+  lead: { id: string; notes: string | null; createdAt: Date },
+  existingCodes: Set<string>,
+  campBySlug: Map<
+    string,
+    { id: string; name: string; expiresDays: number; slices: Array<{ label: string; color: string; description?: string }> }
+  >
+): CustomerCouponRecord[] {
+  if (!lead.notes) return [];
+  const results: CustomerCouponRecord[] = [];
+  const lines = lead.notes.split(/\r?\n/);
+  const re = /Spin\s*&\s*Win\s*\(([^)]*)\)\s*·\s*Reward:\s*([^·|]+?)\s*·\s*Coupon:\s*([A-Z0-9-]+)/i;
+
+  lines.forEach((line, idx) => {
+    const m = line.match(re);
+    if (!m) return;
+    const slug = (m[1] || "").trim();
+    const rewardLabel = (m[2] || "").trim() || "Reward";
+    const couponCode = (m[3] || "").trim().toUpperCase();
+    if (!couponCode || couponCode === "TRY-AGAIN" || existingCodes.has(couponCode)) return;
+    existingCodes.add(couponCode);
+
+    const camp = campBySlug.get(slug);
+    const expiresDays = camp?.expiresDays ?? 7;
+    const slice = camp?.slices.find(
+      (s) => s.label.toLowerCase() === rewardLabel.toLowerCase()
+    );
+    const spunAt = lead.createdAt.toISOString();
+    const isRedeemedInNote = Boolean(
+      lead.notes && lead.notes.includes(`[REDEEMED ${couponCode} `)
+    );
+    const red = getRewardRedemptionStatus(
+      { isNoPrize: false, redeemed: isRedeemedInNote, spunAt },
+      expiresDays
+    );
+
+    results.push({
+      logId: `lead:${lead.id}:${idx}`,
+      entryId: `lead_${lead.id}_${couponCode}`,
+      campaignId: camp?.id || "",
+      campaignName: camp?.name || slug || "Spin & Win",
+      slug,
+      rewardLabel,
+      rewardDescription: slice?.description || "",
+      couponCode,
+      sliceColor: slice?.color || "#7C3AED",
+      isNoPrize: false,
+      expiresDays,
+      expiresAt: red.expiresAt,
+      redemptionStatus: red.status,
+      redeemed: isRedeemedInNote,
+      redeemedAt: null,
+      spunAt,
+      gameType: "SPIN_WHEEL",
+    });
+  });
+
+  return results;
+}
+
+export async function getCustomerCouponsForPhone(
+  userId: string,
+  rawPhone: string
+): Promise<CustomerCouponRecord[]> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { country: true },
@@ -1654,62 +1748,78 @@ export async function getCustomerCouponsForPhone(userId: string, rawPhone: strin
   const cc = defaultCountryCodeForCountry(user?.country);
   const normalizedPhone = normalizeLoyaltyPhone(rawPhone, cc);
   if (!normalizedPhone) return [];
+  const tail = phoneTailDigits(normalizedPhone);
 
-  const [campaigns, logs] = await Promise.all([
+  const [campaigns, logs, matchingLeads] = await Promise.all([
     prisma.campaign.findMany({
       where: { userId, type: GAMIFICATION_CAMPAIGN_TYPE },
       select: { id: true, name: true, footerText: true, actionsJson: true },
     }),
+    // Do NOT restrict entityType so legacy/custom spin records are always discovered
     prisma.auditLog.findMany({
       where: {
         userId,
         action: GAMIFICATION_SPIN_ACTION,
-        entityType: "Campaign",
       },
       orderBy: { createdAt: "desc" },
-      take: 1500,
+      take: 5000,
       select: { id: true, entityId: true, metadataJson: true, createdAt: true },
+    }),
+    prisma.lead.findMany({
+      where: {
+        userId,
+        OR: [
+          { phone: rawPhone.trim() },
+          { phone: `+${normalizedPhone}` },
+          { phone: normalizedPhone },
+          ...(tail.length >= 7 ? [{ phone: { endsWith: tail } }] : []),
+        ],
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 25,
+      select: { id: true, notes: true, createdAt: true },
     }),
   ]);
 
   const campMap = new Map(
-    campaigns.map((c) => [
-      c.id,
+    campaigns.map((c) => {
+      const config = decodeSpinConfig(c.actionsJson, c.footerText || "spin");
+      return [
+        c.id,
+        {
+          id: c.id,
+          name: c.name,
+          config,
+        },
+      ];
+    })
+  );
+  const campBySlug = new Map(
+    Array.from(campMap.values()).map((c) => [
+      c.config.slug,
       {
+        id: c.id,
         name: c.name,
-        config: decodeSpinConfig(c.actionsJson, c.footerText || "spin"),
+        expiresDays: c.config.expiresDays,
+        slices: c.config.slices,
       },
     ])
   );
 
-  const coupons: Array<{
-    logId: string;
-    entryId: string;
-    campaignId: string;
-    campaignName: string;
-    slug: string;
-    rewardLabel: string;
-    rewardDescription: string;
-    couponCode: string;
-    sliceColor: string;
-    isNoPrize: boolean;
-    expiresDays: number;
-    expiresAt: string | null;
-    redemptionStatus: "ACTIVE" | "REDEEMED" | "EXPIRED" | "NO_PRIZE";
-    redeemed: boolean;
-    redeemedAt: string | null;
-    spunAt: string;
-    gameType: "SPIN_WHEEL" | "JELLY_POP";
-  }> = [];
+  const coupons: CustomerCouponRecord[] = [];
+  const seenCodes = new Set<string>();
 
   for (const row of logs) {
-    if (!row.metadataJson || !row.entityId) continue;
+    if (!row.metadataJson) continue;
     try {
       const e = JSON.parse(row.metadataJson) as Partial<SpinEntryRecord>;
       if (!phoneTailMatches(e.phone, normalizedPhone)) continue;
-      if (e.isNoPrize) continue;
+      const code = String(e.couponCode || "").trim().toUpperCase();
+      if (e.isNoPrize || code === "TRY-AGAIN") continue;
 
-      const meta = campMap.get(row.entityId);
+      const meta =
+        (row.entityId ? campMap.get(row.entityId) : undefined) ??
+        (e.slug ? Array.from(campMap.values()).find((c) => c.config.slug === e.slug) : undefined);
       const expiresDays = meta?.config.expiresDays ?? 7;
       const slice =
         meta?.config.slices.find((s) => s.id === e.rewardSliceId) ??
@@ -1724,17 +1834,18 @@ export async function getCustomerCouponsForPhone(userId: string, rawPhone: strin
         expiresDays
       );
 
+      if (code) seenCodes.add(code);
       coupons.push({
         logId: row.id,
         entryId: e.entryId || row.id,
-        campaignId: row.entityId,
+        campaignId: row.entityId || meta?.id || "",
         campaignName: meta?.name || e.slug || "Spin & Win",
         slug: meta?.config.slug || e.slug || "",
         rewardLabel: e.rewardLabel || "Reward",
         rewardDescription: slice?.description || "",
-        couponCode: e.couponCode || "",
+        couponCode: code,
         sliceColor: slice?.color || "#7C3AED",
-        isNoPrize: Boolean(e.isNoPrize),
+        isNoPrize: false,
         expiresDays,
         expiresAt: red.expiresAt,
         redemptionStatus: red.status,
@@ -1748,7 +1859,133 @@ export async function getCustomerCouponsForPhone(userId: string, rawPhone: strin
     }
   }
 
-  return coupons;
+  // Fallback: recover any coupon logged only in Lead.notes (deduplicated by couponCode)
+  for (const lead of matchingLeads) {
+    coupons.push(...parseLeadNoteCoupons(lead, seenCodes, campBySlug));
+  }
+
+  const rank: Record<CustomerCouponRecord["redemptionStatus"], number> = {
+    ACTIVE: 0,
+    EXPIRED: 1,
+    REDEEMED: 2,
+    NO_PRIZE: 3,
+  };
+  return coupons.sort(
+    (a, b) => rank[a.redemptionStatus] - rank[b.redemptionStatus] || Date.parse(b.spunAt) - Date.parse(a.spunAt)
+  );
+}
+
+/**
+ * Unified customer lookup for Quick Loyalty & Cashier Desk:
+ * resolves customer name from Loyalty -> Lead CRM -> Spin & Win entries -> WhatsApp chat,
+ * and returns cashback summary + all gamification coupons won by that phone number.
+ */
+export async function lookupCustomerProfileAndCoupons(
+  userId: string,
+  rawPhone: string,
+  orderType: LoyaltyOrderType = "DINE_IN"
+) {
+  const [profile, customer] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { workspaceName: true, currency: true, locale: true, country: true },
+    }),
+    getCustomerLoyaltySummary(userId, rawPhone, orderType),
+  ]);
+  if (!customer) return null;
+
+  const cc = defaultCountryCodeForCountry(profile?.country);
+  const normalizedPhone = normalizeLoyaltyPhone(rawPhone, cc);
+  const tail = phoneTailDigits(normalizedPhone);
+
+  const [coupons, leadMatch, spinLogs, chatMatch] = await Promise.all([
+    getCustomerCouponsForPhone(userId, rawPhone),
+    prisma.lead.findFirst({
+      where: {
+        userId,
+        OR: [
+          { phone: rawPhone.trim() },
+          { phone: `+${normalizedPhone}` },
+          { phone: normalizedPhone },
+          ...(tail.length >= 7 ? [{ phone: { endsWith: tail } }] : []),
+        ],
+      },
+      orderBy: { updatedAt: "desc" },
+      select: { fullName: true },
+    }),
+    prisma.auditLog.findMany({
+      where: { userId, action: GAMIFICATION_SPIN_ACTION },
+      orderBy: { createdAt: "desc" },
+      take: 300,
+      select: { metadataJson: true },
+    }),
+    prisma.whatsAppChat
+      .findFirst({
+        where: {
+          userId,
+          ...(tail.length >= 7
+            ? { contactPhone: { endsWith: tail } }
+            : { contactPhone: normalizedPhone }),
+        },
+        orderBy: { lastMessageAt: "desc" },
+        select: { contactName: true },
+      })
+      .catch(() => null),
+  ]);
+
+  let spinName: string | null = null;
+  for (const row of spinLogs) {
+    if (!row.metadataJson) continue;
+    try {
+      const e = JSON.parse(row.metadataJson) as Partial<SpinEntryRecord>;
+      if (phoneTailMatches(e.phone, normalizedPhone) && !isGenericCustomerName(e.name)) {
+        spinName = e.name!.trim();
+        break;
+      }
+    } catch {
+      continue;
+    }
+  }
+
+  const loyaltyName = !isGenericCustomerName(customer.customerName)
+    ? customer.customerName.trim()
+    : null;
+  const leadName = !isGenericCustomerName(leadMatch?.fullName)
+    ? leadMatch!.fullName.trim()
+    : null;
+  const chatName = !isGenericCustomerName(chatMatch?.contactName)
+    ? chatMatch!.contactName!.trim()
+    : null;
+
+  const resolvedName = loyaltyName || leadName || spinName || chatName || "";
+  const hasLoyalty = customer.totalVisits > 0 || customer.cashbackBalance > 0 || Boolean(loyaltyName);
+  const found = Boolean(resolvedName || hasLoyalty || coupons.length > 0);
+
+  return {
+    found,
+    customerName: resolvedName,
+    normalizedPhone: customer.normalizedPhone,
+    displayPhone: customer.customerPhone,
+    activeCouponCount: coupons.filter((c) => c.redemptionStatus === "ACTIVE").length,
+    totalCouponCount: coupons.length,
+    sources: {
+      loyalty: hasLoyalty,
+      lead: Boolean(leadName),
+      gamification: Boolean(spinName || coupons.length > 0),
+      whatsapp: Boolean(chatName),
+    },
+    branding: {
+      businessName: profile?.workspaceName || "Cielora Store",
+      currency: profile?.currency || "INR",
+      locale: profile?.locale || "en-IN",
+      country: profile?.country || "IN",
+    },
+    customer: {
+      ...customer,
+      customerName: resolvedName || customer.customerName,
+    },
+    coupons,
+  };
 }
 
 export async function sendQuickLoyaltyOtp(
@@ -1970,6 +2207,28 @@ export async function verifyAndRedeemQuickLoyalty(
   for (const id of uniqueIds) {
     const coupon = allCoupons.find((c) => c.entryId === id);
     if (!coupon || coupon.redemptionStatus !== "ACTIVE") continue;
+    if (coupon.logId.startsWith("lead:")) {
+      const leadId = coupon.logId.split(":")[1];
+      if (!leadId) continue;
+      const lead = await prisma.lead.findFirst({
+        where: { id: leadId, userId },
+        select: { id: true, notes: true },
+      });
+      if (!lead) continue;
+      const marker = `[REDEEMED ${coupon.couponCode} ${now.toISOString()}]`;
+      await prisma.lead.update({
+        where: { id: lead.id },
+        data: {
+          notes: `${lead.notes || ""}\n${marker}`.slice(0, 2000),
+        },
+      });
+      redeemedCoupons.push({
+        couponCode: coupon.couponCode,
+        rewardLabel: coupon.rewardLabel,
+        campaignName: coupon.campaignName,
+      });
+      continue;
+    }
     const logRow = await prisma.auditLog.findFirst({
       where: { id: coupon.logId, userId, action: GAMIFICATION_SPIN_ACTION },
       select: { id: true, metadataJson: true },
