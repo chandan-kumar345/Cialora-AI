@@ -24,6 +24,24 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+export const DEFAULT_ENTERPRISE_GRANT_EMAILS = [
+  "chandanyaduvanshi190@gmail.com",
+] as const;
+
+export function isEnterpriseGrantedEmail(email: string | null | undefined): boolean {
+  const normalized = String(email || "").trim().toLowerCase();
+  if (!normalized) return false;
+  const fromEnv = (process.env.ENTERPRISE_GRANT_EMAILS || "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  const allowlist = new Set<string>([
+    ...DEFAULT_ENTERPRISE_GRANT_EMAILS,
+    ...fromEnv,
+  ]);
+  return allowlist.has(normalized);
+}
+
 export function generateSubscriptionInvoiceNumber(now = new Date()): string {
   const ym = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
   const rand = crypto.randomBytes(3).toString("hex").toUpperCase();
@@ -56,24 +74,34 @@ export async function getOrCreateSubscription(
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { planTier: true, currency: true },
+    select: { email: true, planTier: true, currency: true },
   });
-  const tier = normalizePlanTier(user?.planTier);
+  const granted = isEnterpriseGrantedEmail(user?.email);
+  const tier = granted ? "ENTERPRISE" : normalizePlanTier(user?.planTier);
   const currency = normalizeSubscriptionCurrency(
     user?.currency || preferredCurrency
   );
+  const now = new Date();
 
   try {
-    return await prisma.workspaceSubscription.create({
+    const created = await prisma.workspaceSubscription.create({
       data: {
         userId,
         planTier: tier,
         status: "ACTIVE",
-        billingCycle: "MONTHLY",
+        billingCycle: granted ? "YEARLY" : "MONTHLY",
         currency,
-        provider: "NONE",
+        currentPeriodStart: granted ? now : null,
+        currentPeriodEnd: granted ? new Date(now.getTime() + 365 * DAY_MS) : null,
+        provider: granted ? "OWNER_GRANT" : "NONE",
       },
     });
+    if (granted && user && user.planTier !== "ENTERPRISE") {
+      await prisma.user
+        .update({ where: { id: userId }, data: { planTier: "ENTERPRISE" } })
+        .catch(() => {});
+    }
+    return created;
   } catch {
     const retry = await prisma.workspaceSubscription.findUnique({
       where: { userId },
@@ -84,8 +112,68 @@ export async function getOrCreateSubscription(
 }
 
 export async function syncExpiredSubscription(userId: string) {
-  const sub = await getOrCreateSubscription(userId);
+  const [sub, ownerRecord] = await Promise.all([
+    getOrCreateSubscription(userId),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, planTier: true },
+    }),
+  ]);
   const now = new Date();
+
+  if (isEnterpriseGrantedEmail(ownerRecord?.email)) {
+    const needsUpgrade =
+      sub.planTier !== "ENTERPRISE" ||
+      sub.status !== "ACTIVE" ||
+      sub.cancelAtPeriodEnd ||
+      (sub.currentPeriodEnd !== null && sub.currentPeriodEnd <= now);
+
+    if (!needsUpgrade) {
+      if (ownerRecord && ownerRecord.planTier !== "ENTERPRISE") {
+        await prisma.user
+          .update({ where: { id: userId }, data: { planTier: "ENTERPRISE" } })
+          .catch(() => {});
+      }
+      return sub;
+    }
+
+    const oneYearLater = new Date(now.getTime() + 365 * DAY_MS);
+    return prisma.$transaction(async (tx) => {
+      const next = await tx.workspaceSubscription.update({
+        where: { userId },
+        data: {
+          planTier: "ENTERPRISE",
+          status: "ACTIVE",
+          billingCycle: "YEARLY",
+          currentPeriodStart: now,
+          currentPeriodEnd: oneYearLater,
+          trialEndsAt: null,
+          cancelAtPeriodEnd: false,
+          canceledAt: null,
+          provider: "OWNER_GRANT",
+          providerRef: "enterprise_allowlist",
+        },
+      });
+      await tx.user.update({
+        where: { id: userId },
+        data: { planTier: "ENTERPRISE" },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          actorEmail: ownerRecord?.email ?? null,
+          action: "SUBSCRIPTION_OWNER_ENTERPRISE_SYNC",
+          entityType: "WorkspaceSubscription",
+          entityId: next.id,
+          metadataJson: JSON.stringify({
+            planTier: "ENTERPRISE",
+            periodEnd: oneYearLater.toISOString(),
+          }),
+        },
+      });
+      return next;
+    });
+  }
 
   const trialExpired =
     sub.status === "TRIALING" && sub.trialEndsAt !== null && sub.trialEndsAt <= now;

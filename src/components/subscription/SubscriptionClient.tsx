@@ -168,6 +168,13 @@ export function SubscriptionClient() {
       if (res.ok) {
         const d = (await res.json()) as SubscriptionOverview;
         setData(d);
+        if (d.subscription?.planTier) {
+          setUser((prev) =>
+            prev.planTier === d.subscription.planTier
+              ? prev
+              : { ...prev, planTier: d.subscription.planTier }
+          );
+        }
       } else {
         showToast("err", "Could not load subscription status.");
       }

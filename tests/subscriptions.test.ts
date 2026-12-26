@@ -10,7 +10,10 @@ import {
   normalizePlanTier,
   normalizeSubscriptionCurrency,
 } from "../src/lib/subscription-plans";
-import { generateSubscriptionInvoiceNumber } from "../src/lib/subscriptions";
+import {
+  generateSubscriptionInvoiceNumber,
+  isEnterpriseGrantedEmail,
+} from "../src/lib/subscriptions";
 import { verifyRazorpayPaymentSignature } from "../src/lib/wallet";
 
 describe("Subscription plans, pricing quotes & verification helpers", () => {
@@ -99,5 +102,13 @@ describe("Subscription plans, pricing quotes & verification helpers", () => {
       verifyRazorpayPaymentSignature(orderId, paymentId, "0".repeat(validSig.length), secret),
       false
     );
+  });
+
+  it("matches exact lowercase enterprise owner grant emails only", () => {
+    assert.equal(isEnterpriseGrantedEmail("chandanyaduvanshi190@gmail.com"), true);
+    assert.equal(isEnterpriseGrantedEmail("  CHANDANYADUVANSHI190@GMAIL.COM "), true);
+    assert.equal(isEnterpriseGrantedEmail("other@gmail.com"), false);
+    assert.equal(isEnterpriseGrantedEmail("chandanyaduvanshi190@gmail.com.evil.com"), false);
+    assert.equal(isEnterpriseGrantedEmail(null), false);
   });
 });
