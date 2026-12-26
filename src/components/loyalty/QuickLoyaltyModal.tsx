@@ -21,6 +21,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { ConfettiBurst } from "@/components/gamification/SpinWheelVisual";
 import { COUNTRY_DIAL_CODES } from "@/lib/gamification-shared";
 import {
   formatMajorMoney,
@@ -484,16 +485,18 @@ export function QuickLoyaltyModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="jelly-surface jelly-modal-sheet flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden bg-white"
+        className="jelly-surface jelly-modal-sheet flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden"
       >
-        {/* Modal Header */}
+        {/* Glossy Candy Modal Header */}
         <div
-          className="flex items-center justify-between gap-3 px-5 py-4"
+          className="relative flex items-center justify-between gap-3 px-5 py-4"
           style={{
             background:
               step === "REDEEM" || step === "OTP"
-                ? "linear-gradient(125deg, #0d9488 0%, #059669 55%, #7c3aed 100%)"
-                : "linear-gradient(135deg, #faf5ff 0%, #ecfdf5 100%)",
+                ? "radial-gradient(ellipse 75% 48% at 15% 0%, rgba(255,255,255,0.42) 0%, transparent 65%), linear-gradient(128deg, #10b981 0%, #0d9488 46%, #7c3aed 100%)"
+                : step === "SUCCESS"
+                  ? "radial-gradient(ellipse 75% 48% at 15% 0%, rgba(255,255,255,0.5) 0%, transparent 65%), linear-gradient(128deg, #34d399 0%, #10b981 55%, #059669 100%)"
+                  : "radial-gradient(ellipse 80% 48% at 18% 0%, rgba(255,255,255,0.98) 0%, transparent 68%), linear-gradient(135deg, #f3e8ff 0%, #fce7f3 50%, #ecfdf5 100%)",
           }}
         >
           <div className="flex min-w-0 items-center gap-2.5">
@@ -505,7 +508,7 @@ export function QuickLoyaltyModal({
                   setStep("LOOKUP");
                   setError(null);
                 }}
-                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/25 text-white hover:bg-white/35"
+                className="jelly-cta-pill flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/60 bg-white/25 text-white backdrop-blur-sm"
               >
                 <ArrowLeft className="h-4 w-4" />
               </button>
@@ -513,8 +516,10 @@ export function QuickLoyaltyModal({
             <div className="min-w-0">
               <h2
                 id="quick-loyalty-title"
-                className={`jelly-text-display text-[20px] leading-tight ${
-                  step === "REDEEM" || step === "OTP" ? "text-white" : "text-[#240B52]"
+                className={`jelly-text-display text-[22px] leading-tight ${
+                  step === "REDEEM" || step === "OTP" || step === "SUCCESS"
+                    ? "text-white drop-shadow-[0_2px_6px_rgba(36,11,82,0.28)]"
+                    : "text-[#240B52]"
                 }`}
               >
                 {step === "LOOKUP"
@@ -526,7 +531,7 @@ export function QuickLoyaltyModal({
                       : "Settlement Complete!"}
               </h2>
               {(step === "REDEEM" || step === "OTP") && (
-                <p className="truncate text-[11.5px] font-medium text-white/90">
+                <p className="truncate text-[11.5px] font-semibold text-white/90">
                   {customerName.trim() || customer?.customerName || "Customer"} · {fullPhone}
                 </p>
               )}
@@ -535,8 +540,8 @@ export function QuickLoyaltyModal({
 
           <div className="flex shrink-0 items-center gap-2">
             {step === "LOOKUP" && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-extrabold text-emerald-700">
-                <Heart className="h-3 w-3" />
+              <span className="jelly-pill jelly-pill-sans inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-extrabold text-emerald-700">
+                <Heart className="h-3 w-3 fill-pink-500 text-pink-500" />
                 Loyalty
               </span>
             )}
@@ -545,10 +550,10 @@ export function QuickLoyaltyModal({
               aria-label="Close Quick Loyalty"
               disabled={verifying || sendingOtp}
               onClick={onClose}
-              className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition ${
-                step === "REDEEM" || step === "OTP"
-                  ? "bg-white/20 text-white hover:bg-white/30"
-                  : "bg-white text-slate-600 shadow-xs hover:bg-slate-50"
+              className={`jelly-cta-pill flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition ${
+                step === "REDEEM" || step === "OTP" || step === "SUCCESS"
+                  ? "border border-white/50 bg-white/25 text-white backdrop-blur-sm"
+                  : "jelly-btn-icon text-slate-600"
               }`}
             >
               <X className="h-4 w-4" />
@@ -571,17 +576,17 @@ export function QuickLoyaltyModal({
           {/* STEP 1: LOOKUP (Image 1) */}
           {step === "LOOKUP" && (
             <form id="quick-loyalty-lookup-form" onSubmit={handleLookup} className="space-y-4">
-              <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/90 to-teal-50/60 p-4">
+              <div className="jelly-card-mint jelly-card-enter rounded-3xl p-4" style={{ "--je-delay": "0ms" } as React.CSSProperties}>
                 <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700">
                   Running At
                 </p>
                 <div className="mt-1.5 flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-emerald-600 shadow-xs">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white bg-gradient-to-br from-emerald-400 to-teal-500 text-white shadow-sm">
                     <User className="h-4 w-4" />
                   </span>
                   <p className="text-sm font-extrabold text-[#240B52]">{resolvedBusiness}</p>
                 </div>
-                <p className="mt-1.5 text-[11px] text-slate-600">
+                <p className="mt-1.5 text-[11px] font-medium text-emerald-950/75">
                   Rewards, Spin &amp; Win coupons, and cashback are available at this business.
                 </p>
               </div>
@@ -712,7 +717,7 @@ export function QuickLoyaltyModal({
           {step === "REDEEM" && customer && (
             <>
               {/* Cashback Summary Card */}
-              <div className="space-y-3 rounded-2xl border border-emerald-200/80 bg-white p-4 shadow-xs">
+              <div className="jelly-card-mint jelly-card-enter space-y-3 rounded-3xl p-4" style={{ "--je-delay": "0ms" } as React.CSSProperties}>
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700">
@@ -848,7 +853,7 @@ export function QuickLoyaltyModal({
               </div>
 
               {/* Coupons & Offers Card — ALL customer coupons */}
-              <div className="space-y-3 rounded-2xl border border-violet-200/80 bg-white p-4 shadow-xs">
+              <div className="jelly-card-violet jelly-card-enter space-y-3 rounded-3xl p-4" style={{ "--je-delay": "60ms" } as React.CSSProperties}>
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-base font-extrabold text-[#240B52]">
@@ -1041,7 +1046,7 @@ export function QuickLoyaltyModal({
                     value={digit}
                     onChange={(e) => handleOtpDigit(idx, e.target.value)}
                     onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                    className="h-14 w-12 rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 text-center text-2xl font-black text-[#240B52] outline-none focus:border-emerald-600 focus:bg-white"
+                    className="jelly-otp-box h-14 w-12 rounded-2xl text-center text-2xl font-black"
                   />
                 ))}
               </div>
@@ -1072,9 +1077,20 @@ export function QuickLoyaltyModal({
 
           {/* STEP 4: SUCCESS RECEIPT */}
           {step === "SUCCESS" && receipt && (
-            <div className="space-y-4 py-3 text-center">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-600 text-white shadow-lg">
-                <CheckCircle2 className="h-9 w-9" />
+            <div className="jelly-reward-pop relative space-y-4 py-3 text-center">
+              <ConfettiBurst active />
+              <div className="relative mx-auto flex h-18 w-18 items-center justify-center">
+                <span
+                  aria-hidden="true"
+                  className="jelly-win-halo absolute inset-0 rounded-full"
+                  style={{
+                    background:
+                      "radial-gradient(circle, rgba(52,211,153,0.5) 0%, rgba(16,185,129,0) 72%)",
+                  }}
+                />
+                <div className="relative flex h-16 w-16 items-center justify-center rounded-full border-4 border-white bg-gradient-to-br from-emerald-400 to-teal-600 text-white shadow-lg">
+                  <CheckCircle2 className="h-9 w-9" />
+                </div>
               </div>
               <div>
                 <h3 className="jelly-text-display text-2xl text-[#240B52]">All Done!</h3>
@@ -1119,13 +1135,13 @@ export function QuickLoyaltyModal({
         </div>
 
         {/* Sticky Footer Actions */}
-        <div className="border-t border-slate-100 bg-white px-5 py-4">
+        <div className="border-t border-violet-100/80 bg-white/85 px-5 py-4 backdrop-blur-sm">
           {step === "LOOKUP" && (
             <button
               type="submit"
               form="quick-loyalty-lookup-form"
               disabled={loadingLookup}
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-teal-600 via-emerald-600 to-teal-700 py-3.5 text-sm font-extrabold text-white shadow-lg transition hover:brightness-105 disabled:opacity-60"
+              className="jelly-pill-mint jelly-pill-sans jelly-cta-pill jelly-btn-shimmer relative flex w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-full py-3.5 text-sm font-black text-white disabled:opacity-60"
             >
               {loadingLookup ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1142,12 +1158,12 @@ export function QuickLoyaltyModal({
                 type="button"
                 disabled={settlingOnly || sendingOtp}
                 onClick={() => void handleSettleWithoutRedeeming()}
-                className="flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border-2 border-emerald-200 bg-white px-3 py-3 text-xs font-extrabold text-emerald-800 hover:bg-emerald-50 disabled:opacity-55"
+                className="jelly-pill jelly-pill-sans flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 py-3 text-xs font-extrabold text-emerald-800 disabled:opacity-55"
               >
                 {settlingOnly ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  <Wallet className="h-4 w-4" />
+                  <Wallet className="h-4 w-4 text-emerald-600" />
                 )}
                 <span>
                   {billAmount > 0
@@ -1159,7 +1175,7 @@ export function QuickLoyaltyModal({
                 type="button"
                 disabled={!hasSelection || sendingOtp || settlingOnly}
                 onClick={() => void handleSendOtp()}
-                className="flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-teal-600 via-emerald-600 to-violet-600 px-3 py-3 text-xs font-extrabold text-white shadow-md hover:brightness-105 disabled:opacity-45"
+                className="cielora-gradient-btn jelly-cta-pill jelly-btn-shimmer relative flex cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-full px-3 py-3 text-xs font-extrabold text-white disabled:opacity-45"
               >
                 {sendingOtp ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -1180,7 +1196,7 @@ export function QuickLoyaltyModal({
               type="button"
               disabled={verifying || otpDigits.join("").length !== 4}
               onClick={() => void handleVerifyOtp(otpDigits.join(""))}
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 py-3.5 text-sm font-extrabold text-white shadow-lg disabled:opacity-50"
+              className="jelly-pill-mint jelly-pill-sans jelly-cta-pill jelly-btn-shimmer relative flex w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-full py-3.5 text-sm font-black text-white disabled:opacity-50"
             >
               {verifying ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1196,9 +1212,9 @@ export function QuickLoyaltyModal({
               <button
                 type="button"
                 onClick={resetAll}
-                className="flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border-2 border-violet-200 bg-violet-50 py-3 text-xs font-extrabold text-violet-800 hover:bg-violet-100"
+                className="jelly-pill jelly-pill-sans flex cursor-pointer items-center justify-center gap-1.5 rounded-full py-3 text-xs font-extrabold text-[#240B52]"
               >
-                <Coins className="h-4 w-4" />
+                <Coins className="h-4 w-4 text-violet-600" />
                 New Customer
               </button>
               <button
@@ -1207,7 +1223,7 @@ export function QuickLoyaltyModal({
                   resetAll();
                   onClose();
                 }}
-                className="cursor-pointer rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-3 text-xs font-extrabold text-white shadow-md"
+                className="jelly-pill-mint jelly-pill-sans jelly-cta-pill cursor-pointer rounded-full py-3 text-xs font-black text-white"
               >
                 Done
               </button>

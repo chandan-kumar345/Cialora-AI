@@ -529,6 +529,8 @@ describe("Loyalty Cashback Program, OTP Redemption, Idempotency & Realtime", () 
     assert.equal(sendOtpRes.status, 200);
     const sendOtpJson = await sendOtpRes.json();
     assert.match(sendOtpJson.devOtpPreview, /^\d{4}$/);
+    assert.equal(sendOtpJson.otpPhoneNumberId, "1284061438133660");
+    assert.equal(sendOtpJson.otpWabaId, "2525727467906581");
 
     // Verify OTP & redeem coupon
     const verifyRes = await quickPostRoute(

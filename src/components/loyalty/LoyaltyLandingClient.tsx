@@ -290,24 +290,28 @@ export function LoyaltyLandingClient() {
       label: "Members",
       value: String(data?.metrics.members ?? 0),
       icon: Users,
+      cardCls: "jelly-card-violet",
       tone: "from-violet-500 to-purple-600",
     },
     {
       label: "Total Cashback",
       value: formatMajorMoney(data?.metrics.totalCashback ?? 0, currency, locale),
       icon: Coins,
+      cardCls: "jelly-card-rose",
       tone: "from-fuchsia-500 to-pink-500",
     },
     {
       label: "Redemptions",
       value: String(data?.metrics.redemptions ?? 0),
       icon: CreditCard,
+      cardCls: "jelly-card-mint",
       tone: "from-emerald-500 to-teal-500",
     },
     {
       label: "Revenue Tracked",
       value: formatMajorMoney(data?.metrics.revenue ?? 0, currency, locale),
       icon: TrendingUp,
+      cardCls: "jelly-card-amber",
       tone: "from-amber-500 to-orange-500",
     },
   ];
@@ -316,31 +320,36 @@ export function LoyaltyLandingClient() {
   const netPayable = Math.max(0, orderTotalNum - posDiscount);
 
   return (
-    <div className="space-y-6 pb-10">
-      {/* Header */}
+    <div className="jelly-studio-canvas space-y-6 pb-8">
+      {/* Jelly Studio Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 px-3 py-1 text-[11px] font-bold text-purple-700">
-            <Sparkles className="h-3.5 w-3.5" /> Real-time Cashback Engine
+        <div className="flex items-center gap-3.5">
+          <span className="animate-jelly-float flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border-2 border-white bg-gradient-to-br from-[#10B981] via-[#7C3AED] to-[#EC4899] text-white shadow-[0_12px_26px_-8px_rgba(124,58,237,0.48)]">
+            <Coins className="h-6 w-6" strokeWidth={2.2} />
+          </span>
+          <div>
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-white bg-white/85 px-3 py-0.5 text-[10.5px] font-extrabold text-violet-700 shadow-xs">
+              <Sparkles className="h-3 w-3 text-pink-500" /> Real-time Cashback Engine
+            </div>
+            <h1 className="jelly-text-display mt-1 text-[26px] leading-tight text-[#240B52]">
+              Loyalty &amp; Cashback
+            </h1>
+            <p className="text-xs font-medium text-violet-950/70">
+              Turn repeat buyers into regulars with WhatsApp cashback alerts and OTP-protected redemptions.
+            </p>
           </div>
-          <h1 className="mt-2 text-2xl font-black tracking-tight text-slate-900">
-            Loyalty & Cashback
-          </h1>
-          <p className="text-sm text-slate-500">
-            Turn repeat buyers into regulars with WhatsApp cashback alerts and OTP-protected redemptions.
-          </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={loadOverview}
-            className="inline-flex items-center gap-1.5 rounded-2xl border border-purple-100 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-purple-50"
+            className="jelly-pill jelly-pill-sans inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold text-[#240B52]"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+            <RefreshCw className={`h-3.5 w-3.5 text-violet-600 ${loading ? "animate-spin" : ""}`} /> Refresh
           </button>
           <Link
             href="/loyalty/new"
-            className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-500 px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-purple-200 transition hover:opacity-95"
+            className="cielora-gradient-btn jelly-cta-pill jelly-btn-shimmer relative inline-flex items-center gap-2 overflow-hidden rounded-full px-5 py-2.5 font-sans text-xs font-extrabold text-white shadow-lg"
           >
             <Plus className="h-4 w-4" /> Create Cashback Program
           </Link>
@@ -349,10 +358,10 @@ export function LoyaltyLandingClient() {
 
       {notice && (
         <div
-          className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-xs font-semibold ${
+          className={`jelly-ticket-reveal flex items-center justify-between rounded-2xl px-4 py-3 text-xs font-bold ${
             notice.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-700"
+              ? "jelly-card-mint text-emerald-900"
+              : "jelly-card-rose text-rose-800"
           }`}
         >
           <span className="inline-flex items-center gap-2">
@@ -376,47 +385,53 @@ export function LoyaltyLandingClient() {
           return (
             <div
               key={k.label}
-              className="rounded-3xl border border-purple-100 bg-white p-5 shadow-sm"
+              style={{ "--je-delay": `${kpis.indexOf(k) * 55}ms` } as React.CSSProperties}
+              className={`${k.cardCls} jelly-card-enter jelly-hover-lift rounded-[26px] p-5`}
             >
               <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold text-slate-500">{k.label}</p>
+                <p className="text-xs font-extrabold text-[#240B52]/75">{k.label}</p>
                 <div
-                  className={`flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br ${k.tone} text-white shadow-sm`}
+                  className={`flex h-9 w-9 items-center justify-center rounded-2xl border-2 border-white bg-gradient-to-br ${k.tone} text-white shadow-sm`}
                 >
                   <Icon className="h-4 w-4" />
                 </div>
               </div>
-              <p className="mt-3 text-2xl font-black tracking-tight text-slate-900">{k.value}</p>
+              <p className="jelly-text-display mt-3 text-[26px] tracking-tight text-[#240B52] tabular-nums">
+                {k.value}
+              </p>
             </div>
           );
         })}
       </div>
 
       {/* Quick POS Cashier / Order Settlement Desk */}
-      <div className="rounded-3xl border border-purple-200 bg-gradient-to-br from-white via-purple-50/40 to-fuchsia-50/40 p-5 shadow-sm">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-purple-600 text-white">
-              <ShoppingBag className="h-4 w-4" />
+      <div
+        style={{ "--je-delay": "180ms" } as React.CSSProperties}
+        className="jelly-surface jelly-card-enter p-5 sm:p-6"
+      >
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl border-2 border-white bg-gradient-to-br from-violet-600 to-pink-500 text-white shadow-md">
+              <ShoppingBag className="h-4.5 w-4.5" />
             </div>
             <div>
-              <h2 className="text-sm font-black text-slate-900">
-                Cashier Checkout & Redemption Desk
+              <h2 className="jelly-text-display text-[19px] text-[#240B52]">
+                Cashier Checkout &amp; Redemption Desk
               </h2>
-              <p className="text-xs text-slate-500">
-                Look up customer phone, redeem with 4-digit OTP, and settle orders with live cashback updates.
+              <p className="text-xs font-medium text-violet-950/65">
+                Look up customer phone, auto-fetch name &amp; coupons, redeem with 4-digit OTP, and settle orders live.
               </p>
             </div>
           </div>
           {posCustomer && (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-2 rounded-full border border-purple-200 bg-white px-3.5 py-1.5 text-xs font-bold text-purple-800 shadow-sm">
-                <Coins className="h-3.5 w-3.5 text-purple-600" />
+              <div className="jelly-pill jelly-pill-sans inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-extrabold text-violet-900">
+                <Coins className="h-3.5 w-3.5 text-violet-600" />
                 {posCustomer.customerName}:{" "}
                 {formatMajorMoney(posCustomer.cashbackBalance, currency, locale)}
               </div>
               {posCouponsCount > 0 && (
-                <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-700 shadow-sm">
+                <div className="jelly-wallet-badge-pop inline-flex items-center gap-1.5 rounded-full border-2 border-white bg-gradient-to-r from-emerald-500 to-teal-500 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm">
                   🎁 {posCouponsCount} active coupon{posCouponsCount === 1 ? "" : "s"}
                 </div>
               )}
@@ -429,13 +444,13 @@ export function LoyaltyLandingClient() {
             value={posPhone}
             onChange={(e) => setPosPhone(e.target.value)}
             placeholder="Customer phone (+91...)"
-            className="rounded-2xl border border-purple-100 bg-white px-3.5 py-2.5 text-xs outline-none focus:border-purple-500"
+            className="jelly-input rounded-2xl px-3.5 py-2.5 text-xs"
           />
           <input
             value={posName}
             onChange={(e) => setPosName(e.target.value)}
-            placeholder="Customer name"
-            className="rounded-2xl border border-purple-100 bg-white px-3.5 py-2.5 text-xs outline-none focus:border-purple-500"
+            placeholder="Customer name (auto)"
+            className="jelly-input rounded-2xl px-3.5 py-2.5 text-xs"
           />
           <input
             type="number"
@@ -444,12 +459,12 @@ export function LoyaltyLandingClient() {
             value={posOrderAmount}
             onChange={(e) => setPosOrderAmount(e.target.value)}
             placeholder={`Order total (${currency})`}
-            className="rounded-2xl border border-purple-100 bg-white px-3.5 py-2.5 text-xs outline-none focus:border-purple-500"
+            className="jelly-input rounded-2xl px-3.5 py-2.5 text-xs tabular-nums"
           />
           <select
             value={posOrderType}
             onChange={(e) => setPosOrderType(e.target.value as LoyaltyOrderType)}
-            className="rounded-2xl border border-purple-100 bg-white px-3.5 py-2.5 text-xs outline-none focus:border-purple-500"
+            className="jelly-input rounded-2xl px-3.5 py-2.5 text-xs"
           >
             <option value="DINE_IN">Dine-In</option>
             <option value="TAKEAWAY">Takeaway</option>
@@ -460,7 +475,7 @@ export function LoyaltyLandingClient() {
               type="button"
               disabled={posPhone.replace(/\D/g, "").length < 7}
               onClick={() => setRedeemOpen(true)}
-              className="flex-1 rounded-2xl border border-purple-300 bg-purple-50 px-3 py-2.5 text-xs font-bold text-purple-700 hover:bg-purple-100 disabled:opacity-45"
+              className="jelly-pill jelly-pill-sans flex-1 cursor-pointer rounded-full px-3 py-2.5 text-xs font-extrabold text-violet-800 disabled:opacity-45"
             >
               {posDiscount > 0
                 ? `−${formatMajorMoney(posDiscount, currency, locale)}`
@@ -470,14 +485,14 @@ export function LoyaltyLandingClient() {
               type="button"
               disabled={posSettling}
               onClick={handleSettleOrder}
-              className="flex-1 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-500 px-3 py-2.5 text-xs font-bold text-white shadow-sm hover:opacity-95 disabled:opacity-45"
+              className="cielora-gradient-btn jelly-cta-pill jelly-btn-shimmer relative flex-1 cursor-pointer overflow-hidden rounded-full px-3 py-2.5 text-xs font-extrabold text-white disabled:opacity-45"
             >
               {posSettling ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Settle"}
             </button>
           </div>
         </div>
         {posDiscount > 0 && (
-          <p className="mt-2 text-xs font-semibold text-emerald-700">
+          <p className="mt-2.5 text-xs font-bold text-emerald-700">
             OTP-verified discount applied:{" "}
             {formatMajorMoney(posDiscount, currency, locale)} · Net payable:{" "}
             {formatMajorMoney(netPayable, currency, locale)}
@@ -487,15 +502,15 @@ export function LoyaltyLandingClient() {
 
       {/* Programs Grid */}
       <div className="space-y-3">
-        <h2 className="text-sm font-black text-slate-900">Cashback Programs</h2>
+        <h2 className="jelly-text-display text-[20px] text-[#240B52]">Cashback Programs</h2>
         {loading && !data ? (
-          <div className="rounded-3xl border border-purple-100 bg-white p-10 text-center text-sm text-slate-400">
+          <div className="jelly-surface p-10 text-center text-sm font-semibold text-violet-700">
             Loading loyalty programs...
           </div>
         ) : (data?.programs.length ?? 0) === 0 ? (
-          <div className="rounded-3xl border border-dashed border-purple-200 bg-white p-12 text-center">
-            <Coins className="mx-auto h-10 w-10 text-purple-300" />
-            <h3 className="mt-3 text-base font-black text-slate-800">
+          <div className="jelly-surface border-2 border-dashed border-violet-200 p-12 text-center">
+            <Coins className="mx-auto h-10 w-10 text-violet-300" />
+            <h3 className="jelly-text-display mt-3 text-xl text-[#240B52]">
               No cashback programs yet
             </h3>
             <p className="mx-auto mt-1 max-w-sm text-xs text-slate-500">
@@ -503,34 +518,35 @@ export function LoyaltyLandingClient() {
             </p>
             <Link
               href="/loyalty/new"
-              className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-500 px-5 py-2.5 text-xs font-bold text-white shadow-md"
+              className="cielora-gradient-btn jelly-cta-pill mt-4 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-extrabold text-white shadow-md"
             >
               <Plus className="h-4 w-4" /> Create Cashback Program
             </Link>
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
-            {data!.programs.map((prog) => (
+            {data!.programs.map((prog, pIdx) => (
               <div
                 key={prog.id}
-                className="flex flex-col justify-between rounded-3xl border border-purple-100 bg-white p-5 shadow-sm transition hover:border-purple-200"
+                style={{ "--je-delay": `${Math.min(pIdx * 60, 280)}ms` } as React.CSSProperties}
+                className="jelly-surface jelly-card-enter jelly-hover-lift flex flex-col justify-between p-5"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        className={`inline-flex items-center gap-1 rounded-full border border-white px-3 py-0.5 text-[10px] font-extrabold shadow-xs ${
                           prog.isActive
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-slate-100 text-slate-500"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-slate-200 text-slate-600"
                         }`}
                       >
                         {prog.isActive ? "Active" : "Paused"}
                       </span>
-                      <h3 className="mt-1.5 text-base font-black text-slate-900">
+                      <h3 className="jelly-text-display mt-2 text-[20px] text-[#240B52]">
                         {prog.name}
                       </h3>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs font-medium text-violet-950/70">
                         {prog.rewardType === "PERCENT"
                           ? `${prog.cashbackValue}% cashback`
                           : `${formatMajorMoney(prog.cashbackValue, currency, locale)} fixed cashback`}
@@ -545,14 +561,14 @@ export function LoyaltyLandingClient() {
                     <button
                       type="button"
                       onClick={() => handleToggleProgram(prog)}
-                      className={`h-6 w-11 shrink-0 rounded-full transition ${
+                      className={`h-6.5 w-12 shrink-0 cursor-pointer rounded-full border-2 border-white shadow-inner transition ${
                         prog.isActive ? "bg-emerald-500" : "bg-slate-300"
                       }`}
                       aria-label={`Toggle ${prog.name}`}
                     >
                       <span
-                        className={`block h-5 w-5 rounded-full bg-white shadow transition ${
-                          prog.isActive ? "translate-x-5" : "translate-x-0.5"
+                        className={`block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                          prog.isActive ? "translate-x-5.5" : "translate-x-0.5"
                         }`}
                       />
                     </button>
@@ -562,48 +578,48 @@ export function LoyaltyLandingClient() {
                     {prog.orderTypes.map((ot) => (
                       <span
                         key={ot}
-                        className="rounded-lg bg-purple-50 px-2 py-0.5 text-[10px] font-bold text-purple-700"
+                        className="rounded-full border border-white bg-pink-50 px-2.5 py-0.5 text-[10px] font-extrabold text-pink-700 shadow-xs"
                       >
                         {formatOrderTypeLabel(ot)}
                       </span>
                     ))}
-                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                    <span className="rounded-full border border-white bg-violet-50 px-2.5 py-0.5 text-[10px] font-bold text-violet-700 shadow-xs">
                       WhatsApp: {prog.whatsappEnabled ? "On" : "Off"}
                     </span>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-slate-50 p-3 text-center">
-                    <div>
-                      <p className="text-[10px] text-slate-500">Members</p>
-                      <p className="text-sm font-black text-slate-900">
+                  <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+                    <div className="jelly-card-violet rounded-2xl p-2.5">
+                      <p className="text-[10px] font-bold text-slate-500">Members</p>
+                      <p className="text-sm font-black text-[#240B52] tabular-nums">
                         {prog.stats?.members ?? 0}
                       </p>
                     </div>
-                    <div>
-                      <p className="text-[10px] text-slate-500">Issued</p>
-                      <p className="text-sm font-black text-emerald-700">
+                    <div className="jelly-card-mint rounded-2xl p-2.5">
+                      <p className="text-[10px] font-bold text-emerald-700">Issued</p>
+                      <p className="text-sm font-black text-emerald-700 tabular-nums">
                         {formatMajorMoney(prog.stats?.totalCashbackEarned ?? 0, currency, locale)}
                       </p>
                     </div>
-                    <div>
-                      <p className="text-[10px] text-slate-500">Redeemed</p>
-                      <p className="text-sm font-black text-purple-700">
+                    <div className="jelly-card-rose rounded-2xl p-2.5">
+                      <p className="text-[10px] font-bold text-pink-700">Redeemed</p>
+                      <p className="text-sm font-black text-violet-700 tabular-nums">
                         {formatMajorMoney(prog.stats?.totalCashbackRedeemed ?? 0, currency, locale)}
                       </p>
                     </div>
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3">
+                <div className="mt-4 flex items-center gap-2 border-t border-violet-100/80 pt-3">
                   <Link
                     href={`/loyalty/${prog.id}`}
-                    className="flex-1 rounded-xl bg-purple-50 py-2 text-center text-xs font-bold text-purple-700 hover:bg-purple-100"
+                    className="jelly-pill jelly-pill-sans flex-1 rounded-full py-2 text-center text-xs font-extrabold text-violet-800"
                   >
                     View Analytics
                   </Link>
                   <Link
                     href={`/loyalty/${prog.id}/edit`}
-                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                    className="jelly-pill jelly-pill-sans rounded-full px-5 py-2 text-xs font-bold text-[#240B52]"
                   >
                     Edit
                   </Link>
@@ -616,26 +632,28 @@ export function LoyaltyLandingClient() {
 
       {/* Recent Transactions */}
       {(data?.recentTransactions.length ?? 0) > 0 && (
-        <div className="rounded-3xl border border-purple-100 bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-sm font-black text-slate-900">Recent Cashback Activity</h2>
+        <div className="jelly-surface p-5 sm:p-6">
+          <h2 className="jelly-text-display mb-3 text-[20px] text-[#240B52]">
+            Recent Cashback Activity
+          </h2>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-100 text-[11px] uppercase text-slate-400">
-                  <th className="pb-2">Customer</th>
-                  <th className="pb-2">Order</th>
-                  <th className="pb-2">Type</th>
-                  <th className="pb-2 text-right">Amount</th>
-                  <th className="pb-2 text-right">Balance After</th>
-                  <th className="pb-2">WhatsApp</th>
-                  <th className="pb-2 text-right">Action</th>
+                <tr className="border-b border-violet-100 text-[10.5px] font-extrabold uppercase tracking-wider text-violet-800/70">
+                  <th className="pb-2.5">Customer</th>
+                  <th className="pb-2.5">Order</th>
+                  <th className="pb-2.5">Type</th>
+                  <th className="pb-2.5 text-right">Amount</th>
+                  <th className="pb-2.5 text-right">Balance After</th>
+                  <th className="pb-2.5">WhatsApp</th>
+                  <th className="pb-2.5 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-violet-50">
                 {data!.recentTransactions.map((tx) => (
-                  <tr key={tx.id}>
+                  <tr key={tx.id} className="transition hover:bg-violet-50/40">
                     <td className="py-2.5">
-                      <p className="font-bold text-slate-800">{tx.customerName || "Customer"}</p>
+                      <p className="font-extrabold text-[#240B52]">{tx.customerName || "Customer"}</p>
                       <p className="text-[11px] text-slate-500">{tx.customerPhone || tx.normalizedPhone}</p>
                     </td>
                     <td className="py-2.5 text-slate-600">
@@ -643,29 +661,29 @@ export function LoyaltyLandingClient() {
                     </td>
                     <td className="py-2.5">
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
                           tx.type === "EARN"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-rose-50 text-rose-700"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-rose-100 text-rose-700"
                         }`}
                       >
                         {tx.type}
                       </span>
                     </td>
                     <td
-                      className={`py-2.5 text-right font-bold ${
+                      className={`py-2.5 text-right font-black tabular-nums ${
                         tx.type === "EARN" ? "text-emerald-600" : "text-rose-600"
                       }`}
                     >
                       {tx.type === "EARN" ? "+" : "-"}
                       {formatMajorMoney(tx.amount, currency, locale)}
                     </td>
-                    <td className="py-2.5 text-right font-semibold text-slate-700">
+                    <td className="py-2.5 text-right font-bold text-[#240B52] tabular-nums">
                       {formatMajorMoney(tx.balanceAfter, currency, locale)}
                     </td>
                     <td className="py-2.5">
                       <span
-                        className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                        className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
                           WA_BADGE[tx.whatsappStatus] || WA_BADGE.NOT_CONFIGURED
                         }`}
                       >
@@ -678,7 +696,7 @@ export function LoyaltyLandingClient() {
                           type="button"
                           disabled={retryingId === tx.id}
                           onClick={() => handleRetryTx(tx.id)}
-                          className="rounded-lg bg-rose-50 px-2.5 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-100"
+                          className="jelly-btn-rose jelly-pill-sans cursor-pointer rounded-full px-3 py-1 text-[10.5px] font-bold"
                         >
                           {retryingId === tx.id ? "Retrying..." : "Retry"}
                         </button>

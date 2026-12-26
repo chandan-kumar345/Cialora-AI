@@ -268,23 +268,23 @@ export function LoyaltyRedemptionDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md overflow-hidden rounded-3xl border border-purple-100 bg-white shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-500 px-5 py-4 text-white">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0B3E]/55 p-4 backdrop-blur-[5px]">
+      <div className="jelly-surface jelly-modal-sheet w-full max-w-md overflow-hidden">
+        {/* Glossy Candy Header */}
+        <div className="flex items-center justify-between bg-gradient-to-r from-[#7C3AED] via-[#C026D3] to-[#10B981] px-5 py-4 text-white">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-white/20">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl border-2 border-white/60 bg-white/20 backdrop-blur-sm">
               <Coins className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold leading-tight">
+              <h3 className="jelly-text-display text-[19px] leading-tight text-white">
                 {step === "OTP"
                   ? "Verify Redemption OTP"
                   : step === "HISTORY"
                     ? "Customer Cashback History"
                     : "Redeem Loyalty Cashback"}
               </h3>
-              <p className="text-xs text-purple-100">
+              <p className="text-xs font-medium text-white/90">
                 {customer?.customerName || customerName || "Customer"} · {customer?.customerPhone || phone}
               </p>
             </div>
@@ -292,7 +292,7 @@ export function LoyaltyRedemptionDialog({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl p-1.5 text-white/80 transition hover:bg-white/15 hover:text-white"
+            className="jelly-cta-pill flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/40 bg-white/20 text-white"
             aria-label="Close loyalty dialog"
           >
             <X className="h-4 w-4" />
@@ -386,7 +386,7 @@ export function LoyaltyRedemptionDialog({
                     value={digit}
                     onChange={(e) => handleOtpChange(idx, e.target.value)}
                     onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                    className="h-14 w-12 rounded-2xl border-2 border-purple-200 bg-purple-50/40 text-center text-2xl font-bold text-slate-900 outline-none transition focus:border-purple-600 focus:bg-white"
+                    className="jelly-otp-box h-14 w-12 rounded-2xl text-center text-2xl font-black"
                   />
                 ))}
               </div>
@@ -423,7 +423,7 @@ export function LoyaltyRedemptionDialog({
                 type="button"
                 disabled={verifying || otpDigits.join("").length !== 4}
                 onClick={() => verifyCode(otpDigits.join(""))}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-500 py-3 text-sm font-bold text-white shadow-lg shadow-purple-200 transition hover:opacity-95 disabled:opacity-50"
+                className="jelly-pill-mint jelly-pill-sans jelly-cta-pill jelly-btn-shimmer relative flex w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-full py-3 text-sm font-black text-white disabled:opacity-50"
               >
                 {verifying ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -436,7 +436,7 @@ export function LoyaltyRedemptionDialog({
           ) : (
             <div className="space-y-4">
               {/* Balance summary */}
-              <div className="flex items-center justify-between rounded-2xl border border-purple-100 bg-gradient-to-br from-purple-50 to-fuchsia-50 p-4">
+              <div className="jelly-card-violet flex items-center justify-between rounded-3xl p-4">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-purple-600">
                     Available Cashback
@@ -557,7 +557,7 @@ export function LoyaltyRedemptionDialog({
                 type="button"
                 disabled={sendingOtp || maxRedeemable <= 0 || amount <= 0}
                 onClick={handleSendOtp}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-500 py-3 text-sm font-bold text-white shadow-lg shadow-purple-200 transition hover:opacity-95 disabled:opacity-45"
+                className="cielora-gradient-btn jelly-cta-pill jelly-btn-shimmer relative flex w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-full py-3.5 text-sm font-extrabold text-white shadow-lg disabled:opacity-45"
               >
                 {sendingOtp ? (
                   <Loader2 className="h-4 w-4 animate-spin" />

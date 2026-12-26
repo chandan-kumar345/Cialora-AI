@@ -49,6 +49,19 @@ const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
 const MAX_RETRY_COUNT = 3;
 
+export const DEFAULT_OTP_PHONE_NUMBER_ID = "1284061438133660";
+export const DEFAULT_OTP_WABA_ID = "2525727467906581";
+
+export function getOtpSenderConfig() {
+  return {
+    phoneNumberId: process.env.META_OTP_PHONE_NUMBER_ID?.trim() || DEFAULT_OTP_PHONE_NUMBER_ID,
+    wabaId: process.env.META_OTP_WABA_ID?.trim() || DEFAULT_OTP_WABA_ID,
+    accessToken: process.env.META_OTP_ACCESS_TOKEN?.trim() || "",
+    templateName: process.env.META_OTP_TEMPLATE_NAME?.trim() || null,
+    templateLanguage: process.env.META_OTP_TEMPLATE_LANGUAGE?.trim() || "en",
+  };
+}
+
 function getOrderLockMap(): Map<string, Promise<unknown>> {
   const g = globalThis as unknown as Record<string, Map<string, Promise<unknown>> | undefined>;
   if (!g[ORDER_LOCK_KEY]) {
@@ -265,6 +278,7 @@ async function getTenantWhatsAppCaps(userId: string) {
   const phoneNumberId =
     waConn?.providerAccountId ||
     (typeof cfg.accountId === "string" ? cfg.accountId : null);
+  const wabaId = typeof cfg.wabaId === "string" ? cfg.wabaId.trim() : null;
   const accessToken =
     typeof cfg.apiKey === "string"
       ? cfg.apiKey.trim()
@@ -274,6 +288,7 @@ async function getTenantWhatsAppCaps(userId: string) {
   return {
     cloudConnected: Boolean(phoneNumberId && accessToken),
     phoneNumberId,
+    wabaId,
     accessToken,
     qrSessions,
   };
@@ -287,13 +302,17 @@ async function sendLoyaltyWhatsAppDispatch(input: {
   templateLanguage?: string;
   templateParams?: string[];
   isAuthOtp?: boolean;
+  useOtpSender?: boolean;
 }): Promise<{
   status: "SENT" | "FAILED" | "NOT_CONFIGURED";
   provider: string | null;
   messageId: string | null;
   error: string | null;
+  phoneNumberId?: string | null;
+  wabaId?: string | null;
 }> {
   const caps = await getTenantWhatsAppCaps(input.userId);
+  const otpCfg = getOtpSenderConfig();
   const to = input.normalizedPhone.replace(/\D/g, "");
   if (to.length < 7) {
     return {
@@ -304,11 +323,33 @@ async function sendLoyaltyWhatsAppDispatch(input: {
     };
   }
 
-  // Prefer WhatsApp Cloud API when connected
-  if (caps.cloudConnected && caps.phoneNumberId) {
+  // Dedicated platform OTP sender (Phone Number ID 1284061438133660 / WABA 2525727467906581)
+  const useDedicatedOtp =
+    Boolean(input.useOtpSender) &&
+    (Boolean(otpCfg.accessToken) ||
+      (caps.cloudConnected && caps.wabaId === otpCfg.wabaId));
+
+  const targetPhoneNumberId = useDedicatedOtp
+    ? otpCfg.phoneNumberId
+    : caps.phoneNumberId;
+  const targetWabaId = useDedicatedOtp ? otpCfg.wabaId : caps.wabaId;
+  const targetToken = useDedicatedOtp
+    ? otpCfg.accessToken || caps.accessToken
+    : caps.accessToken;
+  const targetTemplateName =
+    input.templateName || (useDedicatedOtp ? otpCfg.templateName : null);
+  const targetTemplateLanguage =
+    input.templateName
+      ? input.templateLanguage || "en"
+      : useDedicatedOtp && otpCfg.templateName
+        ? otpCfg.templateLanguage
+        : input.templateLanguage || "en";
+
+  // Prefer WhatsApp Cloud API when target credentials are present
+  if (targetPhoneNumberId && targetToken) {
     const version = process.env.META_GRAPH_VERSION?.trim() || "v27.0";
     const components =
-      input.templateName && input.templateParams && input.templateParams.length > 0
+      targetTemplateName && input.templateParams && input.templateParams.length > 0
         ? input.isAuthOtp
           ? [
               {
@@ -333,15 +374,15 @@ async function sendLoyaltyWhatsAppDispatch(input: {
             ]
         : undefined;
 
-    const payload = input.templateName
+    const payload = targetTemplateName
       ? {
           messaging_product: "whatsapp",
           recipient_type: "individual",
           to,
           type: "template",
           template: {
-            name: input.templateName,
-            language: { code: input.templateLanguage || "en" },
+            name: targetTemplateName,
+            language: { code: targetTemplateLanguage },
             ...(components ? { components } : {}),
           },
         }
@@ -355,11 +396,11 @@ async function sendLoyaltyWhatsAppDispatch(input: {
 
     try {
       const res = await fetch(
-        `https://graph.facebook.com/${version}/${encodeURIComponent(caps.phoneNumberId)}/messages`,
+        `https://graph.facebook.com/${version}/${encodeURIComponent(targetPhoneNumberId)}/messages`,
         {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${caps.accessToken}`,
+            Authorization: `Bearer ${targetToken}`,
             "Content-Type": "application/json",
           },
           body: JSON.stringify(payload),
@@ -374,23 +415,29 @@ async function sendLoyaltyWhatsAppDispatch(input: {
       if (res.ok && data.messages?.[0]?.id) {
         return {
           status: "SENT",
-          provider: "CLOUD_API",
+          provider: useDedicatedOtp ? "CLOUD_API_OTP" : "CLOUD_API",
           messageId: data.messages[0].id,
           error: null,
+          phoneNumberId: targetPhoneNumberId,
+          wabaId: targetWabaId,
         };
       }
       return {
         status: "FAILED",
-        provider: "CLOUD_API",
+        provider: useDedicatedOtp ? "CLOUD_API_OTP" : "CLOUD_API",
         messageId: null,
         error: data.error?.message || `Meta Cloud API rejected message (HTTP ${res.status}).`,
+        phoneNumberId: targetPhoneNumberId,
+        wabaId: targetWabaId,
       };
     } catch (err) {
       return {
         status: "FAILED",
-        provider: "CLOUD_API",
+        provider: useDedicatedOtp ? "CLOUD_API_OTP" : "CLOUD_API",
         messageId: null,
         error: err instanceof Error ? err.message : "Network error sending WhatsApp message.",
+        phoneNumberId: targetPhoneNumberId,
+        wabaId: targetWabaId,
       };
     }
   }
@@ -1032,7 +1079,8 @@ export async function sendRedemptionOtp(
     templateName: program?.otpTemplateName ?? null,
     templateLanguage: program?.templateLanguage || "en",
     templateParams: [code],
-    isAuthOtp: Boolean(program?.otpTemplateName),
+    isAuthOtp: Boolean(program?.otpTemplateName || getOtpSenderConfig().templateName),
+    useOtpSender: true,
   });
 
   // Never expose plaintext OTP in production; only surface local dev preview when WhatsApp is unconfigured
@@ -1050,6 +1098,8 @@ export async function sendRedemptionOtp(
     whatsappStatus: waRes.status,
     whatsappProvider: waRes.provider,
     whatsappError: waRes.error,
+    otpPhoneNumberId: waRes.phoneNumberId ?? getOtpSenderConfig().phoneNumberId,
+    otpWabaId: waRes.wabaId ?? getOtpSenderConfig().wabaId,
     ...(allowDevPreview ? { devOtpPreview: code } : {}),
   };
 }
@@ -2107,7 +2157,8 @@ export async function sendQuickLoyaltyOtp(
     templateName: activeProgram?.otpTemplateName ?? null,
     templateLanguage: activeProgram?.templateLanguage || "en",
     templateParams: [code],
-    isAuthOtp: Boolean(activeProgram?.otpTemplateName),
+    isAuthOtp: Boolean(activeProgram?.otpTemplateName || getOtpSenderConfig().templateName),
+    useOtpSender: true,
   });
 
   const allowDevPreview =
@@ -2119,7 +2170,10 @@ export async function sendQuickLoyaltyOtp(
     expiresAt: otpRow.expiresAt.toISOString(),
     resendCooldownSec: 60,
     whatsappStatus: waRes.status,
+    whatsappProvider: waRes.provider,
     whatsappError: waRes.error,
+    otpPhoneNumberId: waRes.phoneNumberId ?? getOtpSenderConfig().phoneNumberId,
+    otpWabaId: waRes.wabaId ?? getOtpSenderConfig().wabaId,
     ...(allowDevPreview ? { devOtpPreview: code } : {}),
   };
 }
