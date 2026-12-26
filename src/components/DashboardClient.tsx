@@ -871,8 +871,8 @@ export function DashboardClient({
           className="xl:col-span-4 backdrop-blur-xl transition-colors duration-700"
           contentClassName="flex h-full flex-col justify-between p-5"
         >
-          <div className="flex items-center gap-3.5">
-            <div className="h-[84px] w-[84px] shrink-0">
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
+            <div className="mx-auto h-[176px] w-[176px] shrink-0 sm:h-[192px] sm:w-[192px]">
               <JellyCanvas
                 mode="companion"
                 colorA={palette.jellyA}
@@ -882,8 +882,8 @@ export function DashboardClient({
                 interactive
               />
             </div>
-            <div>
-              <h2 className="font-display text-lg font-black text-slate-900">
+            <div className="max-w-xs">
+              <h2 className="font-display text-xl font-black text-slate-900">
                 Cielora AI{" "}
                 <span style={{ color: palette.accent }}>Assistant</span>
               </h2>
