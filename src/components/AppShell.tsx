@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Coins,
+  CreditCard,
   FileText,
   Gift,
   Globe,
@@ -93,6 +94,7 @@ const OVERVIEW_ITEMS = [
 
 const SETUP_ITEMS = [
   { href: "/integrations", label: "Integrations", icon: LayoutGrid },
+  { href: "/subscription", label: "Subscription", icon: CreditCard },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -1113,14 +1115,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <button
                       type="button"
                       disabled={isCurrent || planSaving}
-                      onClick={() => handleSelectPlan(plan.tier)}
-                      className={`mt-4 w-full rounded-xl py-2 text-xs font-semibold transition ${
+                      onClick={() => {
+                        if (plan.tier === "STARTER") {
+                          void handleSelectPlan(plan.tier);
+                        } else {
+                          setUpgradeOpen(false);
+                          router.push("/subscription");
+                        }
+                      }}
+                      className={`mt-4 w-full cursor-pointer rounded-xl py-2 text-xs font-semibold transition ${
                         isCurrent
                           ? "bg-slate-100 text-slate-500"
                           : "cielora-gradient-btn text-white"
                       }`}
                     >
-                      {isCurrent ? "Current Plan" : `Switch to ${plan.title}`}
+                      {isCurrent
+                        ? "Current Plan"
+                        : plan.tier === "STARTER"
+                          ? "Downgrade to Starter"
+                          : `View ${plan.title} & Upgrade`}
                     </button>
                   </div>
                 );

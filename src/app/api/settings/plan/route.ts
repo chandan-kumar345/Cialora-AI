@@ -5,7 +5,8 @@ import {
   withProtectedRoute,
   writeAuditLog,
 } from "@/lib/auth";
-import { apiOk } from "@/lib/security";
+import { apiError, apiOk } from "@/lib/security";
+import { cancelSubscription } from "@/lib/subscriptions";
 import { planUpdateSchema } from "@/lib/validation";
 
 export async function POST(request: NextRequest) {
@@ -13,9 +14,21 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const data = planUpdateSchema.parse(body);
 
-    const updated = await prisma.user.update({
+    // Prevent free bypass to paid tiers; paid upgrades require verified checkout or 14-day Pro trial
+    if (data.planTier !== "STARTER" && data.planTier !== user.planTier) {
+      return apiError(
+        `Upgrading to ${data.planTier} requires completing checkout or starting a Pro trial on the Subscription page.`,
+        402,
+        { upgradeUrl: "/subscription" }
+      );
+    }
+
+    if (data.planTier === "STARTER" && user.planTier !== "STARTER") {
+      await cancelSubscription(user.id, true);
+    }
+
+    const updated = await prisma.user.findUniqueOrThrow({
       where: { id: user.id },
-      data: { planTier: data.planTier },
       select: {
         id: true,
         email: true,
@@ -28,16 +41,6 @@ export async function POST(request: NextRequest) {
         language: true,
         planTier: true,
         createdAt: true,
-      },
-    });
-
-    await prisma.notification.create({
-      data: {
-        userId: user.id,
-        title: "Workspace plan updated",
-        message: `Your workspace plan is now set to ${updated.planTier}.`,
-        category: "SYSTEM",
-        actionUrl: "/settings",
       },
     });
 

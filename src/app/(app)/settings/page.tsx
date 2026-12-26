@@ -370,6 +370,10 @@ export default function SettingsPage() {
   };
 
   const handleSwitchPlan = async (tier: "STARTER" | "PRO" | "ENTERPRISE") => {
+    if (tier !== "STARTER" && tier !== user.planTier) {
+      window.location.href = "/subscription";
+      return;
+    }
     setPlanSaving(tier);
     try {
       const res = await fetch("/api/settings/plan", {
@@ -379,6 +383,10 @@ export default function SettingsPage() {
       });
       const data = await res.json();
       if (!res.ok || !data.user) {
+        if (res.status === 402 && data.upgradeUrl) {
+          window.location.href = String(data.upgradeUrl);
+          return;
+        }
         showToast("err", data.error || "Plan update failed.");
         return;
       }

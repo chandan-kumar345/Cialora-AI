@@ -3,6 +3,10 @@ import { prisma } from "@/lib/db";
 import { formatCurrency } from "@/lib/format";
 import { apiError, apiOk } from "@/lib/security";
 import {
+  activatePaidSubscription,
+  markSubscriptionPaymentFailed,
+} from "@/lib/subscriptions";
+import {
   creditWalletTopUp,
   isRazorpayWebhookConfigured,
   verifyRazorpayWebhookSignature,
@@ -55,7 +59,11 @@ export async function POST(request: NextRequest) {
   }
 
   const event = parsed.event ?? "";
-  if (event !== "payment.captured" && event !== "order.paid") {
+  if (
+    event !== "payment.captured" &&
+    event !== "order.paid" &&
+    event !== "payment.failed"
+  ) {
     return apiOk({ ignored: true, event });
   }
 
@@ -66,6 +74,64 @@ export async function POST(request: NextRequest) {
 
   if (!orderId) {
     return apiOk({ ignored: true, reason: "missing_order_id" });
+  }
+
+  const purpose =
+    payment?.notes?.purpose?.trim() || order?.notes?.purpose?.trim() || "";
+  const pendingSub = await prisma.subscriptionPayment.findFirst({
+    where: {
+      provider: "RAZORPAY",
+      externalOrderId: orderId,
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  if (purpose === "SUBSCRIPTION" || pendingSub) {
+    if (event === "payment.failed") {
+      await markSubscriptionPaymentFailed(
+        orderId,
+        payment?.status || "Payment failed at Razorpay"
+      );
+      return apiOk({ ok: true, kind: "SUBSCRIPTION", failed: true });
+    }
+    const subUserId =
+      pendingSub?.userId ||
+      payment?.notes?.userId?.trim() ||
+      order?.notes?.userId?.trim() ||
+      "";
+    if (!subUserId) {
+      return apiOk({ ignored: true, reason: "unmatched_subscription_order" });
+    }
+    const rawSubAmt = Number(
+      event === "order.paid"
+        ? (order?.amount_paid ?? order?.amount ?? payment?.amount ?? pendingSub?.totalMinor ?? 0)
+        : (payment?.amount ?? pendingSub?.totalMinor ?? 0)
+    );
+    try {
+      const subRes = await activatePaidSubscription({
+        userId: subUserId,
+        externalOrderId: orderId,
+        externalPaymentId: paymentId || null,
+        provider: "RAZORPAY",
+        verifiedVia: "WEBHOOK",
+        paidAmountMinor: rawSubAmt > 0 ? Math.round(rawSubAmt) : undefined,
+      });
+      return apiOk({
+        ok: true,
+        kind: "SUBSCRIPTION",
+        duplicate: subRes.duplicate,
+        paymentId: subRes.payment.id,
+      });
+    } catch (err) {
+      return apiError(
+        err instanceof Error ? err.message : "Subscription webhook error.",
+        400
+      );
+    }
+  }
+
+  if (event === "payment.failed") {
+    return apiOk({ ignored: true, event });
   }
 
   const pending = await prisma.walletTransaction.findFirst({

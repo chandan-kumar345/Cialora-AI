@@ -15,6 +15,7 @@ const PROTECTED_PREFIXES = [
   "/reports",
   "/integrations",
   "/settings",
+  "/subscription",
 ];
 
 function applySecurityHeaders(response: NextResponse): NextResponse {
