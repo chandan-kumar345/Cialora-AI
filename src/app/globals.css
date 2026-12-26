@@ -206,6 +206,10 @@
   .jelly-otp-box {
     animation: none !important;
   }
+  .jelly-report-bar {
+    animation: none !important;
+    transform: scaleY(1) !important;
+  }
   .jelly-hover-lift {
     transition: none !important;
     transform: none !important;
@@ -1340,6 +1344,42 @@ body {
   box-shadow:
     0 0 0 4px rgba(16, 185, 129, 0.22),
     0 14px 24px -10px rgba(16, 185, 129, 0.36);
+}
+
+@keyframes jellyReportBarGrow {
+  0% {
+    opacity: 0.4;
+    transform: scaleY(0.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+.jelly-report-bar {
+  transform-origin: bottom center;
+  will-change: transform, opacity;
+  animation: jellyReportBarGrow 420ms cubic-bezier(0.22, 1.24, 0.36, 1) var(--jb-delay, 0ms) both;
+}
+
+@media print {
+  aside,
+  header,
+  .no-print {
+    display: none !important;
+  }
+  body,
+  .workspace-shell,
+  .jelly-studio-canvas,
+  .jelly-surface {
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border-color: #e2e8f0 !important;
+  }
+  .jelly-studio-canvas {
+    padding: 0 !important;
+  }
 }
 
 .jelly-frosted-terms {
