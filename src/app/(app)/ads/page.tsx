@@ -301,6 +301,16 @@ export default function AdsManagerPage() {
 
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [googleCaps, setGoogleCaps] = useState<{
+    connected: boolean;
+    customerId: string | null;
+    loginCustomerId: string | null;
+    apiReady: boolean;
+    oauthConnected: boolean;
+    hasDeveloperToken: boolean;
+    hasAccessToken: boolean;
+    envChecklist?: { oauthClientConfigured: boolean; developerTokenEnvSet: boolean };
+  } | null>(null);
 
   const walletCurrency = wallet?.currency || user.currency;
   const activeCurrency =
@@ -376,6 +386,12 @@ export default function AdsManagerPage() {
         setTransactions(wData.transactions ?? []);
         if (wData.capabilities) setWalletCaps(wData.capabilities);
       }
+      fetch("/api/ads/google/account", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((g) => {
+          if (g?.capabilities) setGoogleCaps(g.capabilities);
+        })
+        .catch(() => {});
     } finally {
       setLoading(false);
     }
@@ -1018,6 +1034,52 @@ export default function AdsManagerPage() {
                 <span>Integrations</span>
               </Link>
             </div>
+          </div>
+        </div>
+
+        {/* Google Ads Setup & Status Strip */}
+        <div className="jelly-card-amber flex flex-wrap items-center justify-between gap-3 rounded-[24px] px-5 py-3.5">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className="rounded-xl bg-white px-2.5 py-1 text-[11px] font-black text-amber-800 shadow-2xs">
+              Google Ads
+            </span>
+            <span className="font-bold text-slate-900">
+              {googleCaps?.connected
+                ? `Connected${googleCaps.customerId ? ` · ${googleCaps.customerId}` : ""}`
+                : "Not Connected"}
+            </span>
+            <span
+              className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
+                googleCaps?.apiReady
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                  : "border-amber-200 bg-white text-amber-800"
+              }`}
+            >
+              {googleCaps?.apiReady
+                ? "Live API Sync Ready"
+                : googleCaps?.connected
+                  ? "Needs Dev Token / OAuth Token"
+                  : "Setup Required"}
+            </span>
+            {googleCaps?.oauthConnected && (
+              <span className="rounded-full bg-emerald-100/70 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                OAuth Linked
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <a
+              href="/api/integrations/google-ads/oauth/start"
+              className="inline-flex items-center gap-1.5 rounded-full bg-amber-600 px-3.5 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-amber-700"
+            >
+              <span>{googleCaps?.connected ? "Reconnect Google Ads" : "Connect Google Ads"}</span>
+            </a>
+            <Link
+              href="/integrations"
+              className="jelly-pill inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px]"
+            >
+              <span>Configure</span>
+            </Link>
           </div>
         </div>
 

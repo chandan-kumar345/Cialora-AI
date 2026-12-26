@@ -23,6 +23,7 @@ model User {
   language      String   @default("en")
   planTier      String   @default("STARTER")
   googleId      String?  @unique
+  linkedinId    String?  @unique
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

@@ -560,7 +560,7 @@ export function DashboardClient({
                 <ChevronDown className="h-4 w-4 text-violet-600" />
               </button>
               {rangeMenuOpen && (
-                <div className="jelly-surface absolute right-0 top-12 z-20 w-44 rounded-[22px] p-1.5 backdrop-blur-md">
+                <div className="absolute right-0 top-12 z-30 w-44 rounded-2xl border-2 border-white bg-white/95 p-1.5 shadow-[0_18px_38px_-12px_rgba(91,33,182,0.28)] backdrop-blur-md">
                   {[
                     { value: "7d", label: "Last 7 Days" },
                     { value: "30d", label: "Last 30 Days" },
@@ -821,7 +821,7 @@ export function DashboardClient({
                             </button>
                           </div>
                           {openMenuId === camp.id && (
-                            <div className="jelly-surface absolute right-0 top-10 z-20 w-44 rounded-[20px] p-1.5 text-left backdrop-blur-md">
+                            <div className="absolute right-0 top-10 z-30 w-44 rounded-2xl border-2 border-white bg-white/95 p-1.5 text-left shadow-[0_18px_38px_-12px_rgba(91,33,182,0.28)] backdrop-blur-md">
                               <Link
                                 href={`/campaigns/${camp.id}/edit`}
                                 onClick={() => setOpenMenuId(null)}

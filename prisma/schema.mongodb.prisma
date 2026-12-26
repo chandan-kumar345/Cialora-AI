@@ -26,6 +26,7 @@ model User {
   planTier      String   @default("STARTER")
   // Indexed (not @unique) because MongoDB treats multiple null values as duplicates
   googleId      String?
+  linkedinId    String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -59,6 +60,7 @@ model User {
   loyaltyOtps            LoyaltyOtp[]
 
   @@index([googleId])
+  @@index([linkedinId])
 }
 
 model Session {

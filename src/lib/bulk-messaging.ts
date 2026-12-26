@@ -3,6 +3,11 @@ import { utcMidnight } from "@/lib/analytics";
 import { decryptSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 import {
+  parseEmailCredentials,
+  sendEmailViaProvider,
+  type EmailProviderCreds,
+} from "@/lib/email-provider";
+import {
   chargeWalletForCampaignMessages,
   getOrCreateWallet,
   getWhatsAppMessageRateCents,
@@ -1152,7 +1157,7 @@ export async function dispatchBulkMessage(
   let cloudCreds: { phoneNumberId: string; accessToken: string } | null = null;
   let qrSessionId: string | null = null;
   let twilioCreds: { accountSid: string; authToken: string; fromPhone: string } | null = null;
-  let sendgridCreds: { apiKey: string; fromEmail: string; fromName: string } | null = null;
+  let emailCreds: EmailProviderCreds | null = null;
   let configError: string | null = null;
 
   if (record.channel === "WHATSAPP") {
@@ -1243,23 +1248,19 @@ export async function dispatchBulkMessage(
       where: { userId: ownerId, provider: "SENDGRID_SMTP", status: "CONNECTED" },
       select: { encryptedConfig: true },
     });
-    const parsed = parseSendgridCreds(
+    const parsed = parseEmailCredentials(
       readEncryptedJson(emailConn?.encryptedConfig ?? null),
-      meta.fromEmail
+      {
+        fallbackFrom: meta.fromEmail,
+        fallbackName: record.user.workspaceName || record.user.fullName || "Cielora AI",
+      }
     );
-    if (!emailConn || !parsed.apiKey) {
+    if (!emailConn || !parsed) {
       configError =
-        "SendGrid / Email is not connected. Add your SendGrid API key and verified sender email under Integrations.";
-    } else if (!parsed.fromEmail) {
-      configError =
-        "Verified sender email (From Email) is required. Enter it in the broadcast settings or save it as Account ID under Integrations.";
+        "Email provider is not connected (or missing sender email). Add SendGrid, Resend, or Brevo API key + verified From Email under Integrations.";
     } else {
-      sendgridCreds = {
-        apiKey: parsed.apiKey,
-        fromEmail: parsed.fromEmail,
-        fromName: record.user.workspaceName || record.user.fullName || "Cielora AI",
-      };
-      resolvedProviderLabel = "SENDGRID";
+      emailCreds = parsed;
+      resolvedProviderLabel = parsed.provider;
     }
   }
 
@@ -1456,17 +1457,18 @@ export async function dispatchBulkMessage(
         toPhone: r.target,
         body: smsText,
       });
-    } else if (sendgridCreds) {
-      sendRes = await sendViaSendgridEmail({
-        apiKey: sendgridCreds.apiKey,
-        fromEmail: sendgridCreds.fromEmail,
-        fromName: sendgridCreds.fromName,
+    } else if (emailCreds) {
+      const safeLinks = (meta.links || []).filter(
+        (l) => l && l.url && validateWhatsAppMediaUrl(l.url)
+      );
+      sendRes = await sendEmailViaProvider({
+        creds: emailCreds,
         toEmail: r.target,
         toName: r.name,
         subject: renderedSubject,
-        text: renderedBody,
+        text: formatBulkTextWithLinksAndFooter(renderedBody, safeLinks),
         mediaUrl: meta.mediaUrl,
-        links: meta.links,
+        links: safeLinks,
       });
     }
 

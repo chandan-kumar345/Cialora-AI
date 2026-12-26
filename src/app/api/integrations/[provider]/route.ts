@@ -35,6 +35,12 @@ export async function PUT(request: NextRequest, context: RouteParams) {
       apiKey: data.apiKey,
       accountId: data.accountId ?? null,
       webhookUrl: data.webhookUrl ?? null,
+      ...(data.loginCustomerId ? { loginCustomerId: data.loginCustomerId } : {}),
+      ...(data.oauthAccessToken ? { oauthAccessToken: data.oauthAccessToken } : {}),
+      ...(data.providerType ? { providerType: data.providerType } : {}),
+      ...(data.fromEmail ? { fromEmail: data.fromEmail } : {}),
+      ...(data.fromName ? { fromName: data.fromName } : {}),
+      ...(data.replyTo ? { replyTo: data.replyTo } : {}),
     });
 
     const encryptedConfig = encryptSecret(secretPayload);

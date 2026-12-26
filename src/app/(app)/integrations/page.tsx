@@ -140,10 +140,10 @@ const PROVIDER_META: Record<string, ProviderMeta> = {
   },
   LINKEDIN: {
     group: "social",
-    methodLabel: "OAuth Token",
-    methodTone: "key",
-    highlights: ["Publish B2B posts, articles & images", "Auto-resolves personal URN via OpenID"],
-    setupHint: "Paste a LinkedIn OAuth access token with w_member_social (or w_organization_social) scope. Optionally enter urn:li:organization:... for a Company Page.",
+    methodLabel: "OAuth / Token",
+    methodTone: "oauth",
+    highlights: ["Publish B2B posts, articles & images", "1-click OpenID + w_member_social OAuth"],
+    setupHint: "Use Continue with LinkedIn for instant OAuth setup, or paste an access token with w_member_social / w_organization_social scope.",
     labelPlaceholder: "LinkedIn Profile / Company Page",
     keyLabel: "LinkedIn OAuth Access Token",
     keyPlaceholder: "AQV...",
@@ -196,14 +196,14 @@ const PROVIDER_META: Record<string, ProviderMeta> = {
   },
   GOOGLE_ADS: {
     group: "ads",
-    methodLabel: "API Key",
-    methodTone: "key",
-    highlights: ["Search, Display & PMax reporting", "Compare cross-channel ROAS"],
-    setupHint: "Enter your Google Ads API developer token and optional Customer ID.",
+    methodLabel: "OAuth / Token",
+    methodTone: "oauth",
+    highlights: ["Search, Display & PMax reporting", "Live API insights + UTM attribution"],
+    setupHint: "Connect via Google OAuth to grant adwords scope automatically, or enter Developer Token + Customer ID (123-456-7890) manually.",
     labelPlaceholder: "Google Ads Production",
-    keyLabel: "Developer Token / OAuth Key",
-    keyPlaceholder: "Enter Google Ads token",
-    accountLabel: "Customer ID (optional)",
+    keyLabel: "Developer Token (or ya29... OAuth token)",
+    keyPlaceholder: "Enter Google Ads developer token",
+    accountLabel: "Customer ID (10 digits)",
     accountPlaceholder: "123-456-7890",
     accountOptional: true,
     ctaLabel: "Connect Google Ads",
@@ -212,14 +212,14 @@ const PROVIDER_META: Record<string, ProviderMeta> = {
     group: "dev",
     methodLabel: "API Key",
     methodTone: "key",
-    highlights: ["Deliver bulk & lifecycle emails", "Keep secrets encrypted at rest"],
-    setupHint: "Generate a restricted Mail Send API key in SendGrid or enter your SMTP credential.",
-    labelPlaceholder: "SendGrid Primary",
-    keyLabel: "SendGrid API Key / SMTP Password",
-    keyPlaceholder: "SG.xxxxxxxx",
-    accountLabel: "Verified Sender Email / ID (optional)",
+    highlights: ["SendGrid, Resend & Brevo supported", "Send test emails & bulk campaigns"],
+    setupHint: "Choose SendGrid (SG.), Resend (re_), or Brevo (xkeysib-), save your verified sender email, and run Send Test Email.",
+    labelPlaceholder: "Primary Email Provider",
+    keyLabel: "Provider API Key",
+    keyPlaceholder: "SG.xxxx / re_xxxx / xkeysib-xxxx",
+    accountLabel: "Verified Sender Email (From)",
     accountPlaceholder: "hello@yourcompany.com",
-    accountOptional: true,
+    accountOptional: false,
     ctaLabel: "Connect Email",
   },
   WEBHOOK: {
@@ -442,6 +442,14 @@ export default function IntegrationsPage() {
   const [apiKey, setApiKey] = useState("");
   const [accountId, setAccountId] = useState("");
   const [webhookUrl, setWebhookUrl] = useState("");
+  const [loginCustomerId, setLoginCustomerId] = useState("");
+  const [oauthAccessTokenInput, setOauthAccessTokenInput] = useState("");
+  const [emailProviderType, setEmailProviderType] = useState<"SENDGRID" | "RESEND" | "BREVO">("SENDGRID");
+  const [emailFromName, setEmailFromName] = useState("");
+  const [emailReplyTo, setEmailReplyTo] = useState("");
+  const [testEmailTo, setTestEmailTo] = useState("");
+  const [testEmailBusy, setTestEmailBusy] = useState(false);
+  const [testEmailStatus, setTestEmailStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -599,6 +607,40 @@ export default function IntegrationsPage() {
     if (metaOauth === "select" || waOauth === "select") {
       window.history.replaceState({}, "", "/integrations");
       openOAuthPicker();
+      return;
+    }
+
+    if (params.get("linkedin") === "connected") {
+      showToast("LinkedIn connected via OAuth — ready to publish B2B posts!");
+      window.history.replaceState({}, "", "/integrations");
+      void loadIntegrations();
+      return;
+    }
+    const liErr = params.get("linkedin_error");
+    if (liErr) {
+      showToast(
+        liErr === "not_configured"
+          ? "Set LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET in env to enable LinkedIn OAuth."
+          : `LinkedIn OAuth did not complete (${liErr}).`
+      );
+      window.history.replaceState({}, "", "/integrations");
+      return;
+    }
+
+    if (params.get("google_ads") === "connected") {
+      showToast("Google Ads connected via OAuth!");
+      window.history.replaceState({}, "", "/integrations");
+      void loadIntegrations();
+      return;
+    }
+    const gaErr = params.get("google_ads_error");
+    if (gaErr) {
+      showToast(
+        gaErr === "not_configured"
+          ? "Set GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (or GOOGLE_ADS_CLIENT_ID/SECRET) to enable Google Ads OAuth."
+          : `Google Ads OAuth did not complete (${gaErr}).`
+      );
+      window.history.replaceState({}, "", "/integrations");
     }
   }, [items, loading, loadIntegrations, openOAuthPicker, showToast]);
 
@@ -841,6 +883,13 @@ export default function IntegrationsPage() {
     setApiKey("");
     setAccountId("");
     setWebhookUrl("");
+    setLoginCustomerId("");
+    setOauthAccessTokenInput("");
+    setEmailProviderType("SENDGRID");
+    setEmailFromName(user.workspaceName || "");
+    setEmailReplyTo("");
+    setTestEmailTo(user.email || "");
+    setTestEmailStatus(null);
     setError(null);
   };
 
@@ -954,6 +1003,20 @@ export default function IntegrationsPage() {
           apiKey,
           accountId: accountId || undefined,
           webhookUrl: webhookUrl || undefined,
+          ...(selected.provider === "GOOGLE_ADS"
+            ? {
+                loginCustomerId: loginCustomerId.trim() || undefined,
+                oauthAccessToken: oauthAccessTokenInput.trim() || undefined,
+              }
+            : {}),
+          ...(selected.provider === "SENDGRID_SMTP"
+            ? {
+                providerType: emailProviderType,
+                fromEmail: accountId.trim() || undefined,
+                fromName: emailFromName.trim() || undefined,
+                replyTo: emailReplyTo.trim() || undefined,
+              }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -2482,15 +2545,57 @@ export default function IntegrationsPage() {
               </div>
             )}
 
+            {/* Recommended OAuth shortcut for LinkedIn */}
+            {selected.provider === "LINKEDIN" && (
+              <div className="mt-4 rounded-2xl border border-[#0A66C2]/25 bg-sky-50/60 p-4">
+                <div className="text-xs font-bold text-slate-900">
+                  Recommended · 1-Click LinkedIn OAuth
+                </div>
+                <p className="mt-0.5 text-[11px] text-slate-600">
+                  Authorizes OpenID profile + <code className="font-mono">w_member_social</code> publishing and stores your author URN automatically.
+                </p>
+                <a
+                  href="/api/integrations/linkedin/oauth/start"
+                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0A66C2] py-2.5 text-xs font-bold text-white transition hover:bg-[#0958A8]"
+                >
+                  <span>Continue with LinkedIn</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            )}
+
+            {/* Recommended OAuth shortcut for Google Ads */}
+            {selected.provider === "GOOGLE_ADS" && (
+              <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+                <div className="text-xs font-bold text-slate-900">
+                  Recommended · Connect via Google Ads OAuth
+                </div>
+                <p className="mt-0.5 text-[11px] text-slate-600">
+                  Requests <code className="font-mono">adwords</code> scope with offline refresh token and discovers accessible Customer IDs when <code className="font-mono">GOOGLE_ADS_DEVELOPER_TOKEN</code> is set.
+                </p>
+                <a
+                  href="/api/integrations/google-ads/oauth/start"
+                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 py-2.5 text-xs font-bold text-white transition hover:bg-amber-700"
+                >
+                  <span>Continue with Google Ads</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            )}
+
             {/* Credentials Form (collapsible when OAuth is recommended) */}
             <details
               open={
                 selected.provider !== "WHATSAPP_CLOUD" &&
-                selected.provider !== "META_MARKETING"
+                selected.provider !== "META_MARKETING" &&
+                selected.provider !== "LINKEDIN" &&
+                selected.provider !== "GOOGLE_ADS"
               }
               className={
                 selected.provider === "WHATSAPP_CLOUD" ||
-                selected.provider === "META_MARKETING"
+                selected.provider === "META_MARKETING" ||
+                selected.provider === "LINKEDIN" ||
+                selected.provider === "GOOGLE_ADS"
                   ? "group mt-4 rounded-2xl border border-slate-200"
                   : "mt-4"
               }
@@ -2498,7 +2603,9 @@ export default function IntegrationsPage() {
               <summary
                 className={
                   selected.provider === "WHATSAPP_CLOUD" ||
-                  selected.provider === "META_MARKETING"
+                  selected.provider === "META_MARKETING" ||
+                  selected.provider === "LINKEDIN" ||
+                  selected.provider === "GOOGLE_ADS"
                     ? "flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                     : "hidden"
                 }
@@ -2511,11 +2618,31 @@ export default function IntegrationsPage() {
                 onSubmit={handleSave}
                 className={`space-y-3.5 text-xs ${
                   selected.provider === "WHATSAPP_CLOUD" ||
-                  selected.provider === "META_MARKETING"
+                  selected.provider === "META_MARKETING" ||
+                  selected.provider === "LINKEDIN" ||
+                  selected.provider === "GOOGLE_ADS"
                     ? "border-t border-slate-100 p-4"
                     : ""
                 }`}
               >
+                {selected.provider === "SENDGRID_SMTP" && (
+                  <div className="grid grid-cols-3 gap-2">
+                    {(["SENDGRID", "RESEND", "BREVO"] as const).map((prov) => (
+                      <button
+                        key={prov}
+                        type="button"
+                        onClick={() => setEmailProviderType(prov)}
+                        className={`cursor-pointer rounded-xl border py-2 text-[11px] font-bold transition ${
+                          emailProviderType === prov
+                            ? "border-indigo-500 bg-indigo-50 text-indigo-700"
+                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        {prov === "SENDGRID" ? "SendGrid" : prov === "RESEND" ? "Resend" : "Brevo"}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div>
                   <label className="mb-1 block font-bold text-slate-700">
                     Connection Label
@@ -2554,6 +2681,62 @@ export default function IntegrationsPage() {
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none"
                   />
                 </div>
+                {selected.provider === "GOOGLE_ADS" && (
+                  <>
+                    <div>
+                      <label className="mb-1 block font-bold text-slate-700">
+                        Manager / MCC Login Customer ID (optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={loginCustomerId}
+                        onChange={(e) => setLoginCustomerId(e.target.value)}
+                        placeholder="999-888-7777"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-slate-700">
+                        OAuth Access Token (optional, ya29...)
+                      </label>
+                      <input
+                        type="password"
+                        value={oauthAccessTokenInput}
+                        onChange={(e) => setOauthAccessTokenInput(e.target.value)}
+                        placeholder="ya29.a0..."
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                  </>
+                )}
+                {selected.provider === "SENDGRID_SMTP" && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block font-bold text-slate-700">
+                        Sender Name (From Name)
+                      </label>
+                      <input
+                        type="text"
+                        value={emailFromName}
+                        onChange={(e) => setEmailFromName(e.target.value)}
+                        placeholder={user.workspaceName || "Your Brand"}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-slate-700">
+                        Reply-To Email (optional)
+                      </label>
+                      <input
+                        type="email"
+                        value={emailReplyTo}
+                        onChange={(e) => setEmailReplyTo(e.target.value)}
+                        placeholder="support@yourcompany.com"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
                 {selected.provider === "WEBHOOK" && (
                   <div>
                     <label className="mb-1 block font-bold text-slate-700">
@@ -2585,6 +2768,55 @@ export default function IntegrationsPage() {
                   </button>
                 </div>
               </form>
+              {selected.provider === "SENDGRID_SMTP" && selected.status === "CONNECTED" && (
+                <div className="mt-4 space-y-2 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-3.5 text-xs">
+                  <div className="font-bold text-indigo-950">Verify Email Deliverability</div>
+                  <div className="flex gap-2">
+                    <input
+                      type="email"
+                      value={testEmailTo}
+                      onChange={(e) => setTestEmailTo(e.target.value)}
+                      placeholder="you@domain.com"
+                      className="flex-1 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={testEmailBusy}
+                      onClick={async () => {
+                        setTestEmailBusy(true);
+                        setTestEmailStatus(null);
+                        try {
+                          const r = await fetch("/api/integrations/email/test", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ toEmail: testEmailTo.trim() }),
+                          });
+                          const d = await r.json().catch(() => ({}));
+                          setTestEmailStatus(
+                            r.ok
+                              ? { ok: true, text: `Test email sent via ${d.provider} to ${d.toEmail}!` }
+                              : { ok: false, text: d.error || "Test email failed." }
+                          );
+                        } finally {
+                          setTestEmailBusy(false);
+                        }
+                      }}
+                      className="cursor-pointer rounded-xl bg-indigo-600 px-3.5 py-2 font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      {testEmailBusy ? "Sending…" : "Send Test"}
+                    </button>
+                  </div>
+                  {testEmailStatus && (
+                    <p
+                      className={`text-[11px] font-semibold ${
+                        testEmailStatus.ok ? "text-emerald-700" : "text-rose-600"
+                      }`}
+                    >
+                      {testEmailStatus.text}
+                    </p>
+                  )}
+                </div>
+              )}
             </details>
           </div>
         </div>

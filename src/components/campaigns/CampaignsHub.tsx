@@ -108,6 +108,25 @@ export function CampaignsHub() {
     return () => window.clearTimeout(t);
   }, [loadData, search]);
 
+  useEffect(() => {
+    if (!openMenuId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenuId(null);
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest("[data-campaign-menu]")) {
+        setOpenMenuId(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [openMenuId]);
+
   const counts = useMemo(() => {
     const c = {
       ALL: allCampaigns.length,
@@ -718,7 +737,9 @@ export function CampaignsHub() {
             return (
               <article
                 key={camp.id}
-                className={`${cardTint} relative flex flex-col justify-between gap-4 rounded-[28px] p-4 transition hover:-translate-y-0.5`}
+                className={`${cardTint} relative flex flex-col justify-between gap-4 rounded-[28px] p-4 transition hover:-translate-y-0.5 ${
+                  openMenuId === camp.id ? "z-30" : ""
+                }`}
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-3">
@@ -740,9 +761,11 @@ export function CampaignsHub() {
                       </div>
                     </Link>
 
-                    <div className="relative">
+                    <div className="relative shrink-0" data-campaign-menu>
                       <button
                         type="button"
+                        aria-label="Campaign actions"
+                        aria-expanded={openMenuId === camp.id}
                         disabled={busyId === camp.id}
                         onClick={() => setOpenMenuId((cur) => (cur === camp.id ? null : camp.id))}
                         className="jelly-btn-icon cursor-pointer rounded-full p-2 text-violet-700"
@@ -750,7 +773,7 @@ export function CampaignsHub() {
                         <MoreHorizontal className="h-4 w-4" />
                       </button>
                       {openMenuId === camp.id && (
-                        <div className="jelly-surface absolute right-0 top-11 z-30 w-44 rounded-[20px] p-1.5 shadow-xl">
+                        <div className="absolute right-0 top-11 z-40 w-44 rounded-2xl border-2 border-white bg-white/95 p-1.5 shadow-[0_18px_38px_-12px_rgba(91,33,182,0.28)] backdrop-blur-md">
                           <Link
                             href={`/campaigns/${camp.id}`}
                             onClick={() => setOpenMenuId(null)}

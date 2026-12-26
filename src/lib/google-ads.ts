@@ -6,7 +6,11 @@ export interface GoogleAdsConnection {
   customerId: string; // digits only, e.g. 1234567890
   developerToken: string;
   oauthAccessToken: string | null;
+  refreshToken: string | null;
+  tokenExpiresAt: string | null;
   loginCustomerId: string | null;
+  accessibleCustomerIds: string[];
+  oauthConnected: boolean;
   displayName: string;
 }
 
@@ -14,7 +18,17 @@ export interface GoogleAdsCapabilities {
   connected: boolean;
   displayName: string | null;
   customerId: string | null;
+  loginCustomerId: string | null;
   apiReady: boolean;
+  oauthConnected: boolean;
+  hasDeveloperToken: boolean;
+  hasAccessToken: boolean;
+  hasRefreshToken: boolean;
+  accessibleCustomerIds: string[];
+  envChecklist: {
+    oauthClientConfigured: boolean;
+    developerTokenEnvSet: boolean;
+  };
 }
 
 export function normalizeGoogleCustomerId(raw: string | null | undefined): string {
@@ -47,8 +61,12 @@ export async function getGoogleAdsConnection(
     const cfg = JSON.parse(decryptSecret(row.encryptedConfig)) as {
       apiKey?: string;
       oauthAccessToken?: string | null;
+      refreshToken?: string | null;
+      tokenExpiresAt?: string | null;
       accountId?: string | null;
       loginCustomerId?: string | null;
+      accessibleCustomerIds?: string[];
+      oauthConnected?: boolean;
     };
     const token = cfg.apiKey?.trim() || "";
     const customerId = normalizeGoogleCustomerId(
@@ -60,7 +78,7 @@ export async function getGoogleAdsConnection(
     // or an OAuth access token prefixed with ya29. when env developer token is configured.
     const envDevToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || "";
     const looksLikeOAuth = token.startsWith("ya29.");
-    const developerToken = looksLikeOAuth ? envDevToken : token;
+    const developerToken = looksLikeOAuth ? envDevToken : token || envDevToken;
     const oauthAccessToken =
       cfg.oauthAccessToken?.trim() ||
       (looksLikeOAuth ? token : process.env.GOOGLE_ADS_ACCESS_TOKEN?.trim() || null);
@@ -69,7 +87,13 @@ export async function getGoogleAdsConnection(
       customerId,
       developerToken,
       oauthAccessToken,
+      refreshToken: cfg.refreshToken?.trim() || null,
+      tokenExpiresAt: cfg.tokenExpiresAt || null,
       loginCustomerId: normalizeGoogleCustomerId(cfg.loginCustomerId || "") || null,
+      accessibleCustomerIds: Array.isArray(cfg.accessibleCustomerIds)
+        ? cfg.accessibleCustomerIds
+        : [],
+      oauthConnected: Boolean(cfg.oauthConnected || cfg.refreshToken),
       displayName: row.displayName,
     };
   } catch {
@@ -77,23 +101,72 @@ export async function getGoogleAdsConnection(
   }
 }
 
+export async function listAccessibleGoogleAdsCustomers(input: {
+  accessToken: string;
+  developerToken: string;
+}): Promise<string[]> {
+  const apiVersion = process.env.GOOGLE_ADS_API_VERSION?.trim() || "v18";
+  const res = await fetch(
+    `https://googleads.googleapis.com/${apiVersion}/customers:listAccessibleCustomers`,
+    {
+      headers: {
+        Authorization: `Bearer ${input.accessToken}`,
+        "developer-token": input.developerToken,
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(12_000),
+    }
+  );
+  if (!res.ok) return [];
+  const data = (await res.json().catch(() => ({}))) as {
+    resourceNames?: string[];
+  };
+  return (data.resourceNames ?? [])
+    .map((r) => normalizeGoogleCustomerId(r.replace(/^customers\//i, "")))
+    .filter(Boolean);
+}
+
 export async function getGoogleAdsCapabilities(
   userId: string
 ): Promise<GoogleAdsCapabilities> {
+  const envChecklist = {
+    oauthClientConfigured: Boolean(
+      (process.env.GOOGLE_ADS_CLIENT_ID?.trim() || process.env.GOOGLE_CLIENT_ID?.trim()) &&
+        (process.env.GOOGLE_ADS_CLIENT_SECRET?.trim() ||
+          process.env.GOOGLE_CLIENT_SECRET?.trim())
+    ),
+    developerTokenEnvSet: Boolean(process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim()),
+  };
   const conn = await getGoogleAdsConnection(userId);
   if (!conn) {
     return {
       connected: false,
       displayName: null,
       customerId: null,
+      loginCustomerId: null,
       apiReady: false,
+      oauthConnected: false,
+      hasDeveloperToken: envChecklist.developerTokenEnvSet,
+      hasAccessToken: false,
+      hasRefreshToken: false,
+      accessibleCustomerIds: [],
+      envChecklist,
     };
   }
   return {
     connected: true,
     displayName: conn.displayName,
     customerId: conn.customerId ? formatGoogleCustomerId(conn.customerId) : null,
+    loginCustomerId: conn.loginCustomerId
+      ? formatGoogleCustomerId(conn.loginCustomerId)
+      : null,
     apiReady: Boolean(conn.customerId && conn.developerToken && conn.oauthAccessToken),
+    oauthConnected: conn.oauthConnected,
+    hasDeveloperToken: Boolean(conn.developerToken),
+    hasAccessToken: Boolean(conn.oauthAccessToken),
+    hasRefreshToken: Boolean(conn.refreshToken),
+    accessibleCustomerIds: conn.accessibleCustomerIds.map(formatGoogleCustomerId),
+    envChecklist,
   };
 }
 

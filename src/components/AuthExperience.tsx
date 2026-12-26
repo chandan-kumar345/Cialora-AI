@@ -92,6 +92,7 @@ export function AuthExperience({
   const searchParams = useSearchParams();
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [linkedinEnabled, setLinkedinEnabled] = useState(false);
 
   // Interactive Jelly Auth Showcase state
   const [capIdx, setCapIdx] = useState(0);
@@ -399,6 +400,9 @@ export function AuthExperience({
         if (d && typeof d.googleEnabled === "boolean") {
           setGoogleEnabled(d.googleEnabled);
         }
+        if (d && typeof d.linkedinEnabled === "boolean") {
+          setLinkedinEnabled(d.linkedinEnabled);
+        }
       })
       .catch(() => {});
 
@@ -406,6 +410,10 @@ export function AuthExperience({
     if (errCode === "google_not_configured") {
       setError(
         "Google OAuth is not configured on this server yet (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET missing). Use email and password sign-in."
+      );
+    } else if (errCode === "linkedin_not_configured") {
+      setError(
+        "LinkedIn OAuth is not configured on this server yet (LINKEDIN_CLIENT_ID / LINKEDIN_CLIENT_SECRET missing). Use email and password sign-in."
       );
     } else if (errCode) {
       setError("OAuth sign-in could not be completed. Please try again.");
@@ -533,6 +541,16 @@ export function AuthExperience({
       return;
     }
     window.location.href = "/api/auth/google";
+  };
+
+  const handleLinkedInLogin = () => {
+    if (!linkedinEnabled) {
+      setError(
+        "LinkedIn OAuth is ready to enable via LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET in .env. Please sign in or create an account with email below."
+      );
+      return;
+    }
+    window.location.href = "/api/auth/linkedin";
   };
 
   return (
@@ -1102,6 +1120,22 @@ export function AuthExperience({
                       />
                     </svg>
                     <span>Continue with Google</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleLinkedInLogin}
+                    className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-[#0A66C2]/25 bg-[#0A66C2] py-2 text-xs font-bold text-white shadow-xs transition-all hover:scale-[1.01] hover:bg-[#0958A8] sm:text-[13px]"
+                  >
+                    <svg
+                      className="h-4 w-4"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path d="M19 3A2 2 0 0 1 21 5v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77Z" />
+                    </svg>
+                    <span>Continue with LinkedIn</span>
                   </button>
                 </>
               )}

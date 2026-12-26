@@ -766,6 +766,12 @@ export const integrationUpsertSchema = z.object({
   apiKey: z.string().trim().min(6, "Credential token must be at least 6 characters.").max(1000),
   accountId: z.string().trim().max(200).optional(),
   webhookUrl: optionalSafeUrlSchema,
+  loginCustomerId: z.string().trim().max(40).optional(),
+  oauthAccessToken: z.string().trim().max(2000).optional(),
+  providerType: z.enum(["SENDGRID", "RESEND", "BREVO"]).optional(),
+  fromEmail: z.string().trim().email("Enter a valid sender email address.").max(254).optional().or(z.literal("")),
+  fromName: z.string().trim().max(120).optional(),
+  replyTo: z.string().trim().email("Enter a valid reply-to email address.").max(254).optional().or(z.literal("")),
 });
 
 export const profileUpdateSchema = z.object({
