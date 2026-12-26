@@ -15,7 +15,6 @@ import {
   MessageCircle,
   Plus,
   Share2,
-  ShieldCheck,
   Sparkles,
   Store,
   Ticket,
@@ -593,14 +592,6 @@ export default function PublicSpinExperience({
     setFamilyMembers((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const spinRuleBadge = campaign.oneTimePerPhone
-    ? isJellyGame
-      ? "1 play per customer"
-      : "1 spin per customer"
-    : campaign.cooldownHours > 0
-      ? `1 play / ${campaign.cooldownHours}h`
-      : "Free instant play";
-
   const livePrizeSlices = useMemo(
     () => campaign.slices.filter((s) => !s.isNoPrize),
     [campaign.slices]
@@ -618,7 +609,7 @@ export default function PublicSpinExperience({
 
   return (
     <div
-      className="relative flex min-h-screen flex-col items-center overflow-x-clip px-4 py-5 sm:px-6 sm:py-8"
+      className="relative flex min-h-screen flex-col items-center overflow-x-clip px-2.5 py-4 sm:px-6 sm:py-8"
       style={{
         background:
           "radial-gradient(ellipse 68% 45% at 10% 6%, rgba(244,114,182,0.28) 0%, transparent 65%), radial-gradient(ellipse 60% 50% at 92% 8%, rgba(167,139,250,0.34) 0%, transparent 68%), radial-gradient(ellipse 60% 45% at 82% 94%, rgba(110,231,183,0.32) 0%, transparent 68%), linear-gradient(155deg, #FAF5FF 0%, #FDF2F8 46%, #ECFDF5 100%)",
@@ -667,30 +658,30 @@ export default function PublicSpinExperience({
         </div>
       )}
 
-      <div className="relative z-10 w-full max-w-5xl space-y-5">
-        {/* Top Action Bar with Knowwu-style Share Game Pill */}
-        <header className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="jelly-pill inline-flex min-w-0 items-center gap-2 rounded-full px-3.5 py-2 text-xs font-extrabold text-[#240B52]">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-violet-600 text-[10px] font-black text-white">
+      <div className="relative z-10 w-full max-w-5xl space-y-4 sm:space-y-6">
+        {/* Top Action Bar with Crisp Mobile Sizing */}
+        <header className="flex items-center justify-between gap-2 px-0.5">
+          <div className="jelly-pill jelly-pill-sans inline-flex min-w-0 items-center gap-2 rounded-full px-3 py-2 text-[13px] font-extrabold text-[#240B52] sm:px-4 sm:text-sm">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-violet-600 text-[11px] font-black text-white">
               {brandInitials}
             </span>
             <span className="truncate">{campaign.businessName}</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => void handleShareGame()}
-              className="jelly-share-pill inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-[11.5px] font-extrabold text-white"
+              className="jelly-share-pill jelly-pill-sans inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-4 py-2.5 text-[12.5px] font-extrabold text-white sm:text-[13px]"
             >
-              <Share2 className="h-3.5 w-3.5" />
+              <Share2 className="h-4 w-4" />
               <span>Share game</span>
             </button>
             <button
               type="button"
               onClick={handleToggleSound}
               aria-label={soundOn ? "Mute game sounds" : "Enable game sounds"}
-              className="jelly-pill inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-[11.5px] font-bold text-violet-900"
+              className="jelly-pill jelly-pill-sans inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-[12.5px] font-extrabold text-violet-900 sm:w-auto sm:px-3.5"
             >
               {soundOn ? (
                 <Volume2 className="h-4 w-4 text-emerald-600" />
@@ -745,59 +736,60 @@ export default function PublicSpinExperience({
           <>
             {/* ROW 1: Eligibility Summary Card (Left) + Jelly Spin Hero Card (Right) */}
             <main className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12 lg:gap-6">
-              {/* Eligibility & Greeting Summary Card (Knowwu .pf-profile-summary in Jelly Morphism) */}
+              {/* Eligibility & Greeting Summary Card */}
               <section
                 aria-label="Eligibility summary"
                 style={{ "--je-delay": "0ms" } as React.CSSProperties}
-                className="jelly-card-enter jelly-surface space-y-4 p-5 sm:p-6 lg:col-span-5"
+                className="jelly-card-enter jelly-surface space-y-4 p-5 sm:p-7 lg:col-span-5"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-1.5">
-                    <h2 className="jelly-text-display text-[24px] leading-tight text-[#240B52] sm:text-[26px]">
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 className="jelly-text-display text-[28px] leading-tight text-[#240B52] sm:text-[32px]">
                       {firstName ? `Hello, ${firstName}!` : "Hello"}
                     </h2>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-pink-50 px-3 py-1 text-[11px] font-bold text-pink-700 ring-1 ring-pink-200/80">
-                      <span aria-hidden="true">🎉</span>
-                      <span>
-                        {outcome
-                          ? "Reward unlocked in your wallet!"
-                          : spinning || jellyActive
-                            ? "Bonus unlocked — good luck!"
-                            : `${isJellyGame ? "Play" : "Spin"} when eligible to unlock a surprise reward`}
-                      </span>
-                    </span>
+
+                    <button
+                      type="button"
+                      onClick={scrollToWallet}
+                      aria-label="View my rewards wallet"
+                      className={`jelly-pill jelly-pill-sans inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-[12.5px] font-extrabold text-[#240B52] ${
+                        walletPulse ? "jelly-wallet-badge-pop" : ""
+                      }`}
+                    >
+                      <Wallet className="h-4 w-4 text-violet-600" />
+                      <span>My Rewards</span>
+                      {walletCount > 0 && (
+                        <span className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-violet-600 px-1 text-[10px] font-black text-white">
+                          {walletCount}
+                        </span>
+                      )}
+                    </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={scrollToWallet}
-                    aria-label="View my rewards wallet"
-                    className={`jelly-pill inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-[11px] font-extrabold text-[#240B52] ${
-                      walletPulse ? "jelly-wallet-badge-pop" : ""
-                    }`}
-                  >
-                    <Wallet className="h-3.5 w-3.5 text-violet-600" />
-                    <span>My Rewards</span>
-                    {walletCount > 0 && (
-                      <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-violet-600 px-1 text-[9.5px] font-black text-white">
-                        {walletCount}
-                      </span>
-                    )}
-                  </button>
+                  <div className="inline-flex w-full items-center gap-2 rounded-full bg-pink-50/95 px-3.5 py-2 text-[12px] font-bold leading-snug text-pink-700 ring-1 ring-pink-200/85">
+                    <span aria-hidden="true" className="shrink-0 text-sm">🎉</span>
+                    <span>
+                      {outcome
+                        ? "Reward unlocked in your wallet!"
+                        : spinning || jellyActive
+                          ? "Bonus unlocked — good luck!"
+                          : `${isJellyGame ? "Play" : "Spin"} when eligible to unlock a surprise reward`}
+                    </span>
+                  </div>
                 </div>
 
-                <p className="text-[12.5px] leading-relaxed font-medium text-violet-950/75">
+                <p className="text-[13.5px] leading-relaxed font-medium text-violet-950/75 sm:text-[14px]">
                   Share your name and mobile number to unlock{" "}
                   {isJellyGame ? "Jelly Pop Rush" : "Spin & Win"} and receive your
                   instant reward code on WhatsApp.
                 </p>
 
                 {/* Dashed Jelly Unlock Count Callout */}
-                <div className="jelly-dashed-unlock flex items-center gap-3 rounded-[18px] px-4 py-3.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-500 to-orange-400 text-white shadow-sm">
-                    <Gift className="h-5 w-5" />
+                <div className="jelly-dashed-unlock flex items-center gap-3.5 rounded-[20px] px-4 py-4">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-500 to-orange-400 text-white shadow-sm">
+                    <Gift className="h-5.5 w-5.5" />
                   </span>
-                  <p className="text-[12.5px] leading-snug font-bold text-[#240B52]">
+                  <p className="text-[13.5px] leading-snug font-bold text-[#240B52]">
                     <span className="text-pink-600">
                       {livePrizeSlices.length} live rewards
                     </span>{" "}
@@ -811,78 +803,39 @@ export default function PublicSpinExperience({
                   type="button"
                   disabled={spinning || jellyActive || requesting}
                   onClick={openDetailsOrResult}
-                  className="cielora-gradient-btn jelly-cta-pill jelly-btn-shimmer jelly-text-btn relative flex w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-full px-6 py-3.5 text-[14.5px] text-white shadow-xl disabled:opacity-70"
+                  className="cielora-gradient-btn jelly-cta-pill jelly-btn-shimmer relative flex w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-full px-6 py-4 font-sans text-[15.5px] font-extrabold tracking-wide text-white shadow-xl disabled:opacity-70"
                 >
                   {outcome ? (
                     <>
-                      <Ticket className="h-4 w-4" />
+                      <Ticket className="h-5 w-5" />
                       <span>View My Reward</span>
                     </>
                   ) : jellyActive ? (
                     <>
-                      <Zap className="h-4 w-4" />
+                      <Zap className="h-5 w-5" />
                       <span>Pop the Jellies!</span>
                     </>
                   ) : spinning ? (
                     <>
-                      <Sparkles className="h-4 w-4" />
+                      <Sparkles className="h-5 w-5" />
                       <span>Spinning Wheel...</span>
                     </>
                   ) : (
                     <>
-                      <Sparkles className="h-4 w-4" />
+                      <Sparkles className="h-5 w-5" />
                       <span>Share Details &amp; {isJellyGame ? "Play" : "Spin"}</span>
                     </>
                   )}
                 </button>
-
-                {/* Live Prize Preview Chips */}
-                {livePrizeSlices.length > 0 && (
-                  <div className="space-y-2 pt-1">
-                    <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-violet-700/80">
-                      What You Can Win
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {livePrizeSlices.slice(0, 8).map((s) => (
-                        <span
-                          key={s.id}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-white bg-white/90 px-2.5 py-1 text-[10.5px] font-extrabold text-[#240B52] shadow-[0_6px_14px_-8px_rgba(109,40,217,0.22)]"
-                        >
-                          <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: s.color }}
-                          />
-                          {s.label}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Meta Badges */}
-                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-t border-violet-100/80 pt-3 text-[11px] font-semibold text-violet-900/70">
-                  <span className="inline-flex items-center gap-1">
-                    <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
-                    Coupon on WhatsApp
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <ShieldCheck className="h-3.5 w-3.5 text-violet-600" />
-                    {spinRuleBadge}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="h-3.5 w-3.5 text-pink-500" />
-                    Valid {campaign.expiresDays} days
-                  </span>
-                </div>
               </section>
 
-              {/* Hero Jelly Morphism Spin & Win Card (Knowwu .spinwin-customer-card upgraded) */}
+              {/* Hero Jelly Morphism Spin & Win Card */}
               <section
                 ref={heroCardRef}
                 onPointerMove={handleHeroPointerMove}
                 onPointerLeave={handleHeroPointerLeave}
                 style={{ "--je-delay": "70ms" } as React.CSSProperties}
-                className="jelly-card-enter jelly-spin-hero-card flex flex-col items-center px-5 py-6 text-center text-white sm:px-7 sm:py-8 lg:col-span-7"
+                className="jelly-card-enter jelly-spin-hero-card flex flex-col items-center px-3 py-6 text-center text-white sm:px-7 sm:py-8 lg:col-span-7"
               >
                 {/* Pointer-tracking glossy sheen (CSS vars only) */}
                 <div aria-hidden="true" className="jelly-hero-stage-sheen" />
@@ -890,20 +843,20 @@ export default function PublicSpinExperience({
                 {/* Merchant Circular Emblem Flanked by Twinkling 4-Point Sparkles */}
                 <div className="relative z-10 flex items-center justify-center">
                   <SparkleStar
-                    className="absolute -top-2 -left-11 h-5 w-5 text-amber-200/90"
+                    className="absolute -top-2 -left-12 h-5 w-5 text-amber-200/90"
                     delay="0s"
                   />
                   <SparkleStar
-                    className="absolute top-3 -right-11 h-4 w-4 text-white/90"
+                    className="absolute top-3 -right-12 h-4.5 w-4.5 text-white/90"
                     delay="1.3s"
                   />
                   <SparkleStar
-                    className="absolute -bottom-1 -left-7 h-3 w-3 text-pink-100/90"
+                    className="absolute -bottom-1 -left-7 h-3.5 w-3.5 text-pink-100/90"
                     delay="0.7s"
                   />
-                  <div className="jelly-brand-badge flex h-20 w-20 items-center justify-center rounded-full">
+                  <div className="jelly-brand-badge flex h-22 w-22 items-center justify-center rounded-full">
                     <div className="flex h-full w-full items-center justify-center rounded-full bg-gradient-to-br from-[#240B52] via-[#7C3AED] to-[#EC4899] text-white">
-                      <span className="jelly-text-display text-2xl tracking-wide">
+                      <span className="jelly-text-display text-[28px] tracking-wide">
                         {brandInitials}
                       </span>
                     </div>
@@ -911,19 +864,19 @@ export default function PublicSpinExperience({
                 </div>
 
                 {/* Headline & Subtitle */}
-                <div className="relative z-10 mt-4 max-w-md space-y-1.5">
-                  <h1 className="jelly-text-display text-[26px] leading-[1.12] text-white drop-shadow-[0_3px_10px_rgba(36,11,82,0.28)] sm:text-[32px]">
+                <div className="relative z-10 mt-4 max-w-md space-y-1.5 px-2">
+                  <h1 className="jelly-text-display text-[28px] leading-[1.12] text-white drop-shadow-[0_3px_10px_rgba(36,11,82,0.28)] sm:text-[34px]">
                     {campaign.headline}
                   </h1>
-                  <p className="text-[13px] leading-relaxed font-medium text-white/90">
+                  <p className="text-[14px] leading-relaxed font-medium text-white/92">
                     {campaign.subtitle}
                   </p>
                 </div>
 
-                {/* Wheel / Arcade Stage */}
-                <div className="relative z-10 mt-6 flex w-full flex-col items-center px-3">
+                {/* Wheel / Arcade Stage — large mobile-first presence */}
+                <div className="relative z-10 mt-6 flex w-full flex-col items-center pl-2.5 pr-1 sm:px-3">
                   {isJellyGame ? (
-                    <div className="w-full max-w-[360px] rounded-[30px] border-2 border-white/85 bg-white/90 p-3 text-slate-900 shadow-[0_20px_40px_-16px_rgba(36,11,82,0.4)]">
+                    <div className="w-full max-w-[380px] rounded-[30px] border-2 border-white/85 bg-white/90 p-3 text-slate-900 shadow-[0_20px_40px_-16px_rgba(36,11,82,0.4)]">
                       <JellyPopGame
                         active={jellyActive}
                         durationSec={jellyDuration}
@@ -949,35 +902,35 @@ export default function PublicSpinExperience({
                       winningSliceIndex={winningSliceIndex}
                       onSpinClick={openDetailsOrResult}
                       onSpinComplete={handleSpinComplete}
-                      size={312}
+                      size={356}
                     />
                   )}
 
-                  {/* Dedicated White Gloss "SPIN THE WHEEL" Button (Knowwu signature CTA) */}
+                  {/* Dedicated White Gloss "SPIN THE WHEEL" Button */}
                   <button
                     type="button"
                     disabled={spinning || jellyActive || requesting}
                     onClick={openDetailsOrResult}
-                    className="jelly-spin-white-cta jelly-btn-shimmer mt-7 inline-flex w-full max-w-[290px] cursor-pointer items-center justify-center gap-2 rounded-full px-7 py-3.5 text-[14.5px] uppercase disabled:cursor-default disabled:opacity-80"
+                    className="jelly-spin-white-cta jelly-pill-sans jelly-btn-shimmer mt-7 inline-flex w-full max-w-[316px] cursor-pointer items-center justify-center gap-2 rounded-full px-7 py-4 text-[15.5px] font-black uppercase tracking-wider disabled:cursor-default disabled:opacity-80"
                   >
                     {requesting ? (
                       <>
-                        <Sparkles className="h-4 w-4 text-violet-600" />
+                        <Sparkles className="h-4.5 w-4.5 text-violet-600" />
                         <span>Unlocking...</span>
                       </>
                     ) : spinning ? (
                       <>
-                        <Sparkles className="h-4 w-4 text-pink-500" />
+                        <Sparkles className="h-4.5 w-4.5 text-pink-500" />
                         <span>Spinning...</span>
                       </>
                     ) : jellyActive ? (
                       <>
-                        <Zap className="h-4 w-4 text-amber-500" />
+                        <Zap className="h-4.5 w-4.5 text-amber-500" />
                         <span>Pop the Jellies!</span>
                       </>
                     ) : outcome ? (
                       <>
-                        <Ticket className="h-4 w-4 text-emerald-600" />
+                        <Ticket className="h-4.5 w-4.5 text-emerald-600" />
                         <span>View Reward · {outcome.couponCode}</span>
                       </>
                     ) : (
@@ -988,7 +941,7 @@ export default function PublicSpinExperience({
                   </button>
 
                   {/* Dynamic Bonus Status Caption */}
-                  <p className="mt-3 text-[12.5px] font-bold text-white/95 drop-shadow-[0_1px_4px_rgba(36,11,82,0.28)]">
+                  <p className="mt-3.5 text-[13.5px] font-bold text-white/95 drop-shadow-[0_1px_4px_rgba(36,11,82,0.28)]">
                     {outcome
                       ? outcome.isNoPrize
                         ? "Thanks for playing — see you next time!"
@@ -1002,11 +955,11 @@ export default function PublicSpinExperience({
                 </div>
 
                 {/* Frosted Jelly Glass Terms & Conditions Card */}
-                <div className="jelly-frosted-terms relative z-10 mt-6 w-full rounded-[22px] p-4 text-left">
-                  <p className="text-[12.5px] font-extrabold tracking-wide text-white">
+                <div className="jelly-frosted-terms relative z-10 mx-1 mt-6 w-[calc(100%-0.5rem)] rounded-[22px] p-4 text-left sm:mx-0 sm:w-full sm:p-5">
+                  <p className="text-[13.5px] font-extrabold tracking-wide text-white">
                     Terms &amp; Conditions:
                   </p>
-                  <ul className="mt-2 space-y-1.5 text-[11.5px] leading-snug text-white/90">
+                  <ul className="mt-2 space-y-1.5 text-[12.5px] leading-snug text-white/92">
                     {termsBullets.map((item, i) => (
                       <li key={i} className="flex items-start gap-2">
                         <span

@@ -1297,6 +1297,11 @@ body {
   transition: opacity 200ms ease;
 }
 
+.jelly-pill-sans {
+  font-family: var(--font-sans);
+  letter-spacing: 0.005em;
+}
+
 .jelly-frosted-terms {
   background: linear-gradient(
     160deg,

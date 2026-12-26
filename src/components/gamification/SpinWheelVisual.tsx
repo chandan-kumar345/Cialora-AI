@@ -56,31 +56,104 @@ function easeOutWheel(t: number): number {
   return 1 - inv * inv * inv * inv * inv * (0.28 + 0.72 * inv);
 }
 
-/** Split prize text cleanly into 1 or 2 balanced lines for radial SVG slices. */
-function splitSliceLabel(label: string, maxCharsPerLine = 13): string[] {
-  const trimmed = label.trim();
-  if (trimmed.length <= maxCharsPerLine) return [trimmed];
-  const words = trimmed.split(/\s+/);
-  if (words.length === 1) {
-    return [trimmed.slice(0, maxCharsPerLine - 1) + "…"];
+/** Split prize text into balanced 1–3 lines WITHOUT ever dropping characters. */
+function splitSliceLabel(label: string, targetLines: 1 | 2 | 3): string[] {
+  const cleaned = label.trim().replace(/\s+/g, " ");
+  if (!cleaned) return [""];
+  const words = cleaned.split(" ");
+  if (targetLines === 1 || words.length === 1) return [cleaned];
+
+  if (targetLines === 2 || words.length === 2) {
+    let bestIdx = 1;
+    let bestMax = Infinity;
+    for (let i = 1; i < words.length; i++) {
+      const a = words.slice(0, i).join(" ");
+      const b = words.slice(i).join(" ");
+      const m = Math.max(a.length, b.length);
+      if (m < bestMax) {
+        bestMax = m;
+        bestIdx = i;
+      }
+    }
+    return [words.slice(0, bestIdx).join(" "), words.slice(bestIdx).join(" ")];
   }
-  let line1 = "";
-  let line2 = "";
-  for (const w of words) {
-    if (!line1) {
-      line1 = w;
-    } else if ((line1 + " " + w).length <= maxCharsPerLine) {
-      line1 += " " + w;
-    } else if (!line2) {
-      line2 = w;
-    } else {
-      line2 += " " + w;
+
+  // Balanced 3-line split for long multi-word labels on narrow slices
+  let bestI = 1;
+  let bestJ = 2;
+  let bestMax = Infinity;
+  for (let i = 1; i < words.length - 1; i++) {
+    for (let j = i + 1; j < words.length; j++) {
+      const a = words.slice(0, i).join(" ");
+      const b = words.slice(i, j).join(" ");
+      const c = words.slice(j).join(" ");
+      const m = Math.max(a.length, b.length, c.length);
+      if (m < bestMax) {
+        bestMax = m;
+        bestI = i;
+        bestJ = j;
+      }
     }
   }
-  if (line2.length > maxCharsPerLine + 2) {
-    line2 = `${line2.slice(0, maxCharsPerLine + 1)}…`;
+  return [
+    words.slice(0, bestI).join(" "),
+    words.slice(bestI, bestJ).join(" "),
+    words.slice(bestJ).join(" "),
+  ];
+}
+
+/** Estimate bold SVG glyph width in ems so text never clips center hub or outer rim. */
+function estimateTextEm(line: string): number {
+  let em = 0;
+  for (const ch of line) {
+    if (ch === " ") em += 0.3;
+    else if (/[ilIjft.,:'!|]/.test(ch)) em += 0.36;
+    else if (/[mwMW]/.test(ch)) em += 0.88;
+    else if (/[A-Z0-9₹%$€£]/.test(ch)) em += 0.67;
+    else em += 0.56;
   }
-  return line2 ? [line1, line2] : [line1];
+  return Math.max(1, em);
+}
+
+/**
+ * Pick the line count (1, 2, or 3) and fontSize that maximizes legibility while
+ * fitting strictly inside the radial corridor (hub -> outer pegs) AND angular chord.
+ */
+function layoutSliceLabel(
+  label: string,
+  sliceCount: number
+): { lines: string[]; fontSize: number; lineHeight: number } {
+  const maxRadialWidth = 86; // SVG units inside r=46..134 (safe from hub & pegs)
+  const sliceRad = (2 * Math.PI) / sliceCount;
+  // Available height inside the wedge at inner-mid radius (~r=74) with border padding
+  const innerChord = 2 * 74 * Math.sin(sliceRad / 2) - 8;
+  const wordCount = label.trim().split(/\s+/).filter(Boolean).length;
+  const candidates: Array<1 | 2 | 3> =
+    wordCount >= 3 ? [1, 2, 3] : wordCount === 2 ? [1, 2] : [1];
+
+  let best = { lines: [label.trim()], fontSize: 8.5, lineHeight: 9.8 };
+
+  for (const n of candidates) {
+    const lines = splitSliceLabel(label, n);
+    const maxEm = Math.max(...lines.map(estimateTextEm));
+    const sizeByWidth = maxRadialWidth / maxEm;
+    const sizeByHeight = innerChord / (lines.length * 1.18);
+    const fontSize = Math.min(13.8, sizeByWidth, sizeByHeight);
+    if (fontSize > best.fontSize) {
+      best = {
+        lines,
+        fontSize,
+        lineHeight: fontSize * 1.16,
+      };
+    }
+  }
+
+  const finalSize = Math.max(7.2, Math.min(13.8, best.fontSize));
+  return {
+    lines: best.lines,
+    fontSize: Number(finalSize.toFixed(2)),
+    lineHeight: Number((finalSize * 1.16).toFixed(2)),
+  };
 }
 
 function getInitials(name: string): string {
@@ -442,19 +515,19 @@ export default function SpinWheelVisual({
 
       {/* Multi-Ring Translucent 3D Jelly Outer Rim */}
       <div
-        className="relative h-full w-full rounded-full border-[6px] border-white p-2.5"
+        className="relative h-full w-full rounded-full border-[5px] border-white p-1.5"
         style={{
           background:
             "linear-gradient(145deg, #FEF08A 0%, #F9A8D4 38%, #C4B5FD 72%, #FFFFFF 100%)",
           boxShadow:
-            "inset 0 4px 12px rgba(255,255,255,0.96), inset 0 -5px 12px rgba(109,40,217,0.18), 0 0 0 7px rgba(255,255,255,0.28), 0 22px 46px -14px rgba(36,11,82,0.44)",
+            "inset 0 3px 10px rgba(255,255,255,0.96), inset 0 -4px 10px rgba(109,40,217,0.18), 0 0 0 6px rgba(255,255,255,0.28), 0 22px 46px -14px rgba(36,11,82,0.44)",
         }}
       >
         {/* Decorative Marquee Candy Bulbs around Rim */}
         <div className="pointer-events-none absolute inset-0 rounded-full">
           {Array.from({ length: bulbCount }, (_, i) => {
             const ang = i * (360 / bulbCount);
-            const pt = polarToCartesian(50, 50, 48.0, ang);
+            const pt = polarToCartesian(50, 50, 48.6, ang);
             const isWarm = i % 2 === 0;
             return (
               <span
@@ -468,10 +541,10 @@ export default function SpinWheelVisual({
                     "--jb-delay": `${(i % 4) * (spinning ? 180 : 420)}ms`,
                   } as React.CSSProperties
                 }
-                className={`jelly-bulb-chase absolute h-2.5 w-2.5 rounded-full border border-white ${
+                className={`jelly-bulb-chase absolute h-2 w-2 rounded-full border border-white/90 ${
                   isWarm
-                    ? "bg-amber-200 shadow-[0_0_6px_rgba(253,230,138,0.9)]"
-                    : "bg-white shadow-[0_0_5px_rgba(255,255,255,0.95)]"
+                    ? "bg-amber-200 shadow-[0_0_5px_rgba(253,230,138,0.9)]"
+                    : "bg-white shadow-[0_0_4px_rgba(255,255,255,0.95)]"
                 }`}
               />
             );
@@ -481,7 +554,7 @@ export default function SpinWheelVisual({
         {/* GPU-composited Rotating SVG Disc (driven solely by rAF) */}
         <div
           ref={discRef}
-          className="spin-wheel-disc h-full w-full overflow-hidden rounded-full border-[3px] border-white bg-white shadow-[inset_0_0_0_4px_rgba(15,23,42,0.12)]"
+          className="spin-wheel-disc h-full w-full overflow-hidden rounded-full border-[2.5px] border-white bg-white shadow-[inset_0_0_0_3px_rgba(15,23,42,0.12)]"
           style={{
             transform: `rotate3d(0, 0, 1, ${(rotationDeg + pointerOffsetDeg).toFixed(2)}deg)`,
           }}
@@ -489,9 +562,9 @@ export default function SpinWheelVisual({
           <svg viewBox="0 0 320 320" className="h-full w-full">
             <defs>
               <radialGradient id="wheelGloss" cx="34%" cy="22%" r="72%">
-                <stop offset="0%" stopColor="rgba(255,255,255,0.42)" />
-                <stop offset="48%" stopColor="rgba(255,255,255,0.08)" />
-                <stop offset="100%" stopColor="rgba(26,11,62,0.18)" />
+                <stop offset="0%" stopColor="rgba(255,255,255,0.34)" />
+                <stop offset="48%" stopColor="rgba(255,255,255,0.06)" />
+                <stop offset="100%" stopColor="rgba(26,11,62,0.16)" />
               </radialGradient>
               <radialGradient id="wheelWinGlow" cx="50%" cy="50%" r="55%">
                 <stop offset="0%" stopColor="rgba(255,255,255,0.68)" />
@@ -503,21 +576,22 @@ export default function SpinWheelVisual({
               const start = i * sliceAngle;
               const end = start + sliceAngle;
               const mid = start + sliceAngle / 2;
-              const labelPos = polarToCartesian(cx, cy, r * 0.62, mid);
-              const lines = splitSliceLabel(
+              const labelPos = polarToCartesian(cx, cy, 91, mid);
+              const { lines, fontSize, lineHeight } = layoutSliceLabel(
                 s.label,
-                safeSlices.length >= 8 ? 11 : 13
+                safeSlices.length
               );
               const isWinner = showWinHalo && winningSliceIndex === i;
-              // Flip text reading direction for left half if helpful, keep radial outward
-              const fontSize = safeSlices.length >= 8 ? "10.2" : "11.8";
+              // Right-side-up text directly beneath the active pointer
+              const textRotateDeg = pointerPosition === "left" ? mid + 90 : mid - 90;
+              const startY = -((lines.length - 1) * lineHeight) / 2;
               return (
                 <g key={s.id}>
                   <path
                     d={describeSliceArc(cx, cy, r, start, end)}
                     fill={s.color}
                     stroke="rgba(255,255,255,0.92)"
-                    strokeWidth="2.8"
+                    strokeWidth="2.6"
                   />
                   {isWinner && (
                     <path
@@ -528,26 +602,27 @@ export default function SpinWheelVisual({
                     />
                   )}
                   <g
-                    transform={`translate(${labelPos.x.toFixed(2)}, ${labelPos.y.toFixed(2)}) rotate(${mid - 90})`}
+                    transform={`translate(${labelPos.x.toFixed(2)}, ${labelPos.y.toFixed(2)}) rotate(${textRotateDeg.toFixed(2)})`}
                   >
                     <text
                       x="0"
-                      y={lines.length === 2 ? "-5.5" : "0"}
+                      y={startY.toFixed(2)}
                       textAnchor="middle"
-                      dominantBaseline="middle"
+                      dominantBaseline="central"
                       fill="#FFFFFF"
-                      stroke="rgba(15,23,42,0.38)"
-                      strokeWidth="2.6"
+                      stroke="rgba(15,23,42,0.34)"
+                      strokeWidth="1.9"
                       paintOrder="stroke fill"
                       fontSize={fontSize}
-                      fontWeight="900"
-                      letterSpacing="0.015em"
+                      fontWeight="800"
+                      fontFamily="var(--font-sans)"
+                      letterSpacing="0.01em"
                     >
                       {lines.map((line, lineIdx) => (
                         <tspan
                           key={lineIdx}
                           x="0"
-                          dy={lineIdx === 0 ? "0" : "11.5"}
+                          dy={lineIdx === 0 ? "0" : `${lineHeight}`}
                         >
                           {line}
                         </tspan>
@@ -560,16 +635,16 @@ export default function SpinWheelVisual({
 
             {/* Outer divider pegs visually aligned with pointer ticks */}
             {safeSlices.map((s, i) => {
-              const pegPos = polarToCartesian(cx, cy, r - 6.5, i * sliceAngle);
+              const pegPos = polarToCartesian(cx, cy, r - 4.5, i * sliceAngle);
               return (
                 <circle
                   key={`peg-${s.id}`}
                   cx={pegPos.x.toFixed(2)}
                   cy={pegPos.y.toFixed(2)}
-                  r="4.4"
+                  r="3.5"
                   fill="#FFF8DC"
                   stroke="#240B52"
-                  strokeWidth="1.5"
+                  strokeWidth="1.4"
                 />
               );
             })}
@@ -581,28 +656,28 @@ export default function SpinWheelVisual({
               r={r - 1.5}
               fill="none"
               stroke="rgba(255,255,255,0.45)"
-              strokeWidth="2.5"
+              strokeWidth="2"
               pointerEvents="none"
             />
             <circle cx={cx} cy={cy} r={r} fill="url(#wheelGloss)" pointerEvents="none" />
           </svg>
         </div>
 
-        {/* Center Glossy Hub (Merchant Brand Monogram or Classic SPIN Button) */}
+        {/* Center Glossy Hub — compact 21% ratio so slice labels have full breathing room */}
         {centerMode === "brand" ? (
           <button
             type="button"
             disabled={disabled || spinning || !onSpinClick}
             onClick={onSpinClick}
             aria-label={spinning ? "Wheel is spinning" : buttonLabel}
-            className="jelly-cta-pill jelly-brand-badge absolute top-1/2 left-1/2 z-10 flex h-20 w-20 -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center justify-center rounded-full disabled:cursor-default disabled:opacity-95"
+            className="jelly-cta-pill jelly-brand-badge absolute top-1/2 left-1/2 z-10 flex h-[21%] min-h-[54px] w-[21%] min-w-[54px] max-h-[72px] max-w-[72px] -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center justify-center rounded-full disabled:cursor-default disabled:opacity-95"
           >
             <span className="flex h-full w-full flex-col items-center justify-center rounded-full bg-gradient-to-br from-[#240B52] via-[#7C3AED] to-[#EC4899] text-white shadow-inner">
-              <span className="jelly-text-display text-lg leading-none tracking-wider">
+              <span className="jelly-text-display text-[15px] leading-none tracking-wide sm:text-[17px]">
                 {spinning ? "•••" : initials}
               </span>
               {!spinning && (
-                <span className="mt-0.5 text-[7.5px] font-extrabold uppercase tracking-[0.14em] text-amber-200">
+                <span className="mt-0.5 font-sans text-[7px] font-black uppercase tracking-[0.12em] text-amber-200">
                   SPIN
                 </span>
               )}
@@ -613,7 +688,7 @@ export default function SpinWheelVisual({
             type="button"
             disabled={disabled || spinning || !onSpinClick}
             onClick={onSpinClick}
-            className="jelly-cta-pill absolute top-1/2 left-1/2 z-10 flex h-20 w-20 -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center justify-center rounded-full border-[5px] border-white bg-gradient-to-br from-[#240B52] via-[#6D28D9] to-[#EC4899] text-[12px] font-black tracking-wide text-white shadow-[inset_0_3px_6px_rgba(255,255,255,0.45),0_12px_24px_-6px_rgba(36,11,82,0.55)] disabled:cursor-default disabled:opacity-90"
+            className="jelly-cta-pill absolute top-1/2 left-1/2 z-10 flex h-[22%] min-h-[56px] w-[22%] min-w-[56px] max-h-[74px] max-w-[74px] -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center justify-center rounded-full border-[4px] border-white bg-gradient-to-br from-[#240B52] via-[#6D28D9] to-[#EC4899] font-sans text-[11px] font-black tracking-wide text-white shadow-[inset_0_3px_6px_rgba(255,255,255,0.45),0_12px_24px_-6px_rgba(36,11,82,0.55)] disabled:cursor-default disabled:opacity-90"
           >
             <span>{spinning ? "•••" : buttonLabel.slice(0, 9)}</span>
           </button>
