@@ -12,10 +12,14 @@ export const dynamic = "force-dynamic";
 
 export default async function PublicSpinPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ preview?: string }>;
 }) {
   const { slug } = await params;
+  const sp = await searchParams;
+  const isPreview = sp?.preview === "1";
   const found = await getPublicSpinCampaignBySlug(slug);
   if (!found) {
     notFound();
@@ -35,13 +39,21 @@ export default async function PublicSpinPage({
     <PublicSpinExperience
       campaign={{
         slug: config.slug,
+        isPreview: isPreview || availability.status === "DRAFT",
         gameType: config.gameType,
         jellyGoalScore: config.jellyGoalScore,
         jellyDurationSec: config.jellyDurationSec,
         businessName: config.businessName,
         headline: config.headline,
         subtitle: config.subtitle,
+        promotionHeadline: config.promotionHeadline,
         buttonLabel: config.buttonLabel,
+        primaryColor: config.primaryColor,
+        secondaryColor: config.secondaryColor,
+        textColor: config.textColor,
+        logoUrl: config.logoUrl,
+        orderTypes: config.orderTypes,
+        triggerMode: config.triggerMode,
         expiresDays: config.expiresDays,
         oneTimePerPhone: config.oneTimePerPhone,
         cooldownHours: config.cooldownHours,
@@ -50,7 +62,9 @@ export default async function PublicSpinPage({
         ctaLabel: config.ctaLabel,
         ctaUrl: config.ctaUrl,
         formFields: config.formFields,
-        availability,
+        availability: isPreview
+          ? { available: true, status: "LIVE", message: null }
+          : availability,
         slices: config.slices.map((s) => ({
           id: s.id,
           label: s.label,

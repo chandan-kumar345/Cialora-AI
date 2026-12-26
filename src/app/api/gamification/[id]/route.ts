@@ -6,6 +6,9 @@ import {
   GAMIFICATION_CAMPAIGN_TYPE,
   GAMIFICATION_SPIN_ACTION,
   decodeSpinConfig,
+  getRewardRedemptionStatus,
+  getSpinCampaignAvailability,
+  getUpcomingSpecialDates,
   sendGamificationWhatsAppReward,
   type SpinEntryRecord,
 } from "@/lib/gamification";
@@ -14,6 +17,142 @@ import { apiError, apiOk } from "@/lib/security";
 export const runtime = "nodejs";
 
 type RouteParams = { params: Promise<{ id: string }> };
+
+export async function GET(request: NextRequest, context: RouteParams) {
+  return withProtectedRoute(request, async ({ user }) => {
+    const { id } = await context.params;
+    const campaign = await prisma.campaign.findFirst({
+      where: { id, userId: user.id, type: GAMIFICATION_CAMPAIGN_TYPE },
+    });
+    if (!campaign) return apiError("Gamification campaign not found.", 404);
+
+    const config = decodeSpinConfig(campaign.actionsJson, campaign.footerText || "spin");
+    const logs = await prisma.auditLog.findMany({
+      where: {
+        userId: user.id,
+        action: GAMIFICATION_SPIN_ACTION,
+        entityType: "Campaign",
+        entityId: campaign.id,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 1000,
+      select: { id: true, metadataJson: true, createdAt: true },
+    });
+
+    const entries = logs
+      .map((row) => {
+        if (!row.metadataJson) return null;
+        try {
+          const parsed = JSON.parse(row.metadataJson) as Partial<SpinEntryRecord>;
+          const rec: SpinEntryRecord = {
+            entryId: parsed.entryId || row.id,
+            slug: parsed.slug || config.slug,
+            name: parsed.name || "Customer",
+            phone: parsed.phone || "",
+            email: parsed.email ?? null,
+            birthday: parsed.birthday ?? null,
+            anniversary: parsed.anniversary ?? null,
+            familyDetails: parsed.familyDetails ?? null,
+            rewardSliceId: parsed.rewardSliceId || "",
+            rewardLabel: parsed.rewardLabel || "",
+            couponCode: parsed.couponCode || "",
+            isNoPrize: Boolean(parsed.isNoPrize),
+            waStatus:
+              parsed.waStatus === "SENT" || parsed.waStatus === "FAILED"
+                ? parsed.waStatus
+                : "NOT_CONFIGURED",
+            waProvider: parsed.waProvider ?? null,
+            waMessageId: parsed.waMessageId ?? null,
+            waError: parsed.waError ?? null,
+            spunAt: parsed.spunAt || row.createdAt.toISOString(),
+            redeemed: parsed.redeemed === true,
+            redeemedAt: parsed.redeemedAt ?? null,
+            redeemedNote: parsed.redeemedNote ?? null,
+            redeemedBy: parsed.redeemedBy ?? null,
+            gameType: parsed.gameType === "JELLY_POP" ? "JELLY_POP" : "SPIN_WHEEL",
+            gameScore: typeof parsed.gameScore === "number" ? parsed.gameScore : null,
+            gameMaxCombo:
+              typeof parsed.gameMaxCombo === "number" ? parsed.gameMaxCombo : null,
+          };
+          const sliceColor =
+            config.slices.find((s) => s.id === rec.rewardSliceId)?.color ||
+            config.slices.find((s) => s.label === rec.rewardLabel)?.color ||
+            "#7C3AED";
+          const red = getRewardRedemptionStatus(rec, config.expiresDays);
+          return {
+            ...rec,
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            expiresDays: config.expiresDays,
+            sliceColor,
+            redemptionStatus: red.status,
+            expiresAt: red.expiresAt,
+          };
+        } catch {
+          return null;
+        }
+      })
+      .filter((e): e is NonNullable<typeof e> => Boolean(e));
+
+    const uniquePhones = new Set(entries.map((e) => e.phone.replace(/\D/g, "")).filter(Boolean));
+    const stockUsedBySliceId: Record<string, number> = {};
+    for (const e of entries) {
+      if (e.rewardSliceId) {
+        stockUsedBySliceId[e.rewardSliceId] = (stockUsedBySliceId[e.rewardSliceId] || 0) + 1;
+      }
+    }
+    const totalWeight = config.slices.reduce((sum, s) => sum + Math.max(0, s.weight), 0);
+    const sliceBreakdown = config.slices.map((s) => {
+      const won = stockUsedBySliceId[s.id] || 0;
+      const targetPct = totalWeight > 0 ? Math.round((Math.max(0, s.weight) / totalWeight) * 100) : 0;
+      const actualPct = entries.length > 0 ? Math.round((won / entries.length) * 100) : 0;
+      return {
+        id: s.id,
+        label: s.label,
+        color: s.color,
+        isNoPrize: Boolean(s.isNoPrize),
+        stockLimit: s.stockLimit ?? null,
+        won,
+        targetPct,
+        actualPct,
+      };
+    });
+
+    const rewardsWon = entries.filter((e) => !e.isNoPrize).length;
+    const redeemedCount = entries.filter((e) => e.redeemed).length;
+    const availability = getSpinCampaignAvailability(config, entries.length);
+    const upcomingDates = getUpcomingSpecialDates(entries, 30);
+
+    return apiOk({
+      campaign: {
+        id: campaign.id,
+        name: campaign.name,
+        slug: config.slug,
+        status: campaign.status,
+        availabilityStatus: availability.status,
+        leadCount: campaign.leadCount,
+        createdAt: campaign.createdAt.toISOString(),
+        updatedAt: campaign.updatedAt.toISOString(),
+        config,
+        stockUsedBySliceId,
+      },
+      entries,
+      sliceBreakdown,
+      upcomingDates,
+      stats: {
+        totalPlays: entries.length,
+        uniqueCustomers: uniquePhones.size,
+        rewardsWon,
+        redeemedCount,
+        redemptionRate: rewardsWon > 0 ? Math.round((redeemedCount / rewardsWon) * 100) : 0,
+        activeCoupons: entries.filter((e) => e.redemptionStatus === "ACTIVE").length,
+        expiredCoupons: entries.filter((e) => e.redemptionStatus === "EXPIRED").length,
+        waSent: entries.filter((e) => e.waStatus === "SENT").length,
+        waFailed: entries.filter((e) => e.waStatus === "FAILED").length,
+      },
+    });
+  });
+}
 
 const resendSchema = z.object({
   entryId: z.string().trim().min(1).max(80),

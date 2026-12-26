@@ -222,6 +222,7 @@ export default function SpinWheelVisual({
   buttonLabel = "SPIN",
   centerMode = "button",
   brandName,
+  logoUrl,
   pointerPosition = "top",
   winningSliceIndex = null,
   disabled = false,
@@ -240,6 +241,7 @@ export default function SpinWheelVisual({
   /** "button" shows clickable SPIN label; "brand" shows glossy merchant monogram hub */
   centerMode?: "button" | "brand";
   brandName?: string;
+  logoUrl?: string | null;
   /** "top" (classic 12 o'clock) or "left" (Knowwu-style 9 o'clock dart) */
   pointerPosition?: "top" | "left";
   /** Highlights the winning slice gently after spin completes */
@@ -672,14 +674,24 @@ export default function SpinWheelVisual({
             aria-label={spinning ? "Wheel is spinning" : buttonLabel}
             className="jelly-cta-pill jelly-brand-badge absolute top-1/2 left-1/2 z-10 flex h-[21%] min-h-[54px] w-[21%] min-w-[54px] max-h-[72px] max-w-[72px] -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center justify-center rounded-full disabled:cursor-default disabled:opacity-95"
           >
-            <span className="flex h-full w-full flex-col items-center justify-center rounded-full bg-gradient-to-br from-[#240B52] via-[#7C3AED] to-[#EC4899] text-white shadow-inner">
-              <span className="jelly-text-display text-[15px] leading-none tracking-wide sm:text-[17px]">
-                {spinning ? "•••" : initials}
-              </span>
-              {!spinning && (
-                <span className="mt-0.5 font-sans text-[7px] font-black uppercase tracking-[0.12em] text-amber-200">
-                  SPIN
-                </span>
+            <span className="flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#240B52] via-[#7C3AED] to-[#EC4899] text-white shadow-inner">
+              {logoUrl && !spinning ? (
+                <img
+                  src={logoUrl}
+                  alt={brandName || "Brand logo"}
+                  className="h-full w-full bg-white object-cover"
+                />
+              ) : (
+                <>
+                  <span className="jelly-text-display text-[15px] leading-none tracking-wide sm:text-[17px]">
+                    {spinning ? "•••" : initials}
+                  </span>
+                  {!spinning && (
+                    <span className="mt-0.5 font-sans text-[7px] font-black uppercase tracking-[0.12em] text-amber-200">
+                      SPIN
+                    </span>
+                  )}
+                </>
               )}
             </span>
           </button>

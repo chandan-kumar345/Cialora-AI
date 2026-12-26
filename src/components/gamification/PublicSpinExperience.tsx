@@ -41,13 +41,21 @@ import { spinAudio } from "@/lib/spin-audio";
 
 export interface PublicSpinCampaignData {
   slug: string;
+  isPreview?: boolean;
   gameType?: "SPIN_WHEEL" | "JELLY_POP";
   jellyGoalScore?: number;
   jellyDurationSec?: number;
   businessName: string;
   headline: string;
   subtitle: string;
+  promotionHeadline?: string;
   buttonLabel: string;
+  primaryColor?: string;
+  secondaryColor?: string;
+  textColor?: string;
+  logoUrl?: string | null;
+  orderTypes?: Array<"DELIVERY" | "TAKE_AWAY" | "DINE_IN">;
+  triggerMode?: "AFTER_BILL" | "BEFORE_BILL";
   expiresDays: number;
   oneTimePerPhone?: boolean;
   cooldownHours: number;
@@ -63,10 +71,22 @@ export interface PublicSpinCampaignData {
   };
   availability?: {
     available: boolean;
-    status: "LIVE" | "PAUSED" | "SCHEDULED" | "ENDED" | "LIMIT_REACHED";
+    status: "LIVE" | "DRAFT" | "PAUSED" | "SCHEDULED" | "ENDED" | "LIMIT_REACHED";
     message: string | null;
   };
   slices: Array<WheelSliceVisual & { description?: string }>;
+}
+
+interface SavedCustomerProfile {
+  name: string;
+  dialCode: string;
+  phone: string;
+  email: string;
+  birthday: string;
+  anniversary: string;
+  familyMembers: SpinFamilyMember[];
+  familyNote: string;
+  savedAt: string;
 }
 
 interface SpinOutcome {
@@ -124,6 +144,16 @@ function formatExpiryDate(wonAtIso: string, expiresDays: number): string {
 function getWalletStorageKey(slug: string): string {
   return `cielora_spin_wallet_v1:${slug}`;
 }
+
+function getProfileStorageKey(slug: string): string {
+  return `cielora_spin_profile_v1:${slug}`;
+}
+
+const ORDER_TYPE_LABELS: Record<"DELIVERY" | "TAKE_AWAY" | "DINE_IN", string> = {
+  DELIVERY: "Delivery",
+  TAKE_AWAY: "Take Away",
+  DINE_IN: "Dine In",
+};
 
 function SparkleStar({ className = "", delay = "0s" }: { className?: string; delay?: string }) {
   return (
@@ -194,24 +224,111 @@ export default function PublicSpinExperience({
 
   const [walletRewards, setWalletRewards] = useState<SavedWalletReward[]>([]);
   const [walletPulse, setWalletPulse] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(false);
 
   const heroCardRef = useRef<HTMLDivElement | null>(null);
   const walletSectionRef = useRef<HTMLElement | null>(null);
   const sheenRafRef = useRef<number>(0);
 
-  // Hydrate browser-local customer rewards wallet (strictly client-local, no PII exposure)
+  // Hydrate browser-local customer profile & rewards wallet so refreshing
+  // the preview/page never loses entered details or asks for them again.
   useEffect(() => {
     try {
-      const raw = window.localStorage.getItem(getWalletStorageKey(campaign.slug));
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as unknown;
-      if (Array.isArray(parsed)) {
-        setWalletRewards(parsed.slice(0, 12) as SavedWalletReward[]);
+      const rawProfile = window.localStorage.getItem(getProfileStorageKey(campaign.slug));
+      if (rawProfile) {
+        const p = JSON.parse(rawProfile) as Partial<SavedCustomerProfile>;
+        if (typeof p.name === "string" && p.name.trim()) {
+          setName(p.name);
+          setProfileSaved(true);
+        }
+        if (typeof p.dialCode === "string" && p.dialCode) setDialCode(p.dialCode);
+        if (typeof p.phone === "string" && p.phone.trim()) setPhone(p.phone);
+        if (typeof p.email === "string") setEmail(p.email);
+        if (typeof p.birthday === "string") setBirthday(p.birthday);
+        if (typeof p.anniversary === "string") setAnniversary(p.anniversary);
+        if (Array.isArray(p.familyMembers)) setFamilyMembers(p.familyMembers.slice(0, 3));
+        if (typeof p.familyNote === "string") setFamilyNote(p.familyNote);
+      }
+
+      const rawWallet = window.localStorage.getItem(getWalletStorageKey(campaign.slug));
+      if (rawWallet) {
+        const parsed = JSON.parse(rawWallet) as unknown;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const list = parsed.slice(0, 12) as SavedWalletReward[];
+          setWalletRewards(list);
+          // Restore last outcome if still inside the active lock/cooldown window
+          const latest = list[0];
+          const wonMs = Date.parse(latest.wonAt);
+          const cooldownMs = Math.max(0, campaign.cooldownHours) * 3_600_000;
+          const locked =
+            !campaign.isPreview &&
+            Number.isFinite(wonMs) &&
+            (Boolean(campaign.oneTimePerPhone) ||
+              (cooldownMs > 0 && Date.now() - wonMs < cooldownMs));
+          if (locked) {
+            setOutcome({
+              entryId: latest.id,
+              rewardLabel: latest.rewardLabel,
+              rewardDescription: latest.rewardDescription,
+              couponCode: latest.couponCode,
+              isNoPrize: latest.isNoPrize,
+              expiresDays: latest.expiresDays,
+              waStatus: latest.waStatus,
+              sliceColor: latest.sliceColor,
+              wonAt: latest.wonAt,
+            });
+          }
+        }
       }
     } catch {
       // Ignore storage access errors in private browsing
     }
-  }, [campaign.slug]);
+  }, [campaign.slug, campaign.cooldownHours, campaign.oneTimePerPhone, campaign.isPreview]);
+
+  const persistProfile = useCallback(
+    (override?: Partial<SavedCustomerProfile>) => {
+      const payload: SavedCustomerProfile = {
+        name: (override?.name ?? name).trim(),
+        dialCode: override?.dialCode ?? dialCode,
+        phone: (override?.phone ?? phone).trim(),
+        email: (override?.email ?? email).trim(),
+        birthday: override?.birthday ?? birthday,
+        anniversary: override?.anniversary ?? anniversary,
+        familyMembers: override?.familyMembers ?? familyMembers,
+        familyNote: (override?.familyNote ?? familyNote).trim(),
+        savedAt: new Date().toISOString(),
+      };
+      if (payload.name.length >= 2 && payload.phone.replace(/\D/g, "").length >= 7) {
+        setProfileSaved(true);
+        try {
+          window.localStorage.setItem(
+            getProfileStorageKey(campaign.slug),
+            JSON.stringify(payload)
+          );
+        } catch {
+          // Ignore quota/storage errors
+        }
+      }
+    },
+    [campaign.slug, name, dialCode, phone, email, birthday, anniversary, familyMembers, familyNote]
+  );
+
+  const clearSavedProfile = () => {
+    setProfileSaved(false);
+    setName("");
+    setPhone("");
+    setEmail("");
+    setBirthday("");
+    setAnniversary("");
+    setFamilyMembers([]);
+    setFamilyNote("");
+    try {
+      window.localStorage.removeItem(getProfileStorageKey(campaign.slug));
+    } catch {
+      // Ignore
+    }
+    setShowDetailsModal(true);
+  };
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -318,15 +435,100 @@ export default function PublicSpinExperience({
     window.setTimeout(() => setWalletPulse(false), 900);
   };
 
+  const runDirectSpin = async () => {
+    if (spinning || jellyActive || requesting) return;
+    if (outcome && !campaign.isPreview) {
+      setShowResultModal(true);
+      return;
+    }
+    if (soundOn) spinAudio.unlock();
+
+    // Preview mode allows instant visual spins without polluting live leads
+    if (campaign.isPreview) {
+      const idx = Math.floor(Math.random() * Math.max(2, campaign.slices.length));
+      const slice = campaign.slices[idx] || campaign.slices[0];
+      const sliceAngle = 360 / Math.max(2, campaign.slices.length);
+      const targetCenterDeg = idx * sliceAngle + sliceAngle / 2;
+      const jitter = (Math.random() - 0.5) * Math.min(10, sliceAngle * 0.28);
+      pendingOutcomeRef.current = {
+        entryId: `preview_${Date.now()}`,
+        sliceIndex: idx,
+        rewardLabel: slice.label,
+        rewardDescription: slice.description || "Preview mode reward",
+        couponCode: slice.isNoPrize ? "TRY-AGAIN" : "PREVIEW-100",
+        isNoPrize: Boolean(slice.isNoPrize),
+        expiresDays: campaign.expiresDays,
+        waStatus: "NOT_CONFIGURED",
+        sliceColor: slice.color,
+      };
+      setWinningSliceIndex(null);
+      setSpinning(true);
+      if (soundOnRef.current) spinAudio.playSpinStart();
+      setRotationDeg((prev) => prev + 360 * 6 + (360 - targetCenterDeg - (prev % 360)) + jitter);
+      setSpinId((prev) => prev + 1);
+      return;
+    }
+
+    if (isJellyGame) {
+      if (soundOnRef.current) spinAudio.playSpinStart();
+      setJellyActive(true);
+      return;
+    }
+
+    setRequesting(true);
+    setStageError(null);
+    try {
+      const { ok, data } = await submitRewardRequest();
+      if (!ok) {
+        setRequesting(false);
+        setStageError(data.error || "Could not complete spin. Please check your details.");
+        return;
+      }
+      const sliceCount = Math.max(2, campaign.slices.length);
+      const sliceAngle = 360 / sliceCount;
+      const targetCenterDeg = data.sliceIndex * sliceAngle + sliceAngle / 2;
+      const jitter = (Math.random() - 0.5) * Math.min(10, sliceAngle * 0.28);
+      const finalRotation = 360 * 7 + (360 - targetCenterDeg) + jitter;
+      const landedSlice = campaign.slices[data.sliceIndex];
+
+      pendingOutcomeRef.current = {
+        entryId: data.entryId,
+        sliceIndex: data.sliceIndex,
+        rewardLabel: data.rewardLabel,
+        rewardDescription: data.rewardDescription || "",
+        couponCode: data.couponCode,
+        isNoPrize: Boolean(data.isNoPrize),
+        expiresDays: data.expiresDays || campaign.expiresDays,
+        waStatus: data.waStatus || "NOT_CONFIGURED",
+        sliceColor: landedSlice?.color || "#7C3AED",
+      };
+
+      setWinningSliceIndex(null);
+      setRequesting(false);
+      setSpinning(true);
+      if (soundOnRef.current) spinAudio.playSpinStart();
+      setRotationDeg(finalRotation);
+      setSpinId((prev) => prev + 1);
+    } catch {
+      setRequesting(false);
+      setStageError("Network error. Please try spinning again.");
+    }
+  };
+
   const openDetailsOrResult = () => {
     if (!isAvailable || spinning || jellyActive || requesting) return;
-    if (outcome) {
+    if (outcome && !campaign.isPreview) {
       setShowResultModal(true);
       return;
     }
     setError(null);
     setStageError(null);
     if (soundOn) spinAudio.unlock();
+    // Skip re-asking details if already saved on this device (or preview mode)!
+    if (campaign.isPreview || (profileSaved && name.trim().length >= 2 && phone.replace(/\D/g, "").length >= 7)) {
+      void runDirectSpin();
+      return;
+    }
     setShowDetailsModal(true);
   };
 
@@ -339,18 +541,20 @@ export default function PublicSpinExperience({
         setWinningSliceIndex(landedIndex);
       }
       setShowResultModal(true);
-      persistWalletReward({
-        id: enriched.entryId || `${Date.now()}`,
-        rewardLabel: enriched.rewardLabel,
-        rewardDescription: enriched.rewardDescription,
-        couponCode: enriched.couponCode,
-        isNoPrize: enriched.isNoPrize,
-        expiresDays: enriched.expiresDays,
-        waStatus: enriched.waStatus,
-        sliceColor: enriched.sliceColor || "#7C3AED",
-        wonAt,
-        playerName: name.trim() || "Winner",
-      });
+      if (!campaign.isPreview) {
+        persistWalletReward({
+          id: enriched.entryId || `${Date.now()}`,
+          rewardLabel: enriched.rewardLabel,
+          rewardDescription: enriched.rewardDescription,
+          couponCode: enriched.couponCode,
+          isNoPrize: enriched.isNoPrize,
+          expiresDays: enriched.expiresDays,
+          waStatus: enriched.waStatus,
+          sliceColor: enriched.sliceColor || "#7C3AED",
+          wonAt,
+          playerName: name.trim() || "Winner",
+        });
+      }
       if (enriched.isNoPrize) {
         if (soundOnRef.current) spinAudio.playNoPrizeTone();
       } else {
@@ -359,7 +563,7 @@ export default function PublicSpinExperience({
         window.setTimeout(() => setShowConfetti(false), 3100);
       }
     },
-    [name, persistWalletReward]
+    [name, persistWalletReward, campaign.isPreview]
   );
 
   const handleSpinComplete = useCallback(() => {
@@ -442,6 +646,26 @@ export default function PublicSpinExperience({
   const handleJellyComplete = useCallback(
     async (result: { score: number; maxCombo: number; hitGoal: boolean }) => {
       setJellyActive(false);
+      if (campaign.isPreview) {
+        const idx = Math.floor(Math.random() * Math.max(1, campaign.slices.length));
+        const s = campaign.slices[idx] || campaign.slices[0];
+        revealOutcome(
+          {
+            entryId: `preview_${Date.now()}`,
+            rewardLabel: s.label,
+            rewardDescription: s.description || "Preview mode reward",
+            couponCode: s.isNoPrize ? "TRY-AGAIN" : "PREVIEW-100",
+            isNoPrize: Boolean(s.isNoPrize),
+            expiresDays: campaign.expiresDays,
+            waStatus: "NOT_CONFIGURED",
+            sliceColor: s.color || "#7C3AED",
+            gameScore: result.score,
+            gameMaxCombo: result.maxCombo,
+          },
+          idx
+        );
+        return;
+      }
       setRequesting(true);
       setStageError(null);
       try {
@@ -508,6 +732,9 @@ export default function PublicSpinExperience({
     if (soundOn) {
       spinAudio.unlock();
     }
+
+    // Persist profile locally immediately so refreshing never asks for details again
+    persistProfile();
 
     if (isJellyGame) {
       setShowDetailsModal(false);
@@ -606,6 +833,10 @@ export default function PublicSpinExperience({
   );
   const firstName = name.trim().split(/\s+/)[0] || "";
   const walletCount = walletRewards.filter((r) => !r.isNoPrize).length;
+  const heroPrimary = campaign.primaryColor || "#e43f84";
+  const heroSecondary = campaign.secondaryColor || "#ff7f50";
+  const heroTextColor = campaign.textColor || "#ffffff";
+  const orderTypeList = (campaign.orderTypes ?? []).filter((o) => o in ORDER_TYPE_LABELS);
 
   return (
     <div
@@ -805,7 +1036,7 @@ export default function PublicSpinExperience({
                   onClick={openDetailsOrResult}
                   className="cielora-gradient-btn jelly-cta-pill jelly-btn-shimmer relative flex w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-full px-6 py-4 font-sans text-[15.5px] font-extrabold tracking-wide text-white shadow-xl disabled:opacity-70"
                 >
-                  {outcome ? (
+                  {outcome && !campaign.isPreview ? (
                     <>
                       <Ticket className="h-5 w-5" />
                       <span>View My Reward</span>
@@ -820,6 +1051,11 @@ export default function PublicSpinExperience({
                       <Sparkles className="h-5 w-5" />
                       <span>Spinning Wheel...</span>
                     </>
+                  ) : profileSaved && !campaign.isPreview ? (
+                    <>
+                      <Sparkles className="h-5 w-5" />
+                      <span>{isJellyGame ? "Play Now" : "Spin Now"}</span>
+                    </>
                   ) : (
                     <>
                       <Sparkles className="h-5 w-5" />
@@ -827,18 +1063,45 @@ export default function PublicSpinExperience({
                     </>
                   )}
                 </button>
+
+                {profileSaved && !campaign.isPreview && (
+                  <div className="flex items-center justify-between gap-2 rounded-2xl bg-violet-50/75 px-3.5 py-2 text-[11.5px] font-semibold text-violet-900">
+                    <span className="truncate">
+                      Saved details for <strong>{firstName}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={clearSavedProfile}
+                      className="shrink-0 cursor-pointer font-extrabold text-pink-600 underline-offset-2 hover:underline"
+                    >
+                      Edit / Switch
+                    </button>
+                  </div>
+                )}
               </section>
 
-              {/* Hero Jelly Morphism Spin & Win Card */}
+              {/* Hero Jelly Morphism Spin & Win Card (uses campaign colors & logo) */}
               <section
                 ref={heroCardRef}
                 onPointerMove={handleHeroPointerMove}
                 onPointerLeave={handleHeroPointerLeave}
-                style={{ "--je-delay": "70ms" } as React.CSSProperties}
-                className="jelly-card-enter jelly-spin-hero-card flex flex-col items-center px-3 py-6 text-center text-white sm:px-7 sm:py-8 lg:col-span-7"
+                style={
+                  {
+                    "--je-delay": "70ms",
+                    background: `radial-gradient(ellipse 75% 42% at 18% 0%, rgba(255,255,255,0.48) 0%, rgba(255,255,255,0) 64%), linear-gradient(148deg, ${heroPrimary} 0%, ${heroPrimary} 26%, ${heroSecondary} 100%)`,
+                    color: heroTextColor,
+                  } as React.CSSProperties
+                }
+                className="jelly-card-enter jelly-spin-hero-card flex flex-col items-center px-3 py-6 text-center sm:px-7 sm:py-8 lg:col-span-7"
               >
                 {/* Pointer-tracking glossy sheen (CSS vars only) */}
                 <div aria-hidden="true" className="jelly-hero-stage-sheen" />
+
+                {campaign.isPreview && (
+                  <span className="relative z-10 mb-3 inline-flex items-center gap-1.5 rounded-full border border-white/60 bg-white/25 px-3 py-1 text-[10.5px] font-extrabold uppercase tracking-wider text-white backdrop-blur-sm">
+                    Preview Mode · Visual Spin Only
+                  </span>
+                )}
 
                 {/* Merchant Circular Emblem Flanked by Twinkling 4-Point Sparkles */}
                 <div className="relative z-10 flex items-center justify-center">
@@ -854,21 +1117,32 @@ export default function PublicSpinExperience({
                     className="absolute -bottom-1 -left-7 h-3.5 w-3.5 text-pink-100/90"
                     delay="0.7s"
                   />
-                  <div className="jelly-brand-badge flex h-22 w-22 items-center justify-center rounded-full">
-                    <div className="flex h-full w-full items-center justify-center rounded-full bg-gradient-to-br from-[#240B52] via-[#7C3AED] to-[#EC4899] text-white">
-                      <span className="jelly-text-display text-[28px] tracking-wide">
-                        {brandInitials}
-                      </span>
-                    </div>
+                  <div className="jelly-brand-badge flex h-22 w-22 items-center justify-center overflow-hidden rounded-full">
+                    {campaign.logoUrl ? (
+                      <img
+                        src={campaign.logoUrl}
+                        alt={campaign.businessName}
+                        className="h-full w-full bg-white object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center rounded-full bg-gradient-to-br from-[#240B52] via-[#7C3AED] to-[#EC4899] text-white">
+                        <span className="jelly-text-display text-[28px] tracking-wide">
+                          {brandInitials}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
                 {/* Headline & Subtitle */}
                 <div className="relative z-10 mt-4 max-w-md space-y-1.5 px-2">
-                  <h1 className="jelly-text-display text-[28px] leading-[1.12] text-white drop-shadow-[0_3px_10px_rgba(36,11,82,0.28)] sm:text-[34px]">
+                  <h1
+                    className="jelly-text-display text-[28px] leading-[1.12] drop-shadow-[0_3px_10px_rgba(36,11,82,0.28)] sm:text-[34px]"
+                    style={{ color: heroTextColor }}
+                  >
                     {campaign.headline}
                   </h1>
-                  <p className="text-[14px] leading-relaxed font-medium text-white/92">
+                  <p className="text-[14px] leading-relaxed font-medium opacity-95">
                     {campaign.subtitle}
                   </p>
                 </div>
@@ -898,6 +1172,7 @@ export default function PublicSpinExperience({
                       buttonLabel={outcome ? "WON!" : campaign.buttonLabel}
                       centerMode="brand"
                       brandName={campaign.businessName}
+                      logoUrl={campaign.logoUrl}
                       pointerPosition="left"
                       winningSliceIndex={winningSliceIndex}
                       onSpinClick={openDetailsOrResult}
@@ -912,6 +1187,7 @@ export default function PublicSpinExperience({
                     disabled={spinning || jellyActive || requesting}
                     onClick={openDetailsOrResult}
                     className="jelly-spin-white-cta jelly-pill-sans jelly-btn-shimmer mt-7 inline-flex w-full max-w-[316px] cursor-pointer items-center justify-center gap-2 rounded-full px-7 py-4 text-[15.5px] font-black uppercase tracking-wider disabled:cursor-default disabled:opacity-80"
+                    style={{ color: heroPrimary }}
                   >
                     {requesting ? (
                       <>
@@ -920,7 +1196,7 @@ export default function PublicSpinExperience({
                       </>
                     ) : spinning ? (
                       <>
-                        <Sparkles className="h-4.5 w-4.5 text-pink-500" />
+                        <Sparkles className="h-4.5 w-4.5" />
                         <span>Spinning...</span>
                       </>
                     ) : jellyActive ? (
@@ -928,20 +1204,18 @@ export default function PublicSpinExperience({
                         <Zap className="h-4.5 w-4.5 text-amber-500" />
                         <span>Pop the Jellies!</span>
                       </>
-                    ) : outcome ? (
+                    ) : outcome && !campaign.isPreview ? (
                       <>
                         <Ticket className="h-4.5 w-4.5 text-emerald-600" />
                         <span>View Reward · {outcome.couponCode}</span>
                       </>
                     ) : (
-                      <span>
-                        {campaign.buttonLabel || "Spin the Wheel"}
-                      </span>
+                      <span>{campaign.buttonLabel || "Spin the Wheel"}</span>
                     )}
                   </button>
 
                   {/* Dynamic Bonus Status Caption */}
-                  <p className="mt-3.5 text-[13.5px] font-bold text-white/95 drop-shadow-[0_1px_4px_rgba(36,11,82,0.28)]">
+                  <p className="mt-3.5 text-[13.5px] font-bold drop-shadow-[0_1px_4px_rgba(36,11,82,0.28)]">
                     {outcome
                       ? outcome.isNoPrize
                         ? "Thanks for playing — see you next time!"
@@ -950,7 +1224,7 @@ export default function PublicSpinExperience({
                         ? `Good luck${firstName ? `, ${firstName}` : ""} — watch the pointer!`
                         : jellyActive
                           ? `Pop fast${firstName ? `, ${firstName}` : ""} to hit ${jellyGoal} pts!`
-                          : "Surprise Bonus Unlocked — Spin Away!"}
+                          : campaign.promotionHeadline || "Surprise Bonus Unlocked — Spin Away!"}
                   </p>
                 </div>
 
@@ -960,6 +1234,18 @@ export default function PublicSpinExperience({
                     Terms &amp; Conditions:
                   </p>
                   <ul className="mt-2 space-y-1.5 text-[12.5px] leading-snug text-white/92">
+                    {orderTypeList.length > 0 && (
+                      <li className="flex items-start gap-2">
+                        <span
+                          aria-hidden="true"
+                          className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-200"
+                        />
+                        <span>
+                          Valid for selected order types:{" "}
+                          {orderTypeList.map((o) => ORDER_TYPE_LABELS[o]).join(", ")}.
+                        </span>
+                      </li>
+                    )}
                     {termsBullets.map((item, i) => (
                       <li key={i} className="flex items-start gap-2">
                         <span

@@ -89,7 +89,14 @@ export async function GET(_request: NextRequest, context: RouteParams) {
     businessName: config.businessName,
     headline: config.headline,
     subtitle: config.subtitle,
+    promotionHeadline: config.promotionHeadline,
     buttonLabel: config.buttonLabel,
+    primaryColor: config.primaryColor,
+    secondaryColor: config.secondaryColor,
+    textColor: config.textColor,
+    logoUrl: config.logoUrl,
+    orderTypes: config.orderTypes,
+    triggerMode: config.triggerMode,
     expiresDays: config.expiresDays,
     oneTimePerPhone: config.oneTimePerPhone,
     cooldownHours: config.cooldownHours,
@@ -172,6 +179,11 @@ export async function POST(request: NextRequest, context: RouteParams) {
   const cooldownMs = config.cooldownHours * 60 * 60 * 1000;
   const nowMs = Date.now();
   const phoneDigits = normalizedPhone.replace(/\D/g, "");
+  const startOfTodayMs = new Date(
+    new Date(nowMs).setUTCHours(0, 0, 0, 0)
+  ).getTime();
+  let phoneWinCount = 0;
+  let phoneWinsTodayCount = 0;
 
   for (const row of existingLogs) {
     if (!row.metadataJson) continue;
@@ -182,9 +194,35 @@ export async function POST(request: NextRequest, context: RouteParams) {
           (usedCountsBySliceId[e.rewardSliceId] || 0) + 1;
       }
       if (e.phone && e.phone.replace(/\D/g, "") === phoneDigits) {
+        if (!e.isNoPrize) {
+          phoneWinCount += 1;
+          if (row.createdAt.getTime() >= startOfTodayMs) {
+            phoneWinsTodayCount += 1;
+          }
+        }
         if (config.oneTimePerPhone) {
           return apiError(
             `You already claimed your spin with ${normalizedPhone}! Your reward was "${e.rewardLabel}" (${e.couponCode}).`,
+            409
+          );
+        }
+        if (
+          typeof config.maxWinsPerDay === "number" &&
+          config.maxWinsPerDay > 0 &&
+          phoneWinsTodayCount >= config.maxWinsPerDay
+        ) {
+          return apiError(
+            `Daily win limit (${config.maxWinsPerDay}) reached for ${normalizedPhone}. Come back tomorrow!`,
+            409
+          );
+        }
+        if (
+          typeof config.maxClaimsPerCustomer === "number" &&
+          config.maxClaimsPerCustomer > 0 &&
+          phoneWinCount >= config.maxClaimsPerCustomer
+        ) {
+          return apiError(
+            `You reached the maximum reward limit (${config.maxClaimsPerCustomer}) for ${normalizedPhone}.`,
             409
           );
         }
