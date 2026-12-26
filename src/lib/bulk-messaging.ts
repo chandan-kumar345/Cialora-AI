@@ -516,6 +516,9 @@ export async function resolveUserChannelAvailability(
   const tw = byProvider.get("TWILIO_SMS");
   const twCreds = parseTwilioCreds(readEncryptedJson(tw?.encryptedConfig ?? null));
   const sg = byProvider.get("SENDGRID_SMTP");
+  const emailCredsParsed = sg
+    ? parseEmailCredentials(readEncryptedJson(sg.encryptedConfig ?? null))
+    : null;
   const sgCreds = parseSendgridCreds(readEncryptedJson(sg?.encryptedConfig ?? null));
 
   return {
@@ -546,9 +549,9 @@ export async function resolveUserChannelAvailability(
       fromPhone: twCreds.fromPhone,
     },
     emailSendgrid: {
-      connected: Boolean(sg && sgCreds.apiKey),
+      connected: Boolean(sg && (emailCredsParsed || sgCreds.apiKey)),
       displayName: sg?.displayName ?? null,
-      fromEmail: sgCreds.fromEmail,
+      fromEmail: emailCredsParsed?.fromEmail ?? sgCreds.fromEmail,
     },
   };
 }

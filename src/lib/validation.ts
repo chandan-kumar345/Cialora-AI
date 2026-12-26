@@ -768,10 +768,14 @@ export const integrationUpsertSchema = z.object({
   webhookUrl: optionalSafeUrlSchema,
   loginCustomerId: z.string().trim().max(40).optional(),
   oauthAccessToken: z.string().trim().max(2000).optional(),
-  providerType: z.enum(["SENDGRID", "RESEND", "BREVO"]).optional(),
+  providerType: z.enum(["SMTP", "SENDGRID", "RESEND", "BREVO"]).optional(),
   fromEmail: z.string().trim().email("Enter a valid sender email address.").max(254).optional().or(z.literal("")),
   fromName: z.string().trim().max(120).optional(),
   replyTo: z.string().trim().email("Enter a valid reply-to email address.").max(254).optional().or(z.literal("")),
+  smtpHost: z.string().trim().max(253).optional(),
+  smtpPort: z.number().int().min(1).max(65535).optional(),
+  smtpSecure: z.boolean().optional(),
+  smtpUser: z.string().trim().max(254).optional(),
 });
 
 export const profileUpdateSchema = z.object({

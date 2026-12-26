@@ -40,8 +40,8 @@ const PROVIDER_CATALOG: Record<
     category: "Paid Ads",
   },
   SENDGRID_SMTP: {
-    name: "SendGrid / SMTP",
-    description: "High-deliverability transactional and marketing email delivery.",
+    name: "Email (Gmail / SMTP / API)",
+    description: "Connect your own email ID (Gmail, Outlook, Zoho, Hostinger SMTP) or SendGrid / Resend / Brevo to send emails and campaigns.",
     category: "Email",
   },
   TWILIO_SMS: {

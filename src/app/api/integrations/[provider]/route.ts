@@ -7,6 +7,7 @@ import {
   writeAuditLog,
 } from "@/lib/auth";
 import { apiError, apiOk } from "@/lib/security";
+import { isSafeSmtpHost } from "@/lib/email-provider";
 import {
   INTEGRATION_PROVIDERS,
   integrationUpsertSchema,
@@ -31,6 +32,15 @@ export async function PUT(request: NextRequest, context: RouteParams) {
     const body = await request.json();
     const data = integrationUpsertSchema.parse(body);
 
+    if (data.providerType === "SMTP" || data.smtpHost) {
+      if (!data.smtpHost || !isSafeSmtpHost(data.smtpHost)) {
+        return apiError(
+          "Enter a valid public SMTP server hostname (e.g., smtp.gmail.com, smtp.office365.com, smtp.zoho.com).",
+          400
+        );
+      }
+    }
+
     const secretPayload = JSON.stringify({
       apiKey: data.apiKey,
       accountId: data.accountId ?? null,
@@ -41,6 +51,10 @@ export async function PUT(request: NextRequest, context: RouteParams) {
       ...(data.fromEmail ? { fromEmail: data.fromEmail } : {}),
       ...(data.fromName ? { fromName: data.fromName } : {}),
       ...(data.replyTo ? { replyTo: data.replyTo } : {}),
+      ...(data.smtpHost ? { smtpHost: data.smtpHost.trim().toLowerCase() } : {}),
+      ...(data.smtpPort ? { smtpPort: data.smtpPort } : {}),
+      ...(typeof data.smtpSecure === "boolean" ? { smtpSecure: data.smtpSecure } : {}),
+      ...(data.smtpUser ? { smtpUser: data.smtpUser.trim() } : {}),
     });
 
     const encryptedConfig = encryptSecret(secretPayload);

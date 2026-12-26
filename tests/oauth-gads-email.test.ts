@@ -7,8 +7,10 @@ import { SESSION_COOKIE_NAME } from "../src/lib/auth";
 import { encryptSecret } from "../src/lib/crypto";
 import {
   detectEmailProvider,
+  isSafeSmtpHost,
   parseEmailCredentials,
   sendEmailViaProvider,
+  setSmtpSenderForTests,
 } from "../src/lib/email-provider";
 import { GET as providersRoute } from "../src/app/api/auth/providers/route";
 import { GET as linkedinStartRoute } from "../src/app/api/auth/linkedin/route";
@@ -58,6 +60,7 @@ describe("LinkedIn OAuth, Google Ads OAuth & Multi-Provider Email Setup", () => 
   const prevFetch = globalThis.fetch;
 
   after(async () => {
+    setSmtpSenderForTests(undefined);
     globalThis.fetch = prevFetch;
     for (const [k, v] of Object.entries(prevEnv)) {
       if (v === undefined) delete process.env[k];
@@ -287,5 +290,103 @@ describe("LinkedIn OAuth, Google Ads OAuth & Multi-Provider Email Setup", () => 
     assert.ok(calledUrls.some((u) => u.includes("api.resend.com")));
     assert.ok(calledUrls.some((u) => u.includes("api.brevo.com")));
     assert.ok(calledUrls.some((u) => u.includes("api.sendgrid.com")));
+  });
+
+  it("supports direct user SMTP email IDs (Gmail/Outlook/Zoho/Custom) and blocks SSRF hosts", async () => {
+    assert.equal(isSafeSmtpHost("smtp.gmail.com"), true);
+    assert.equal(isSafeSmtpHost("smtp.office365.com"), true);
+    assert.equal(isSafeSmtpHost("localhost"), false);
+    assert.equal(isSafeSmtpHost("127.0.0.1"), false);
+    assert.equal(isSafeSmtpHost("192.168.1.1"), false);
+    assert.equal(isSafeSmtpHost("169.254.169.254"), false);
+
+    assert.equal(detectEmailProvider("abcd efgh ijkl mnop", null, "smtp.gmail.com"), "SMTP");
+
+    const smtpCreds = parseEmailCredentials(
+      {
+        providerType: "SMTP",
+        smtpHost: "smtp.gmail.com",
+        smtpPort: 465,
+        smtpSecure: true,
+        smtpUser: "owner@gmail.com",
+        fromEmail: "owner@gmail.com",
+        fromName: "Owner Brand",
+        apiKey: "app_password_16ch",
+      },
+      {}
+    );
+    assert.equal(smtpCreds?.provider, "SMTP");
+    assert.equal(smtpCreds?.smtpHost, "smtp.gmail.com");
+    assert.equal(smtpCreds?.fromEmail, "owner@gmail.com");
+
+    const captured: Array<{ from?: unknown; to?: unknown; subject?: unknown; text?: unknown }> = [];
+    setSmtpSenderForTests(async (_creds, mailOptions) => {
+      captured.push({
+        from: mailOptions.from,
+        to: mailOptions.to,
+        subject: mailOptions.subject,
+        text: mailOptions.text,
+      });
+      return { messageId: "<smtp-msg-1@gmail.com>" };
+    });
+
+    await prisma.integrationConnection.upsert({
+      where: { userId_provider: { userId, provider: "SENDGRID_SMTP" } },
+      update: {
+        displayName: "owner@gmail.com",
+        providerAccountId: "owner@gmail.com",
+        status: "CONNECTED",
+        encryptedConfig: encryptSecret(
+          JSON.stringify({
+            providerType: "SMTP",
+            smtpHost: "smtp.gmail.com",
+            smtpPort: 465,
+            smtpSecure: true,
+            smtpUser: "owner@gmail.com",
+            fromEmail: "owner@gmail.com",
+            fromName: "Owner Brand",
+            apiKey: "app_password_16ch",
+          })
+        ),
+      },
+      create: {
+        userId,
+        provider: "SENDGRID_SMTP",
+        displayName: "owner@gmail.com",
+        providerAccountId: "owner@gmail.com",
+        status: "CONNECTED",
+        encryptedConfig: encryptSecret(
+          JSON.stringify({
+            providerType: "SMTP",
+            smtpHost: "smtp.gmail.com",
+            smtpPort: 465,
+            smtpSecure: true,
+            smtpUser: "owner@gmail.com",
+            fromEmail: "owner@gmail.com",
+            fromName: "Owner Brand",
+            apiKey: "app_password_16ch",
+          })
+        ),
+      },
+    });
+
+    const directRes = await emailTestRoute(
+      makeReq("http://localhost:3000/api/integrations/email/test", {
+        method: "POST",
+        cookie,
+        body: {
+          toEmail: "recipient@example.com",
+          subject: "Hello from my Gmail",
+          message: "Sending directly from my connected email ID!",
+        },
+      })
+    );
+    assert.equal(directRes.status, 200);
+    const json = await directRes.json();
+    assert.equal(json.provider, "SMTP");
+    assert.equal(json.fromEmail, "owner@gmail.com");
+    assert.equal(json.toEmail, "recipient@example.com");
+    assert.equal(captured[0]?.subject, "Hello from my Gmail");
+    assert.ok(String(captured[0]?.from).includes("owner@gmail.com"));
   });
 });

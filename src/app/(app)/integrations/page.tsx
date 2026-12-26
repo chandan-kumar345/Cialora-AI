@@ -140,11 +140,11 @@ const PROVIDER_META: Record<string, ProviderMeta> = {
   },
   LINKEDIN: {
     group: "social",
-    methodLabel: "OAuth / Token",
+    methodLabel: "LinkedIn OAuth",
     methodTone: "oauth",
     highlights: ["Publish B2B posts, articles & images", "1-click OpenID + w_member_social OAuth"],
-    setupHint: "Use Continue with LinkedIn for instant OAuth setup, or paste an access token with w_member_social / w_organization_social scope.",
-    labelPlaceholder: "LinkedIn Profile / Company Page",
+    setupHint: "Click Continue with LinkedIn to authorize publishing and connect your account automatically.",
+    labelPlaceholder: "LinkedIn Profile",
     keyLabel: "LinkedIn OAuth Access Token",
     keyPlaceholder: "AQV...",
     accountLabel: "Author URN or Page ID (optional)",
@@ -210,15 +210,15 @@ const PROVIDER_META: Record<string, ProviderMeta> = {
   },
   SENDGRID_SMTP: {
     group: "dev",
-    methodLabel: "API Key",
+    methodLabel: "Email ID / SMTP / API",
     methodTone: "key",
-    highlights: ["SendGrid, Resend & Brevo supported", "Send test emails & bulk campaigns"],
-    setupHint: "Choose SendGrid (SG.), Resend (re_), or Brevo (xkeysib-), save your verified sender email, and run Send Test Email.",
-    labelPlaceholder: "Primary Email Provider",
-    keyLabel: "Provider API Key",
-    keyPlaceholder: "SG.xxxx / re_xxxx / xkeysib-xxxx",
-    accountLabel: "Verified Sender Email (From)",
-    accountPlaceholder: "hello@yourcompany.com",
+    highlights: ["Send from your Gmail, Outlook, Zoho or domain email", "Also supports SendGrid, Resend & Brevo"],
+    setupHint: "Connect your own email ID with SMTP + App Password, or use a SendGrid / Resend / Brevo API key.",
+    labelPlaceholder: "My Business Email",
+    keyLabel: "Provider API Key / App Password",
+    keyPlaceholder: "App Password or API Key",
+    accountLabel: "Your Email ID (From)",
+    accountPlaceholder: "you@gmail.com or hello@yourbrand.com",
     accountOptional: false,
     ctaLabel: "Connect Email",
   },
@@ -444,10 +444,16 @@ export default function IntegrationsPage() {
   const [webhookUrl, setWebhookUrl] = useState("");
   const [loginCustomerId, setLoginCustomerId] = useState("");
   const [oauthAccessTokenInput, setOauthAccessTokenInput] = useState("");
-  const [emailProviderType, setEmailProviderType] = useState<"SENDGRID" | "RESEND" | "BREVO">("SENDGRID");
+  const [emailProviderType, setEmailProviderType] = useState<"SMTP" | "SENDGRID" | "RESEND" | "BREVO">("SMTP");
+  const [smtpHost, setSmtpHost] = useState("smtp.gmail.com");
+  const [smtpPort, setSmtpPort] = useState("465");
+  const [smtpSecure, setSmtpSecure] = useState(true);
+  const [smtpUser, setSmtpUser] = useState("");
   const [emailFromName, setEmailFromName] = useState("");
   const [emailReplyTo, setEmailReplyTo] = useState("");
   const [testEmailTo, setTestEmailTo] = useState("");
+  const [testEmailSubject, setTestEmailSubject] = useState("");
+  const [testEmailBody, setTestEmailBody] = useState("");
   const [testEmailBusy, setTestEmailBusy] = useState(false);
   const [testEmailStatus, setTestEmailStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -885,10 +891,20 @@ export default function IntegrationsPage() {
     setWebhookUrl("");
     setLoginCustomerId("");
     setOauthAccessTokenInput("");
-    setEmailProviderType("SENDGRID");
-    setEmailFromName(user.workspaceName || "");
+    setEmailProviderType("SMTP");
+    setSmtpHost("smtp.gmail.com");
+    setSmtpPort("465");
+    setSmtpSecure(true);
+    setSmtpUser(user.email || "");
+    if (item.provider === "SENDGRID_SMTP") {
+      setAccountId(user.email || "");
+      setDisplayName(item.status === "CONNECTED" ? item.displayName : user.email || "My Email ID");
+    }
+    setEmailFromName(user.fullName || user.workspaceName || "");
     setEmailReplyTo("");
-    setTestEmailTo(user.email || "");
+    setTestEmailTo("");
+    setTestEmailSubject("");
+    setTestEmailBody("");
     setTestEmailStatus(null);
     setError(null);
   };
@@ -1015,6 +1031,14 @@ export default function IntegrationsPage() {
                 fromEmail: accountId.trim() || undefined,
                 fromName: emailFromName.trim() || undefined,
                 replyTo: emailReplyTo.trim() || undefined,
+                ...(emailProviderType === "SMTP"
+                  ? {
+                      smtpHost: smtpHost.trim().toLowerCase(),
+                      smtpPort: Number(smtpPort) || 465,
+                      smtpSecure,
+                      smtpUser: (smtpUser.trim() || accountId.trim()) || undefined,
+                    }
+                  : {}),
               }
             : {}),
         }),
@@ -2545,11 +2569,11 @@ export default function IntegrationsPage() {
               </div>
             )}
 
-            {/* Recommended OAuth shortcut for LinkedIn */}
+            {/* OAuth-only connection for LinkedIn */}
             {selected.provider === "LINKEDIN" && (
               <div className="mt-4 rounded-2xl border border-[#0A66C2]/25 bg-sky-50/60 p-4">
                 <div className="text-xs font-bold text-slate-900">
-                  Recommended · 1-Click LinkedIn OAuth
+                  Connect with LinkedIn OAuth
                 </div>
                 <p className="mt-0.5 text-[11px] text-slate-600">
                   Authorizes OpenID profile + <code className="font-mono">w_member_social</code> publishing and stores your author URN automatically.
@@ -2561,6 +2585,15 @@ export default function IntegrationsPage() {
                   <span>Continue with LinkedIn</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </a>
+                <div className="mt-3 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setSelected(null)}
+                    className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    Close
+                  </button>
+                </div>
               </div>
             )}
 
@@ -2583,18 +2616,17 @@ export default function IntegrationsPage() {
               </div>
             )}
 
-            {/* Credentials Form (collapsible when OAuth is recommended) */}
+            {/* Credentials Form (hidden for OAuth-only LinkedIn; collapsible when OAuth is recommended) */}
+            {selected.provider !== "LINKEDIN" && (
             <details
               open={
                 selected.provider !== "WHATSAPP_CLOUD" &&
                 selected.provider !== "META_MARKETING" &&
-                selected.provider !== "LINKEDIN" &&
                 selected.provider !== "GOOGLE_ADS"
               }
               className={
                 selected.provider === "WHATSAPP_CLOUD" ||
                 selected.provider === "META_MARKETING" ||
-                selected.provider === "LINKEDIN" ||
                 selected.provider === "GOOGLE_ADS"
                   ? "group mt-4 rounded-2xl border border-slate-200"
                   : "mt-4"
@@ -2604,7 +2636,6 @@ export default function IntegrationsPage() {
                 className={
                   selected.provider === "WHATSAPP_CLOUD" ||
                   selected.provider === "META_MARKETING" ||
-                  selected.provider === "LINKEDIN" ||
                   selected.provider === "GOOGLE_ADS"
                     ? "flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                     : "hidden"
@@ -2619,28 +2650,77 @@ export default function IntegrationsPage() {
                 className={`space-y-3.5 text-xs ${
                   selected.provider === "WHATSAPP_CLOUD" ||
                   selected.provider === "META_MARKETING" ||
-                  selected.provider === "LINKEDIN" ||
                   selected.provider === "GOOGLE_ADS"
                     ? "border-t border-slate-100 p-4"
                     : ""
                 }`}
               >
                 {selected.provider === "SENDGRID_SMTP" && (
-                  <div className="grid grid-cols-3 gap-2">
-                    {(["SENDGRID", "RESEND", "BREVO"] as const).map((prov) => (
-                      <button
-                        key={prov}
-                        type="button"
-                        onClick={() => setEmailProviderType(prov)}
-                        className={`cursor-pointer rounded-xl border py-2 text-[11px] font-bold transition ${
-                          emailProviderType === prov
-                            ? "border-indigo-500 bg-indigo-50 text-indigo-700"
-                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                        }`}
-                      >
-                        {prov === "SENDGRID" ? "SendGrid" : prov === "RESEND" ? "Resend" : "Brevo"}
-                      </button>
-                    ))}
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {(
+                        [
+                          { id: "SMTP", label: "Your Email (SMTP)" },
+                          { id: "SENDGRID", label: "SendGrid" },
+                          { id: "RESEND", label: "Resend" },
+                          { id: "BREVO", label: "Brevo" },
+                        ] as const
+                      ).map((prov) => (
+                        <button
+                          key={prov.id}
+                          type="button"
+                          onClick={() => setEmailProviderType(prov.id)}
+                          className={`cursor-pointer rounded-xl border py-2 text-[11px] font-bold transition ${
+                            emailProviderType === prov.id
+                              ? "border-indigo-500 bg-indigo-50 text-indigo-700"
+                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                          }`}
+                        >
+                          {prov.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {emailProviderType === "SMTP" && (
+                      <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-2.5">
+                        <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-indigo-700">
+                          Quick Provider Presets
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              { label: "Gmail", host: "smtp.gmail.com", port: "465", secure: true },
+                              { label: "Outlook / 365", host: "smtp.office365.com", port: "587", secure: false },
+                              { label: "Zoho (.com)", host: "smtp.zoho.com", port: "465", secure: true },
+                              { label: "Zoho (.in)", host: "smtp.zoho.in", port: "465", secure: true },
+                              { label: "Hostinger", host: "smtp.hostinger.com", port: "465", secure: true },
+                              { label: "Yahoo", host: "smtp.mail.yahoo.com", port: "465", secure: true },
+                            ] as const
+                          ).map((preset) => (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => {
+                                setSmtpHost(preset.host);
+                                setSmtpPort(preset.port);
+                                setSmtpSecure(preset.secure);
+                              }}
+                              className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[10px] font-bold transition ${
+                                smtpHost === preset.host
+                                  ? "border-indigo-400 bg-indigo-600 text-white"
+                                  : "border-indigo-200/70 bg-white text-indigo-700 hover:bg-indigo-50"
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="mt-1.5 text-[10px] leading-snug text-slate-600">
+                          For <strong>Gmail</strong>, enable 2-Step Verification and generate a 16-character{" "}
+                          <strong>App Password</strong> (regular login passwords are blocked by Google).
+                        </p>
+                      </div>
+                    )}
                   </div>
                 )}
                 <div>
@@ -2658,29 +2738,110 @@ export default function IntegrationsPage() {
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-slate-700">
-                    {selectedMeta?.keyLabel || "API Token / Secret Key"}
+                    {selected.provider === "SENDGRID_SMTP"
+                      ? emailProviderType === "SMTP"
+                        ? "App Password / Email Password"
+                        : `${emailProviderType} API Key`
+                      : selectedMeta?.keyLabel || "API Token / Secret Key"}
                   </label>
                   <input
                     type="password"
                     required
                     value={apiKey}
                     onChange={(e) => setApiKey(e.target.value)}
-                    placeholder={selectedMeta?.keyPlaceholder || "Enter provider secret"}
+                    placeholder={
+                      selected.provider === "SENDGRID_SMTP"
+                        ? emailProviderType === "SMTP"
+                          ? "Paste 16-char App Password or SMTP password"
+                          : emailProviderType === "RESEND"
+                            ? "re_xxxxxxxx"
+                            : emailProviderType === "BREVO"
+                              ? "xkeysib-xxxxxxxx"
+                              : "SG.xxxxxxxx"
+                        : selectedMeta?.keyPlaceholder || "Enter provider secret"
+                    }
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-slate-700">
-                    {selectedMeta?.accountLabel || "Account / Phone Number ID (optional)"}
+                    {selected.provider === "SENDGRID_SMTP"
+                      ? "Your Email ID (From Address)"
+                      : selectedMeta?.accountLabel || "Account / Phone Number ID (optional)"}
                   </label>
                   <input
-                    type="text"
+                    type={selected.provider === "SENDGRID_SMTP" ? "email" : "text"}
+                    required={selected.provider === "SENDGRID_SMTP"}
                     value={accountId}
-                    onChange={(e) => setAccountId(e.target.value)}
-                    placeholder={selectedMeta?.accountPlaceholder}
+                    onChange={(e) => {
+                      setAccountId(e.target.value);
+                      if (selected.provider === "SENDGRID_SMTP" && emailProviderType === "SMTP" && !smtpUser) {
+                        setSmtpUser(e.target.value);
+                      }
+                    }}
+                    placeholder={
+                      selected.provider === "SENDGRID_SMTP"
+                        ? "you@gmail.com or hello@yourbrand.com"
+                        : selectedMeta?.accountPlaceholder
+                    }
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none"
                   />
                 </div>
+                {selected.provider === "SENDGRID_SMTP" && emailProviderType === "SMTP" && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block font-bold text-slate-700">
+                        SMTP Host
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={smtpHost}
+                        onChange={(e) => setSmtpHost(e.target.value)}
+                        placeholder="smtp.gmail.com"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-slate-700">
+                        Port
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        max={65535}
+                        value={smtpPort}
+                        onChange={(e) => {
+                          setSmtpPort(e.target.value);
+                          setSmtpSecure(e.target.value === "465");
+                        }}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block font-bold text-slate-700">
+                        SMTP Login Username (optional if same as Email ID)
+                      </label>
+                      <input
+                        type="text"
+                        value={smtpUser}
+                        onChange={(e) => setSmtpUser(e.target.value)}
+                        placeholder={accountId || "you@gmail.com"}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-slate-900 focus:border-violet-400 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 self-end pb-2.5 font-bold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={smtpSecure}
+                        onChange={(e) => setSmtpSecure(e.target.checked)}
+                        className="h-4 w-4 rounded accent-indigo-600"
+                      />
+                      <span>Use SSL/TLS</span>
+                    </label>
+                  </div>
+                )}
                 {selected.provider === "GOOGLE_ADS" && (
                   <>
                     <div>
@@ -2769,16 +2930,35 @@ export default function IntegrationsPage() {
                 </div>
               </form>
               {selected.provider === "SENDGRID_SMTP" && selected.status === "CONNECTED" && (
-                <div className="mt-4 space-y-2 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-3.5 text-xs">
-                  <div className="font-bold text-indigo-950">Verify Email Deliverability</div>
-                  <div className="flex gap-2">
-                    <input
-                      type="email"
-                      value={testEmailTo}
-                      onChange={(e) => setTestEmailTo(e.target.value)}
-                      placeholder="you@domain.com"
-                      className="flex-1 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none"
-                    />
+                <div className="mt-4 space-y-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-3.5 text-xs">
+                  <div className="font-bold text-indigo-950">
+                    Send Email from Your Connected Email ID
+                  </div>
+                  <input
+                    type="email"
+                    value={testEmailTo}
+                    onChange={(e) => setTestEmailTo(e.target.value)}
+                    placeholder="Recipient email (e.g., client@example.com)"
+                    className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={testEmailSubject}
+                    onChange={(e) => setTestEmailSubject(e.target.value)}
+                    placeholder="Subject (optional — defaults to test subject)"
+                    className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <textarea
+                    rows={2}
+                    value={testEmailBody}
+                    onChange={(e) => setTestEmailBody(e.target.value)}
+                    placeholder="Message body (optional — sends a test confirmation if empty)"
+                    className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-indigo-800/80">
+                      Sends live from your connected email ID to the recipient above.
+                    </span>
                     <button
                       type="button"
                       disabled={testEmailBusy}
@@ -2789,21 +2969,28 @@ export default function IntegrationsPage() {
                           const r = await fetch("/api/integrations/email/test", {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ toEmail: testEmailTo.trim() }),
+                            body: JSON.stringify({
+                              toEmail: testEmailTo.trim() || user.email,
+                              subject: testEmailSubject.trim() || undefined,
+                              message: testEmailBody.trim() || undefined,
+                            }),
                           });
                           const d = await r.json().catch(() => ({}));
                           setTestEmailStatus(
                             r.ok
-                              ? { ok: true, text: `Test email sent via ${d.provider} to ${d.toEmail}!` }
-                              : { ok: false, text: d.error || "Test email failed." }
+                              ? {
+                                  ok: true,
+                                  text: `Email sent via ${d.provider} from ${d.fromEmail} → ${d.toEmail}!`,
+                                }
+                              : { ok: false, text: d.error || "Email delivery failed." }
                           );
                         } finally {
                           setTestEmailBusy(false);
                         }
                       }}
-                      className="cursor-pointer rounded-xl bg-indigo-600 px-3.5 py-2 font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                      className="cursor-pointer rounded-xl bg-indigo-600 px-4 py-2 font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
                     >
-                      {testEmailBusy ? "Sending…" : "Send Test"}
+                      {testEmailBusy ? "Sending…" : "Send Email"}
                     </button>
                   </div>
                   {testEmailStatus && (
@@ -2818,6 +3005,7 @@ export default function IntegrationsPage() {
                 </div>
               )}
             </details>
+            )}
           </div>
         </div>
       )}

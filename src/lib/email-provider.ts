@@ -1,11 +1,17 @@
-export type EmailProviderKind = "SENDGRID" | "RESEND" | "BREVO";
+import nodemailer from "nodemailer";
+
+export type EmailProviderKind = "SMTP" | "SENDGRID" | "RESEND" | "BREVO";
 
 export interface EmailProviderCreds {
   provider: EmailProviderKind;
-  apiKey: string;
+  apiKey: string; // SMTP password / App Password when provider === "SMTP"
   fromEmail: string;
   fromName: string;
   replyTo?: string | null;
+  smtpHost?: string | null;
+  smtpPort?: number | null;
+  smtpSecure?: boolean | null;
+  smtpUser?: string | null;
 }
 
 export interface SendEmailInput {
@@ -21,6 +27,7 @@ export interface SendEmailInput {
 }
 
 const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i;
+const SAFE_SMTP_HOST_RE = /^(?=.{3,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 
 export function normalizeEmailAddr(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -29,14 +36,41 @@ export function normalizeEmailAddr(raw: string | null | undefined): string | nul
   return cleaned;
 }
 
+/**
+ * Rejects localhost, loopback, link-local, and RFC1918 private IPs to prevent SSRF via SMTP host.
+ */
+export function isSafeSmtpHost(raw: string | null | undefined): boolean {
+  const host = (raw || "").trim().toLowerCase();
+  if (!host || !SAFE_SMTP_HOST_RE.test(host)) return false;
+  if (
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "metadata.google.internal"
+  ) {
+    return false;
+  }
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a === 127 || a === 10 || a === 0) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+  }
+  return true;
+}
+
 export function detectEmailProvider(
   apiKey: string,
-  explicit?: string | null
+  explicit?: string | null,
+  smtpHost?: string | null
 ): EmailProviderKind {
   const norm = (explicit || "").toUpperCase();
-  if (norm === "RESEND" || norm === "BREVO" || norm === "SENDGRID") {
+  if (norm === "SMTP" || norm === "RESEND" || norm === "BREVO" || norm === "SENDGRID") {
     return norm;
   }
+  if (smtpHost && smtpHost.trim()) return "SMTP";
   const key = apiKey.trim();
   if (key.startsWith("re_")) return "RESEND";
   if (key.startsWith("xkeysib-")) return "BREVO";
@@ -50,16 +84,51 @@ export function parseEmailCredentials(
   const apiKey = typeof cfg.apiKey === "string" ? cfg.apiKey.trim() : "";
   if (!apiKey) return null;
 
+  const smtpHost =
+    typeof cfg.smtpHost === "string" && cfg.smtpHost.trim()
+      ? cfg.smtpHost.trim().toLowerCase()
+      : null;
+
   const fromEmail =
     normalizeEmailAddr(options?.fallbackFrom) ||
     normalizeEmailAddr(typeof cfg.fromEmail === "string" ? cfg.fromEmail : null) ||
+    normalizeEmailAddr(typeof cfg.smtpUser === "string" ? cfg.smtpUser : null) ||
     normalizeEmailAddr(typeof cfg.accountId === "string" ? cfg.accountId : null);
   if (!fromEmail) return null;
 
   const provider = detectEmailProvider(
     apiKey,
-    typeof cfg.providerType === "string" ? cfg.providerType : null
+    typeof cfg.providerType === "string" ? cfg.providerType : null,
+    smtpHost
   );
+
+  if (provider === "SMTP") {
+    if (!smtpHost || !isSafeSmtpHost(smtpHost)) return null;
+    const rawPort = Number(cfg.smtpPort ?? 465);
+    const smtpPort =
+      Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : 465;
+    const smtpSecure =
+      typeof cfg.smtpSecure === "boolean" ? cfg.smtpSecure : smtpPort === 465;
+    const smtpUser =
+      (typeof cfg.smtpUser === "string" && cfg.smtpUser.trim()) || fromEmail;
+    const fromName =
+      (typeof cfg.fromName === "string" && cfg.fromName.trim()) ||
+      options?.fallbackName?.trim() ||
+      fromEmail.split("@")[0];
+    const replyTo = normalizeEmailAddr(typeof cfg.replyTo === "string" ? cfg.replyTo : null);
+    return {
+      provider: "SMTP",
+      apiKey,
+      fromEmail,
+      fromName,
+      replyTo,
+      smtpHost,
+      smtpPort,
+      smtpSecure,
+      smtpUser,
+    };
+  }
+
   const fromName =
     (typeof cfg.fromName === "string" && cfg.fromName.trim()) ||
     options?.fallbackName?.trim() ||
@@ -102,6 +171,16 @@ function buildEmailHtml(input: SendEmailInput): string {
   return `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;line-height:1.6;color:#0f172a;max-width:600px;margin:0 auto;padding:20px;border:1px solid #ede9fe;border-radius:18px;background:#ffffff">${imgHtml}<div>${bodyHtml}</div>${btnsHtml}${unsubHtml}</div>`;
 }
 
+// Optional test transport override for unit tests
+type SmtpSendFn = (
+  creds: EmailProviderCreds,
+  mailOptions: Record<string, unknown>
+) => Promise<{ messageId?: string }>;
+let testSmtpSender: SmtpSendFn | undefined;
+export function setSmtpSenderForTests(fn: SmtpSendFn | undefined) {
+  testSmtpSender = fn;
+}
+
 export async function sendEmailViaProvider(
   input: SendEmailInput
 ): Promise<{ ok: boolean; provider: EmailProviderKind; messageId?: string; error?: string }> {
@@ -112,6 +191,47 @@ export async function sendEmailViaProvider(
   const toName = input.toName?.trim() || "";
 
   try {
+    if (creds.provider === "SMTP") {
+      if (!creds.smtpHost || !isSafeSmtpHost(creds.smtpHost)) {
+        return {
+          ok: false,
+          provider: "SMTP",
+          error: "Invalid or blocked SMTP hostname.",
+        };
+      }
+      const mailOptions: Record<string, unknown> = {
+        from: `"${creds.fromName.replaceAll('"', "")}" <${creds.fromEmail}>`,
+        to: toName ? `"${toName.replaceAll('"', "")}" <${toEmail}>` : toEmail,
+        subject,
+        text: input.text,
+        html,
+        ...(creds.replyTo ? { replyTo: creds.replyTo } : {}),
+        ...(input.unsubscribeUrl
+          ? { headers: { "List-Unsubscribe": `<${input.unsubscribeUrl}>` } }
+          : {}),
+      };
+      if (testSmtpSender) {
+        const res = await testSmtpSender(creds, mailOptions);
+        return { ok: true, provider: "SMTP", messageId: res.messageId };
+      }
+
+      const transporter = nodemailer.createTransport({
+        host: creds.smtpHost,
+        port: creds.smtpPort ?? 465,
+        secure: creds.smtpSecure ?? (creds.smtpPort ?? 465) === 465,
+        auth: {
+          user: creds.smtpUser || creds.fromEmail,
+          pass: creds.apiKey,
+        },
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 15_000,
+      });
+
+      const info = await transporter.sendMail(mailOptions);
+      return { ok: true, provider: "SMTP", messageId: info.messageId || undefined };
+    }
+
     if (creds.provider === "RESEND") {
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
@@ -221,11 +341,14 @@ export async function sendEmailViaProvider(
       provider: "SENDGRID",
       messageId: res.headers.get("x-message-id") || undefined,
     };
-  } catch {
-    return {
-      ok: false,
-      provider: creds.provider,
-      error: `Could not reach ${creds.provider} API.`,
-    };
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : "";
+    const msg =
+      creds.provider === "SMTP" && rawMsg
+        ? rawMsg.includes("Invalid login") || rawMsg.includes("535")
+          ? "SMTP login rejected — verify your email ID and App Password."
+          : rawMsg.slice(0, 180)
+        : `Could not reach ${creds.provider} server.`;
+    return { ok: false, provider: creds.provider, error: msg };
   }
 }

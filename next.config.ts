@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   ...(process.env.NEXT_STANDALONE === "true" ? { output: "standalone" as const } : {}),
-  serverExternalPackages: ["@whiskeysockets/baileys", "pino"],
+  serverExternalPackages: ["@whiskeysockets/baileys", "pino", "nodemailer"],
   poweredByHeader: false,
   reactStrictMode: true,
   images: {
