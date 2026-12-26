@@ -219,7 +219,33 @@ export function parseCustomRecipientsText(
     let email: string | null = null;
 
     if (channel === "EMAIL") {
-      const emailIdx = parts.findIndex((p) => normalizeBulkEmail(p) !== null);
+      const emailIndices = parts
+        .map((p, i) => (normalizeBulkEmail(p) !== null ? i : -1))
+        .filter((i) => i >= 0);
+
+      // Support comma/semicolon/tab-separated bare email lists on one line (e.g. "a@b.com, c@d.com")
+      if (emailIndices.length > 1) {
+        for (const ei of emailIndices) {
+          const parsedEmail = normalizeBulkEmail(parts[ei]);
+          if (!parsedEmail) continue;
+          const dedupeKey = parsedEmail.toLowerCase();
+          if (seen.has(dedupeKey)) {
+            duplicateCount += 1;
+            continue;
+          }
+          seen.add(dedupeKey);
+          valid.push({
+            name: parsedEmail.split("@")[0].slice(0, 120),
+            target: parsedEmail,
+            company: null,
+            phone: null,
+            email: parsedEmail,
+          });
+        }
+        continue;
+      }
+
+      const emailIdx = emailIndices[0] ?? -1;
       if (emailIdx >= 0) {
         email = normalizeBulkEmail(parts[emailIdx]);
         target = email;
@@ -228,10 +254,33 @@ export function parseCustomRecipientsText(
         company = others[1] || null;
       }
     } else {
-      const phoneIdx = parts.findIndex((p) => {
-        if (p.includes("@")) return false;
-        return normalizeBulkPhone(p) !== null;
-      });
+      const phoneIndices = parts
+        .map((p, i) => (!p.includes("@") && normalizeBulkPhone(p) !== null ? i : -1))
+        .filter((i) => i >= 0);
+
+      // Support comma/semicolon/tab-separated bare phone lists on one line (e.g. "+9198..., +9191...")
+      if (phoneIndices.length > 1) {
+        for (const pi of phoneIndices) {
+          const parsedPhone = normalizeBulkPhone(parts[pi]);
+          if (!parsedPhone) continue;
+          const dedupeKey = parsedPhone.replace(/\D/g, "");
+          if (seen.has(dedupeKey)) {
+            duplicateCount += 1;
+            continue;
+          }
+          seen.add(dedupeKey);
+          valid.push({
+            name: parsedPhone.slice(0, 120),
+            target: parsedPhone,
+            company: null,
+            phone: parsedPhone,
+            email: null,
+          });
+        }
+        continue;
+      }
+
+      const phoneIdx = phoneIndices[0] ?? -1;
       if (phoneIdx >= 0) {
         phone = normalizeBulkPhone(parts[phoneIdx]);
         target = phone;

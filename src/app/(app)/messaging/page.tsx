@@ -32,6 +32,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { AiMessageWriter } from "@/components/messaging/AiMessageWriter";
 import { ChannelBadge, StatusBadge } from "@/components/ChannelBadge";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { formatDate, formatNumber } from "@/lib/format";
@@ -169,8 +170,119 @@ const AUDIENCE_LABELS: Record<string, string> = {
   PROPOSAL_LEADS: "Proposal Stage",
   WON_LEADS: "Won Customers",
   TAG_FILTER: "Filter by Tag",
-  CUSTOM_LIST: "Custom Paste / CSV",
+  CUSTOM_LIST: "Add Numbers / Emails",
 };
+
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i;
+
+function normalizeClientPhone(raw: string): string | null {
+  const digits = raw.trim().replace(/[\s().-]/g, "").replace(/\D/g, "");
+  if (digits.length < 7 || digits.length > 15 || /^0+$/.test(digits)) return null;
+  return `+${digits}`;
+}
+
+function normalizeClientEmail(raw: string): string | null {
+  const cleaned = raw.trim().toLowerCase();
+  if (!cleaned || cleaned.length > 254 || !SIMPLE_EMAIL_RE.test(cleaned)) return null;
+  return cleaned;
+}
+
+function parseClientCustomContacts(
+  rawText: string,
+  channel: "WHATSAPP" | "SMS" | "EMAIL"
+) {
+  const valid: Array<{ key: string; name: string; target: string; line: string }> = [];
+  const seen = new Set<string>();
+  let duplicateCount = 0;
+  let invalidCount = 0;
+
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  for (let idx = 0; idx < lines.length; idx++) {
+    const line = lines[idx];
+    if (
+      idx === 0 &&
+      /(?:^|[,;\t])\s*(name|full[_\s]?name|phone|mobile|email|number|company)\s*(?:$|[,;\t])/i.test(line) &&
+      !/\d{7,}/.test(line) &&
+      !line.includes("@")
+    ) {
+      continue;
+    }
+    const parts = line
+      .split(/[,;\t]/)
+      .map((p) => p.trim().replace(/^["']|["']$/g, ""))
+      .filter(Boolean);
+
+    if (channel === "EMAIL") {
+      const emailIndices = parts
+        .map((p, i) => (normalizeClientEmail(p) ? i : -1))
+        .filter((i) => i >= 0);
+      if (emailIndices.length > 1) {
+        for (const ei of emailIndices) {
+          const email = normalizeClientEmail(parts[ei])!;
+          if (seen.has(email)) {
+            duplicateCount += 1;
+            continue;
+          }
+          seen.add(email);
+          valid.push({ key: email, name: email.split("@")[0], target: email, line: email });
+        }
+        continue;
+      }
+      if (emailIndices.length === 1) {
+        const email = normalizeClientEmail(parts[emailIndices[0]])!;
+        const others = parts.filter((_, i) => i !== emailIndices[0]);
+        if (seen.has(email)) {
+          duplicateCount += 1;
+          continue;
+        }
+        seen.add(email);
+        valid.push({
+          key: email,
+          name: others[0] || email.split("@")[0],
+          target: email,
+          line,
+        });
+      } else {
+        invalidCount += 1;
+      }
+    } else {
+      const phoneIndices = parts
+        .map((p, i) => (!p.includes("@") && normalizeClientPhone(p) ? i : -1))
+        .filter((i) => i >= 0);
+      if (phoneIndices.length > 1) {
+        for (const pi of phoneIndices) {
+          const phone = normalizeClientPhone(parts[pi])!;
+          const key = phone.replace(/\D/g, "");
+          if (seen.has(key)) {
+            duplicateCount += 1;
+            continue;
+          }
+          seen.add(key);
+          valid.push({ key, name: phone, target: phone, line: phone });
+        }
+        continue;
+      }
+      if (phoneIndices.length === 1) {
+        const phone = normalizeClientPhone(parts[phoneIndices[0]])!;
+        const key = phone.replace(/\D/g, "");
+        const others = parts.filter((_, i) => i !== phoneIndices[0] && !parts[i].includes("@"));
+        if (seen.has(key)) {
+          duplicateCount += 1;
+          continue;
+        }
+        seen.add(key);
+        valid.push({ key, name: others[0] || phone, target: phone, line });
+      } else {
+        invalidCount += 1;
+      }
+    }
+  }
+  return { valid, duplicateCount, invalidCount };
+}
 
 function sanitizeCsvCell(val: string | number | null | undefined): string {
   const s = String(val ?? "");
@@ -247,7 +359,11 @@ export default function BulkMessagingPage() {
   const [audienceFilter, setAudienceFilter] = useState("ALL_LEADS");
   const [tagsInput, setTagsInput] = useState("");
   const [customContactsText, setCustomContactsText] = useState("");
+  const [quickContactName, setQuickContactName] = useState("");
+  const [quickContactValue, setQuickContactValue] = useState("");
+  const [quickContactError, setQuickContactError] = useState<string | null>(null);
   const [skipDuplicates, setSkipDuplicates] = useState(true);
+  const contactsFileInputRef = useRef<HTMLInputElement | null>(null);
   const [delayMs, setDelayMs] = useState(200);
   const [dispatchMode, setDispatchMode] = useState<"now" | "schedule" | "draft">("now");
   const [scheduledLocal, setScheduledLocal] = useState("");
@@ -401,6 +517,112 @@ export default function BulkMessagingPage() {
         .filter(Boolean),
     [tagsInput]
   );
+
+  const parsedCustomContacts = useMemo(
+    () => parseClientCustomContacts(customContactsText, channel),
+    [customContactsText, channel]
+  );
+
+  const handleQuickAddContact = () => {
+    setQuickContactError(null);
+    const rawVal = quickContactValue.trim();
+    const rawName = quickContactName.trim();
+    if (!rawVal) {
+      setQuickContactError(
+        channel === "EMAIL"
+          ? "Enter an email address first."
+          : "Enter a mobile number with country code (e.g. +919876543210)."
+      );
+      return;
+    }
+
+    // Allow pasting multiple comma/semicolon-separated items into Quick Add too
+    const multiTokens = rawVal
+      .split(/[,;\n]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const existingKeys = new Set(parsedCustomContacts.valid.map((c) => c.key));
+    const linesToAdd: string[] = [];
+    let invalidHit = 0;
+    let dupHit = 0;
+
+    for (const token of multiTokens) {
+      if (channel === "EMAIL") {
+        const email = normalizeClientEmail(token);
+        if (!email) {
+          invalidHit += 1;
+          continue;
+        }
+        if (existingKeys.has(email)) {
+          dupHit += 1;
+          continue;
+        }
+        existingKeys.add(email);
+        linesToAdd.push(rawName && multiTokens.length === 1 ? `${rawName}, ${email}` : email);
+      } else {
+        const phone = normalizeClientPhone(token);
+        if (!phone) {
+          invalidHit += 1;
+          continue;
+        }
+        const key = phone.replace(/\D/g, "");
+        if (existingKeys.has(key)) {
+          dupHit += 1;
+          continue;
+        }
+        existingKeys.add(key);
+        linesToAdd.push(rawName && multiTokens.length === 1 ? `${rawName}, ${phone}` : phone);
+      }
+    }
+
+    if (linesToAdd.length === 0) {
+      setQuickContactError(
+        dupHit > 0 && invalidHit === 0
+          ? "Already added in this list."
+          : channel === "EMAIL"
+            ? "Please enter a valid email address (e.g. name@example.com)."
+            : "Please enter a valid number with country code (e.g. +919876543210)."
+      );
+      return;
+    }
+
+    setCustomContactsText((prev) =>
+      prev.trim() ? `${prev.trim()}\n${linesToAdd.join("\n")}` : linesToAdd.join("\n")
+    );
+    setQuickContactName("");
+    setQuickContactValue("");
+    setPreview(null);
+    if (invalidHit > 0) {
+      setQuickContactError(`Added ${linesToAdd.length}, skipped ${invalidHit} invalid.`);
+    }
+  };
+
+  const handleRemoveCustomContact = (targetKey: string) => {
+    const remaining = parsedCustomContacts.valid
+      .filter((c) => c.key !== targetKey)
+      .map((c) => c.line);
+    setCustomContactsText(remaining.join("\n"));
+    setPreview(null);
+  };
+
+  const handleContactsFileUpload = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setError("Contacts file must be under 2 MB.");
+      return;
+    }
+    try {
+      const text = await file.text();
+      setAudienceFilter("CUSTOM_LIST");
+      setCustomContactsText((prev) => (prev.trim() ? `${prev.trim()}\n${text.trim()}` : text.trim()));
+      setPreview(null);
+      showNotice(`Loaded contacts from "${file.name}".`);
+    } catch {
+      setError("Could not read contacts file.");
+    } finally {
+      if (contactsFileInputRef.current) contactsFileInputRef.current.value = "";
+    }
+  };
 
   const stats = useMemo(
     () => ({
@@ -1755,6 +1977,30 @@ export default function BulkMessagingPage() {
                 </div>
               )}
 
+              {/* AI Copywriter for WhatsApp, SMS & Email */}
+              <AiMessageWriter
+                channel={channel}
+                category={messageCategory}
+                broadcastTitle={title}
+                currentSubject={subject}
+                currentBody={body}
+                currentFooter={footerText}
+                onApply={(draft) => {
+                  if (draft.subject !== undefined && channel === "EMAIL") {
+                    setSubject(draft.subject);
+                  }
+                  setBody(draft.body);
+                  if (draft.footerText !== undefined) {
+                    setFooterText(draft.footerText);
+                  }
+                  showNotice(
+                    channel === "EMAIL"
+                      ? "AI draft applied to Email Subject & Body."
+                      : "AI draft applied to Message Body."
+                  );
+                }}
+              />
+
               {/* Message Body + Merge Tags */}
               <div>
                 <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -1915,21 +2161,94 @@ export default function BulkMessagingPage() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <select
-                  value={audienceFilter}
-                  onChange={(e) => {
-                    setAudienceFilter(e.target.value);
+              {/* Big Source Toggle: CRM Leads vs Add Numbers / Emails Manually */}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (audienceFilter === "CUSTOM_LIST") {
+                      setAudienceFilter("ALL_LEADS");
+                      setPreview(null);
+                    }
+                  }}
+                  className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-3 text-left transition ${
+                    audienceFilter !== "CUSTOM_LIST"
+                      ? "border-violet-500 bg-violet-50 shadow-sm"
+                      : "border-white bg-white/80 hover:border-violet-200"
+                  }`}
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-indigo-600 text-white">
+                    <Users className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-extrabold text-[#140D33]">CRM Leads</p>
+                    <p className="truncate text-[10.5px] text-slate-500">
+                      {channel === "EMAIL"
+                        ? `${caps?.audience.withEmail ?? 0} saved w/ email`
+                        : `${caps?.audience.withPhone ?? 0} saved w/ phone`}
+                    </p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAudienceFilter("CUSTOM_LIST");
+                    setQuickContactError(null);
                     setPreview(null);
                   }}
-                  className="rounded-xl border border-violet-100 bg-white px-3 py-2 font-semibold"
+                  className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-3 text-left transition ${
+                    audienceFilter === "CUSTOM_LIST"
+                      ? "border-emerald-500 bg-emerald-50 shadow-sm"
+                      : "border-white bg-white/80 hover:border-emerald-200"
+                  }`}
                 >
-                  {Object.entries(AUDIENCE_LABELS).map(([k, label]) => (
-                    <option key={k} value={k}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white">
+                    <Plus className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-extrabold text-[#140D33]">
+                      {channel === "EMAIL"
+                        ? "Add Email Addresses"
+                        : channel === "WHATSAPP"
+                          ? "Add WhatsApp Numbers"
+                          : "Add Phone Numbers"}
+                    </p>
+                    <p className="truncate text-[10.5px] text-slate-500">
+                      {parsedCustomContacts.valid.length > 0
+                        ? `${parsedCustomContacts.valid.length} ready to send`
+                        : "Type, paste list, or upload CSV"}
+                    </p>
+                  </div>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {audienceFilter !== "CUSTOM_LIST" ? (
+                  <select
+                    value={audienceFilter}
+                    onChange={(e) => {
+                      setAudienceFilter(e.target.value);
+                      setPreview(null);
+                    }}
+                    className="rounded-xl border border-violet-100 bg-white px-3 py-2 font-semibold"
+                  >
+                    {Object.entries(AUDIENCE_LABELS)
+                      .filter(([k]) => k !== "CUSTOM_LIST")
+                      .map(([k, label]) => (
+                        <option key={k} value={k}>
+                          {label}
+                        </option>
+                      ))}
+                  </select>
+                ) : (
+                  <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 font-bold text-emerald-900">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <span className="truncate">
+                      {parsedCustomContacts.valid.length}{" "}
+                      {channel === "EMAIL" ? "email(s)" : "number(s)"} added
+                    </span>
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-violet-100 bg-white px-3 py-2">
                   <label className="flex items-center gap-1.5 font-semibold text-slate-700">
@@ -1984,17 +2303,159 @@ export default function BulkMessagingPage() {
               )}
 
               {audienceFilter === "CUSTOM_LIST" && (
-                <textarea
-                  rows={3}
-                  value={customContactsText}
-                  onChange={(e) => setCustomContactsText(e.target.value)}
-                  placeholder={
-                    channel === "EMAIL"
-                      ? "Aarav Mehta, aarav@acme.com, Acme\npriya@example.com"
-                      : "Aarav Mehta, +919876543210, Acme\n+14155550123"
-                  }
-                  className="w-full rounded-xl border border-violet-100 bg-white px-3 py-2 font-mono text-[11px]"
-                />
+                <div className="space-y-3 rounded-2xl border-2 border-emerald-100 bg-emerald-50/45 p-3.5">
+                  {/* 1. Quick Add One-by-One */}
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                    <input
+                      type="text"
+                      value={quickContactName}
+                      onChange={(e) => setQuickContactName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleQuickAddContact();
+                        }
+                      }}
+                      placeholder="Name (optional)"
+                      className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs sm:col-span-4"
+                    />
+                    <input
+                      type={channel === "EMAIL" ? "text" : "tel"}
+                      value={quickContactValue}
+                      onChange={(e) => {
+                        setQuickContactValue(e.target.value);
+                        if (quickContactError) setQuickContactError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleQuickAddContact();
+                        }
+                      }}
+                      placeholder={
+                        channel === "EMAIL"
+                          ? "name@example.com (or comma-separated)"
+                          : "+919876543210 (include country code)"
+                      }
+                      className="rounded-xl border border-emerald-200 bg-white px-3 py-2 font-mono text-xs sm:col-span-6"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleQuickAddContact}
+                      className="jelly-pill-mint inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl px-3 py-2 text-xs font-extrabold text-white sm:col-span-2"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add
+                    </button>
+                  </div>
+                  {quickContactError && (
+                    <p className="text-[11px] font-bold text-rose-600">{quickContactError}</p>
+                  )}
+
+                  {/* 2. Paste Bulk List + Upload CSV */}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-bold text-emerald-950/75">
+                        Or paste multiple (one per line, comma-separated, or CSV)
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          ref={contactsFileInputRef}
+                          type="file"
+                          accept=".csv,.txt,text/csv,text/plain"
+                          className="hidden"
+                          onChange={(e) => void handleContactsFileUpload(e.target.files?.[0])}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => contactsFileInputRef.current?.click()}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10.5px] font-bold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                        >
+                          <Upload className="h-3 w-3" />
+                          Upload CSV / TXT
+                        </button>
+                        {customContactsText.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomContactsText("");
+                              setPreview(null);
+                              setQuickContactError(null);
+                            }}
+                            className="cursor-pointer rounded-full bg-rose-100 px-2.5 py-1 text-[10.5px] font-bold text-rose-700 hover:bg-rose-200"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <textarea
+                      rows={3}
+                      value={customContactsText}
+                      onChange={(e) => {
+                        setCustomContactsText(e.target.value);
+                        setPreview(null);
+                      }}
+                      placeholder={
+                        channel === "EMAIL"
+                          ? "Aarav Mehta, aarav@acme.com, Acme\npriya@example.com, rahul@example.com"
+                          : "Aarav Mehta, +919876543210, Acme\n+919123456789, +14155550123"
+                      }
+                      className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 font-mono text-[11px]"
+                    />
+                  </div>
+
+                  {/* 3. Live Count & Removable Chips */}
+                  {customContactsText.trim() && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap gap-1.5 text-[10.5px] font-bold">
+                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-emerald-800">
+                          {parsedCustomContacts.valid.length} valid
+                        </span>
+                        {parsedCustomContacts.duplicateCount > 0 && (
+                          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-800">
+                            {parsedCustomContacts.duplicateCount} duplicate(s) skipped
+                          </span>
+                        )}
+                        {parsedCustomContacts.invalidCount > 0 && (
+                          <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-rose-700">
+                            {parsedCustomContacts.invalidCount} invalid skipped
+                          </span>
+                        )}
+                      </div>
+
+                      {parsedCustomContacts.valid.length > 0 && (
+                        <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                          {parsedCustomContacts.valid.slice(0, 40).map((c) => (
+                            <span
+                              key={c.key}
+                              className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-white px-2.5 py-0.5 text-[10.5px] font-semibold text-[#140D33]"
+                            >
+                              <span className="max-w-[180px] truncate">
+                                {c.name !== c.target && c.name !== c.target.split("@")[0]
+                                  ? `${c.name} · ${c.target}`
+                                  : c.target}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Remove ${c.target}`}
+                                onClick={() => handleRemoveCustomContact(c.key)}
+                                className="cursor-pointer rounded-full p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              >
+                                <X className="h-2.5 w-2.5" />
+                              </button>
+                            </span>
+                          ))}
+                          {parsedCustomContacts.valid.length > 40 && (
+                            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-800">
+                              +{parsedCustomContacts.valid.length - 40} more
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
 
               {preview && (
@@ -2183,7 +2644,9 @@ export default function BulkMessagingPage() {
                     <span className="font-bold">
                       {preview
                         ? `${preview.recipientCount} recipients`
-                        : AUDIENCE_LABELS[audienceFilter]}
+                        : audienceFilter === "CUSTOM_LIST"
+                          ? `${parsedCustomContacts.valid.length} ${channel === "EMAIL" ? "email(s)" : "number(s)"}`
+                          : AUDIENCE_LABELS[audienceFilter]}
                     </span>
                   </div>
                 </div>

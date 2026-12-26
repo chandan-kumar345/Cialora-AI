@@ -53,6 +53,29 @@ describe("Bulk Messaging helpers & state logic", () => {
     assert.equal(parsedEmail.duplicateCount, 1);
     assert.equal(parsedEmail.invalidCount, 1);
     assert.equal(parsedEmail.valid[0].target, "priya@example.com");
+
+    // Single-line comma/semicolon lists should keep every valid contact
+    const inlineEmails = parseCustomRecipientsText(
+      "alice@acme.com, bob@acme.com; ALICE@acme.com",
+      "EMAIL"
+    );
+    assert.equal(inlineEmails.valid.length, 2);
+    assert.equal(inlineEmails.duplicateCount, 1);
+    assert.deepEqual(
+      inlineEmails.valid.map((v) => v.target),
+      ["alice@acme.com", "bob@acme.com"]
+    );
+
+    const inlinePhones = parseCustomRecipientsText(
+      "+91 9876543210, +1 415 555 0199; 919876543210",
+      "WHATSAPP"
+    );
+    assert.equal(inlinePhones.valid.length, 2);
+    assert.equal(inlinePhones.duplicateCount, 1);
+    assert.deepEqual(
+      inlinePhones.valid.map((v) => v.target),
+      ["+919876543210", "+14155550199"]
+    );
   });
 
   it("renders merge tags with safe fallbacks for missing or phone-like names", () => {
