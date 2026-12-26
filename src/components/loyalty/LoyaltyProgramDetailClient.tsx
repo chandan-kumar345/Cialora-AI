@@ -229,10 +229,10 @@ export function LoyaltyProgramDetailClient({ programId }: { programId: string })
             key={r.value}
             type="button"
             onClick={() => setRange(r.value)}
-            className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+            className={`px-4 py-1.5 text-xs font-bold transition ${
               range === r.value
-                ? "bg-purple-600 text-white shadow-sm"
-                : "border border-purple-100 bg-white text-slate-600 hover:bg-purple-50"
+                ? "goo-btn-dark"
+                : "goo-btn-light"
             }`}
           >
             {r.label}
@@ -241,7 +241,7 @@ export function LoyaltyProgramDetailClient({ programId }: { programId: string })
         <button
           type="button"
           onClick={load}
-          className="ml-auto inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+          className="goo-btn-light ml-auto inline-flex cursor-pointer items-center gap-1.5 px-4 py-1.5 text-xs font-bold"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Sync
         </button>
@@ -353,10 +353,10 @@ export function LoyaltyProgramDetailClient({ programId }: { programId: string })
               key={t}
               type="button"
               onClick={() => setTab(t)}
-              className={`rounded-xl px-4 py-1.5 text-xs font-bold ${
+              className={`px-4 py-1.5 text-xs font-bold ${
                 tab === t
-                  ? "bg-purple-600 text-white"
-                  : "bg-slate-50 text-slate-600 hover:bg-purple-50"
+                  ? "goo-btn-dark"
+                  : "goo-btn-light"
               }`}
             >
               {t === "TRANSACTIONS"

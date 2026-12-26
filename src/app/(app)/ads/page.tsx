@@ -1011,7 +1011,7 @@ export default function AdsManagerPage() {
             <div className="mt-4 flex flex-wrap gap-2">
               <a
                 href="/api/integrations/meta/oauth/start?include_ads=1"
-                className="inline-flex items-center gap-1.5 rounded-full bg-sky-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-sky-700"
+                className="goo-btn-dark inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 <span>{capabilities?.ownAccountConfigured ? "Reconnect Account" : "Connect Ad Account"}</span>
@@ -1070,7 +1070,7 @@ export default function AdsManagerPage() {
           <div className="flex items-center gap-2">
             <a
               href="/api/integrations/google-ads/oauth/start"
-              className="inline-flex items-center gap-1.5 rounded-full bg-amber-600 px-3.5 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-amber-700"
+              className="goo-btn-dark inline-flex items-center gap-1.5 px-4 py-1.5 text-[11px] font-bold"
             >
               <span>{googleCaps?.connected ? "Reconnect Google Ads" : "Connect Google Ads"}</span>
             </a>

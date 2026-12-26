@@ -667,7 +667,7 @@ export function LoyaltyWizard({ initialProgram }: LoyaltyWizardProps) {
             type="button"
             disabled={step === 1}
             onClick={() => setStep((s) => Math.max(1, s - 1))}
-            className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            className="goo-btn-light inline-flex cursor-pointer items-center gap-1.5 px-5 py-2.5 text-xs font-bold disabled:opacity-40"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Previous
           </button>
@@ -676,7 +676,7 @@ export function LoyaltyWizard({ initialProgram }: LoyaltyWizardProps) {
             <button
               type="button"
               onClick={nextStep}
-              className="inline-flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-500 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-purple-200 hover:opacity-95"
+              className="goo-btn-dark inline-flex cursor-pointer items-center gap-1.5 px-6 py-2.5 text-xs font-bold"
             >
               Continue <ArrowRight className="h-3.5 w-3.5" />
             </button>
@@ -685,7 +685,7 @@ export function LoyaltyWizard({ initialProgram }: LoyaltyWizardProps) {
               type="button"
               disabled={saving}
               onClick={handleSubmit}
-              className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-500 px-6 py-2.5 text-xs font-bold text-white shadow-lg shadow-purple-200 hover:opacity-95 disabled:opacity-50"
+              className="goo-btn-dark inline-flex cursor-pointer items-center gap-2 px-6 py-2.5 text-xs font-bold disabled:opacity-50"
             >
               {saving ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

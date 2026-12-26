@@ -1888,7 +1888,7 @@ export default function IntegrationsPage() {
                                   <button
                                     type="button"
                                     onClick={() => openWaManageModal(item)}
-                                    className="cursor-pointer rounded-full bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-emerald-700 active:scale-[0.96]"
+                                    className="jelly-pill-mint cursor-pointer rounded-full px-3.5 py-1.5 text-[11px] font-bold"
                                   >
                                     PIN
                                   </button>
@@ -2216,7 +2216,7 @@ export default function IntegrationsPage() {
                 type="button"
                 disabled={Boolean(waManageBusy)}
                 onClick={() => void handleWaManageAction("register_and_subscribe")}
-                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-60"
+                className="jelly-pill-mint inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full py-2.5 text-xs font-bold disabled:opacity-60"
               >
                 {waManageBusy === "register_and_subscribe" ? (
                   <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -2365,7 +2365,7 @@ export default function IntegrationsPage() {
                 </p>
                 <a
                   href="/api/integrations/meta/oauth/start?include_ads=1"
-                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 py-2.5 text-xs font-bold text-white transition hover:bg-sky-700"
+                  className="goo-btn-dark mt-3 inline-flex w-full items-center justify-center gap-2 py-2.5 text-xs font-bold"
                 >
                   <span>Continue with Facebook (Ads)</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -2384,7 +2384,7 @@ export default function IntegrationsPage() {
                 </p>
                 <a
                   href="/api/integrations/linkedin/oauth/start"
-                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0A66C2] py-2.5 text-xs font-bold text-white transition hover:bg-[#0958A8]"
+                  className="goo-btn-dark mt-3 inline-flex w-full items-center justify-center gap-2 py-2.5 text-xs font-bold"
                 >
                   <span>Continue with LinkedIn</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -2412,7 +2412,7 @@ export default function IntegrationsPage() {
                 </p>
                 <a
                   href="/api/integrations/google-ads/oauth/start"
-                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 py-2.5 text-xs font-bold text-white transition hover:bg-amber-700"
+                  className="goo-btn-dark mt-3 inline-flex w-full items-center justify-center gap-2 py-2.5 text-xs font-bold"
                 >
                   <span>Continue with Google Ads</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -2792,7 +2792,7 @@ export default function IntegrationsPage() {
                           setTestEmailBusy(false);
                         }
                       }}
-                      className="cursor-pointer rounded-xl bg-indigo-600 px-4 py-2 font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                      className="goo-btn-dark cursor-pointer px-4 py-2 text-xs font-bold disabled:opacity-50"
                     >
                       {testEmailBusy ? "Sending…" : "Send Email"}
                     </button>

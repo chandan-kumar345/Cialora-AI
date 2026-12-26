@@ -881,7 +881,7 @@ export function QuickLoyaltyModal({
                   <button
                     type="button"
                     onClick={handleApplyManualCoupon}
-                    className="cursor-pointer rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-emerald-700"
+                    className="goo-btn-dark cursor-pointer px-4 py-2 text-xs font-bold"
                   >
                     Apply
                   </button>
@@ -969,10 +969,10 @@ export function QuickLoyaltyModal({
                             <button
                               type="button"
                               onClick={() => toggleCoupon(c.entryId)}
-                              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold transition ${
+                              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 px-4 py-1.5 text-[11px] font-bold transition ${
                                 isSelected
-                                  ? "bg-emerald-600 text-white"
-                                  : "bg-white text-emerald-700 ring-1 ring-emerald-300 hover:bg-emerald-50"
+                                  ? "goo-btn-dark"
+                                  : "goo-btn-light"
                               }`}
                             >
                               {isSelected ? (
