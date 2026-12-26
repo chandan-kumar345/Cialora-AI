@@ -8,7 +8,7 @@ export async function GET(request: NextRequest) {
     const logs = await prisma.auditLog.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
-      take: 30,
+      take: 100,
       select: {
         id: true,
         action: true,
