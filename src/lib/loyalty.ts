@@ -1,6 +1,13 @@
 import crypto from "node:crypto";
 import { decryptSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
+import {
+  GAMIFICATION_CAMPAIGN_TYPE,
+  GAMIFICATION_SPIN_ACTION,
+  decodeSpinConfig,
+  getRewardRedemptionStatus,
+  type SpinEntryRecord,
+} from "@/lib/gamification-shared";
 import { emitLoyaltyUpdated } from "@/lib/loyalty-events";
 import {
   computeCashbackForOrder,
@@ -1618,4 +1625,414 @@ export async function handleLoyaltyWhatsAppWebhookStatus(
     },
   });
   return updated.count > 0;
+}
+
+function buildQuickSelectionDigest(couponEntryIds: string[]): string {
+  const sorted = [...new Set(couponEntryIds.map((x) => x.trim()).filter(Boolean))].sort();
+  if (sorted.length === 0) return "QL:NONE";
+  const hash = crypto.createHash("sha256").update(sorted.join(",")).digest("hex").slice(0, 24);
+  return `QL:${hash}`;
+}
+
+function phoneTailMatches(candidate: string | undefined | null, normalizedPhone: string): boolean {
+  if (!candidate) return false;
+  const a = candidate.replace(/\D/g, "");
+  const b = normalizedPhone.replace(/\D/g, "");
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.length >= 10 && b.length >= 10) {
+    return a.slice(-10) === b.slice(-10);
+  }
+  return false;
+}
+
+export async function getCustomerCouponsForPhone(userId: string, rawPhone: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { country: true },
+  });
+  const cc = defaultCountryCodeForCountry(user?.country);
+  const normalizedPhone = normalizeLoyaltyPhone(rawPhone, cc);
+  if (!normalizedPhone) return [];
+
+  const [campaigns, logs] = await Promise.all([
+    prisma.campaign.findMany({
+      where: { userId, type: GAMIFICATION_CAMPAIGN_TYPE },
+      select: { id: true, name: true, footerText: true, actionsJson: true },
+    }),
+    prisma.auditLog.findMany({
+      where: {
+        userId,
+        action: GAMIFICATION_SPIN_ACTION,
+        entityType: "Campaign",
+      },
+      orderBy: { createdAt: "desc" },
+      take: 1500,
+      select: { id: true, entityId: true, metadataJson: true, createdAt: true },
+    }),
+  ]);
+
+  const campMap = new Map(
+    campaigns.map((c) => [
+      c.id,
+      {
+        name: c.name,
+        config: decodeSpinConfig(c.actionsJson, c.footerText || "spin"),
+      },
+    ])
+  );
+
+  const coupons: Array<{
+    logId: string;
+    entryId: string;
+    campaignId: string;
+    campaignName: string;
+    slug: string;
+    rewardLabel: string;
+    rewardDescription: string;
+    couponCode: string;
+    sliceColor: string;
+    isNoPrize: boolean;
+    expiresDays: number;
+    expiresAt: string | null;
+    redemptionStatus: "ACTIVE" | "REDEEMED" | "EXPIRED" | "NO_PRIZE";
+    redeemed: boolean;
+    redeemedAt: string | null;
+    spunAt: string;
+    gameType: "SPIN_WHEEL" | "JELLY_POP";
+  }> = [];
+
+  for (const row of logs) {
+    if (!row.metadataJson || !row.entityId) continue;
+    try {
+      const e = JSON.parse(row.metadataJson) as Partial<SpinEntryRecord>;
+      if (!phoneTailMatches(e.phone, normalizedPhone)) continue;
+      if (e.isNoPrize) continue;
+
+      const meta = campMap.get(row.entityId);
+      const expiresDays = meta?.config.expiresDays ?? 7;
+      const slice =
+        meta?.config.slices.find((s) => s.id === e.rewardSliceId) ??
+        meta?.config.slices.find((s) => s.label === e.rewardLabel);
+      const spunAt = e.spunAt || row.createdAt.toISOString();
+      const red = getRewardRedemptionStatus(
+        {
+          isNoPrize: Boolean(e.isNoPrize),
+          redeemed: e.redeemed === true,
+          spunAt,
+        },
+        expiresDays
+      );
+
+      coupons.push({
+        logId: row.id,
+        entryId: e.entryId || row.id,
+        campaignId: row.entityId,
+        campaignName: meta?.name || e.slug || "Spin & Win",
+        slug: meta?.config.slug || e.slug || "",
+        rewardLabel: e.rewardLabel || "Reward",
+        rewardDescription: slice?.description || "",
+        couponCode: e.couponCode || "",
+        sliceColor: slice?.color || "#7C3AED",
+        isNoPrize: Boolean(e.isNoPrize),
+        expiresDays,
+        expiresAt: red.expiresAt,
+        redemptionStatus: red.status,
+        redeemed: e.redeemed === true,
+        redeemedAt: e.redeemedAt ?? null,
+        spunAt,
+        gameType: e.gameType === "JELLY_POP" ? "JELLY_POP" : "SPIN_WHEEL",
+      });
+    } catch {
+      continue;
+    }
+  }
+
+  return coupons;
+}
+
+export async function sendQuickLoyaltyOtp(
+  userId: string,
+  input: {
+    phone: string;
+    customerName?: string | null;
+    billAmount: number;
+    cashbackAmount: number;
+    couponEntryIds: string[];
+  }
+) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { country: true, currency: true, locale: true, workspaceName: true },
+  });
+  const { normalizedPhone, record } = await findCustomerByVariants(
+    userId,
+    input.phone,
+    user?.country
+  );
+  if (!normalizedPhone) {
+    return { ok: false as const, status: 400, error: "Enter a valid mobile number." };
+  }
+
+  const cashbackReq = roundCashback(Math.max(0, input.cashbackAmount));
+  const uniqueIds = [...new Set(input.couponEntryIds.map((x) => x.trim()).filter(Boolean))];
+
+  if (cashbackReq <= 0 && uniqueIds.length === 0) {
+    return {
+      ok: false as const,
+      status: 400,
+      error: "Select at least one coupon or enter cashback to redeem.",
+    };
+  }
+
+  if (cashbackReq > 0 && (!record || record.cashbackBalance < cashbackReq)) {
+    return {
+      ok: false as const,
+      status: 400,
+      error: `Insufficient cashback balance. Available: ${formatMajorMoney(
+        record?.cashbackBalance ?? 0,
+        user?.currency || "INR",
+        user?.locale || "en-IN"
+      )}.`,
+    };
+  }
+
+  const allCoupons = await getCustomerCouponsForPhone(userId, input.phone);
+  const selectedCoupons = uniqueIds.map((id) => allCoupons.find((c) => c.entryId === id));
+  if (selectedCoupons.some((c) => !c)) {
+    return {
+      ok: false as const,
+      status: 404,
+      error: "One or more selected coupons were not found for this phone number.",
+    };
+  }
+  const invalidCoupon = selectedCoupons.find((c) => c && c.redemptionStatus !== "ACTIVE");
+  if (invalidCoupon) {
+    return {
+      ok: false as const,
+      status: 409,
+      error: `Coupon ${invalidCoupon.couponCode} is ${invalidCoupon.redemptionStatus.toLowerCase()} and cannot be redeemed.`,
+    };
+  }
+
+  // Enforce 60s resend cooldown per customer
+  const recentOtp = await prisma.loyaltyOtp.findFirst({
+    where: { userId, normalizedPhone, consumedAt: null },
+    orderBy: { createdAt: "desc" },
+  });
+  if (recentOtp && recentOtp.resendAvailableAt > new Date()) {
+    const waitSec = Math.ceil((recentOtp.resendAvailableAt.getTime() - Date.now()) / 1000);
+    return {
+      ok: false as const,
+      status: 429,
+      error: `Please wait ${waitSec}s before requesting another OTP.`,
+    };
+  }
+
+  const code = String(crypto.randomInt(1000, 10000));
+  const now = new Date();
+  const digest = buildQuickSelectionDigest(uniqueIds);
+  const otpRow = await prisma.loyaltyOtp.create({
+    data: {
+      userId,
+      normalizedPhone,
+      orderRef: digest,
+      amount: cashbackReq,
+      codeHash: hashOtpCode(code, userId, normalizedPhone),
+      expiresAt: new Date(now.getTime() + OTP_TTL_MS),
+      resendAvailableAt: new Date(now.getTime() + OTP_RESEND_COOLDOWN_MS),
+    },
+  });
+
+  const businessName = user?.workspaceName || "Cielora Store";
+  const parts: string[] = [];
+  if (selectedCoupons.length > 0) {
+    parts.push(
+      `coupon(s) ${selectedCoupons.map((c) => c!.couponCode).join(", ")}`
+    );
+  }
+  if (cashbackReq > 0) {
+    parts.push(
+      `${formatMajorMoney(cashbackReq, user?.currency || "INR", user?.locale || "en-IN")} cashback`
+    );
+  }
+  const bodyText = `Your OTP to redeem ${parts.join(" + ")} at ${businessName} is ${code}. Valid for 5 minutes. Do not share this code.`;
+
+  const activeProgram = await prisma.loyaltyProgram.findFirst({
+    where: { userId, isActive: true },
+    orderBy: { createdAt: "desc" },
+  });
+
+  const waRes = await sendLoyaltyWhatsAppDispatch({
+    userId,
+    normalizedPhone,
+    bodyText,
+    templateName: activeProgram?.otpTemplateName ?? null,
+    templateLanguage: activeProgram?.templateLanguage || "en",
+    templateParams: [code],
+    isAuthOtp: Boolean(activeProgram?.otpTemplateName),
+  });
+
+  const allowDevPreview =
+    process.env.NODE_ENV !== "production" && waRes.status === "NOT_CONFIGURED";
+
+  return {
+    ok: true as const,
+    stageId: otpRow.id,
+    expiresAt: otpRow.expiresAt.toISOString(),
+    resendCooldownSec: 60,
+    whatsappStatus: waRes.status,
+    whatsappError: waRes.error,
+    ...(allowDevPreview ? { devOtpPreview: code } : {}),
+  };
+}
+
+export async function verifyAndRedeemQuickLoyalty(
+  userId: string,
+  input: {
+    phone: string;
+    stageId: string;
+    otp: string;
+    customerName?: string | null;
+    billAmount: number;
+    cashbackAmount: number;
+    couponEntryIds: string[];
+    orderType: LoyaltyOrderType;
+    actorEmail: string;
+  }
+) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { country: true },
+  });
+  const cc = defaultCountryCodeForCountry(user?.country);
+  const normalizedPhone = normalizeLoyaltyPhone(input.phone, cc);
+  const uniqueIds = [...new Set(input.couponEntryIds.map((x) => x.trim()).filter(Boolean))];
+  const cashbackReq = roundCashback(Math.max(0, input.cashbackAmount));
+  const expectedDigest = buildQuickSelectionDigest(uniqueIds);
+
+  const otpRow = await prisma.loyaltyOtp.findFirst({
+    where: { id: input.stageId, userId, normalizedPhone },
+  });
+  if (!otpRow) {
+    return { ok: false as const, status: 404, error: "OTP session not found." };
+  }
+  if (otpRow.consumedAt) {
+    return { ok: false as const, status: 409, error: "This OTP has already been used." };
+  }
+  if (otpRow.expiresAt < new Date()) {
+    return { ok: false as const, status: 410, error: "OTP expired. Request a new code." };
+  }
+  if (otpRow.attempts >= OTP_MAX_ATTEMPTS) {
+    return { ok: false as const, status: 429, error: "Too many incorrect attempts. Request a new OTP." };
+  }
+  if (Math.abs(roundCashback(otpRow.amount) - cashbackReq) > 0.01) {
+    return { ok: false as const, status: 400, error: "Cashback amount does not match OTP request." };
+  }
+  if (otpRow.orderRef !== expectedDigest) {
+    return { ok: false as const, status: 400, error: "Selected coupons do not match OTP request." };
+  }
+
+  const valid = verifyOtpHash(input.otp.trim(), otpRow.codeHash, userId, normalizedPhone);
+  if (!valid) {
+    await prisma.loyaltyOtp.update({
+      where: { id: otpRow.id },
+      data: { attempts: { increment: 1 } },
+    });
+    return { ok: false as const, status: 400, error: "Incorrect OTP code. Please try again." };
+  }
+
+  // Atomically consume OTP right now if no cashback phase needs it, or mark verified for settle
+  const now = new Date();
+  if (cashbackReq <= 0) {
+    const claimed = await prisma.loyaltyOtp.updateMany({
+      where: { id: otpRow.id, userId, consumedAt: null },
+      data: { verifiedAt: now, consumedAt: now },
+    });
+    if (claimed.count === 0) {
+      return { ok: false as const, status: 409, error: "This OTP has already been used." };
+    }
+  } else {
+    await prisma.loyaltyOtp.update({
+      where: { id: otpRow.id },
+      data: { verifiedAt: now },
+    });
+  }
+
+  // Redeem all selected coupons inside AuditLog
+  const allCoupons = await getCustomerCouponsForPhone(userId, input.phone);
+  const redeemedCoupons: Array<{
+    couponCode: string;
+    rewardLabel: string;
+    campaignName: string;
+  }> = [];
+
+  for (const id of uniqueIds) {
+    const coupon = allCoupons.find((c) => c.entryId === id);
+    if (!coupon || coupon.redemptionStatus !== "ACTIVE") continue;
+    const logRow = await prisma.auditLog.findFirst({
+      where: { id: coupon.logId, userId, action: GAMIFICATION_SPIN_ACTION },
+      select: { id: true, metadataJson: true },
+    });
+    if (!logRow?.metadataJson) continue;
+    try {
+      const parsed = JSON.parse(logRow.metadataJson) as SpinEntryRecord;
+      if (parsed.redeemed) continue;
+      parsed.redeemed = true;
+      parsed.redeemedAt = now.toISOString();
+      parsed.redeemedBy = input.actorEmail;
+      parsed.redeemedNote = `Redeemed via Quick Loyalty OTP (Bill: ${input.billAmount})`;
+      await prisma.auditLog.update({
+        where: { id: logRow.id },
+        data: { metadataJson: JSON.stringify(parsed) },
+      });
+      redeemedCoupons.push({
+        couponCode: coupon.couponCode,
+        rewardLabel: coupon.rewardLabel,
+        campaignName: coupon.campaignName,
+      });
+    } catch {
+      continue;
+    }
+  }
+
+  // Settle cashback + bill earn if billAmount > 0 or cashbackReq > 0
+  let cashbackRedeemed = 0;
+  let cashbackEarned = 0;
+  let whatsappStatus = "NOT_CONFIGURED";
+  let customerPayload = null;
+
+  if (input.billAmount > 0 || cashbackReq > 0) {
+    const orderRef = `QL-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const settleRes = await awardPointsForCompletedOrder({
+      userId,
+      orderRef,
+      customerPhone: input.phone,
+      customerName: input.customerName ?? null,
+      orderAmount: Math.max(0, input.billAmount),
+      orderType: input.orderType,
+      loyaltyDiscountAmount: cashbackReq,
+      loyaltyPointsRedeemed: cashbackReq,
+      loyaltyStageId: cashbackReq > 0 ? otpRow.id : null,
+      requireVerifiedOtp: cashbackReq > 0,
+      sendWhatsApp: true,
+    });
+    if (!settleRes.ok) {
+      return settleRes;
+    }
+    cashbackRedeemed = settleRes.redeemedAmount;
+    cashbackEarned = settleRes.earnedAmount;
+    whatsappStatus = settleRes.whatsappStatus;
+    customerPayload = settleRes.customer;
+  }
+
+  return {
+    ok: true as const,
+    redeemedCoupons,
+    cashbackRedeemed,
+    cashbackEarned,
+    netPayable: roundCashback(Math.max(0, input.billAmount - cashbackRedeemed)),
+    whatsappStatus,
+    customer: customerPayload,
+  };
 }

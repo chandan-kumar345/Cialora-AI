@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { BotEmblem } from "@/components/BrandArtwork";
 import { CieloraJellyLogo } from "@/components/landing/CieloraJellyLogo";
+import { QuickLoyaltyModal } from "@/components/loyalty/QuickLoyaltyModal";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import {
   formatDate,
@@ -117,6 +118,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }));
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [quickLoyaltyOpen, setQuickLoyaltyOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -690,110 +692,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
-                {/* Recessed Wet-Glass Search Pill */}
-                <div className="group relative hidden md:block md:w-44 lg:w-48 xl:w-56 2xl:w-64">
-                  <span className="pointer-events-none absolute left-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-gradient-to-br from-[#7C3AED] to-[#C026D3] text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.5),0_4px_10px_-2px_rgba(124,58,237,0.45)] transition-transform group-focus-within:scale-105">
-                    <Search className="h-3.5 w-3.5" strokeWidth={2.4} />
-                  </span>
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search campaigns, leads..."
-                    aria-label="Global workspace search"
-                    className="h-10 w-full rounded-full border border-white/95 bg-gradient-to-b from-violet-50/70 to-white/95 pl-10 pr-8 text-[12.5px] font-medium text-slate-800 shadow-[inset_0_2px_6px_rgba(91,33,182,0.08),0_2px_8px_rgba(109,40,217,0.05)] placeholder:text-slate-400 transition focus:border-violet-300 focus:bg-white focus:outline-none focus:ring-4 focus:ring-violet-500/12"
-                  />
-                  {searchQuery.trim().length > 0 && (
-                    <button
-                      type="button"
-                      aria-label="Clear workspace search"
-                      onClick={() => setSearchQuery("")}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-violet-100 hover:text-violet-700"
-                    >
-                      <X className="h-4 w-4" strokeWidth={2.2} />
-                    </button>
-                  )}
-                  {searchQuery.trim().length > 0 && (
-                    <div className="absolute left-0 right-0 top-13 z-40 rounded-2xl border border-white bg-white/95 p-3 shadow-[0_20px_40px_-14px_rgba(91,33,182,0.28)] backdrop-blur-xl">
-                      {searching ? (
-                        <p className="text-xs text-slate-500">Searching...</p>
-                      ) : !hasSearchHits ? (
-                        <p className="text-xs text-slate-500">
-                          No matching records in your workspace.
-                        </p>
-                      ) : (
-                        <div className="space-y-2.5 text-xs">
-                          {searchResults!.campaigns.length > 0 && (
-                            <div>
-                              <p className="font-semibold text-slate-400 uppercase text-[10px]">
-                                Campaigns
-                              </p>
-                              {searchResults!.campaigns.map((c) => (
-                                <Link
-                                  key={c.id}
-                                  href="/campaigns"
-                                  onClick={() => setSearchQuery("")}
-                                  className="mt-1 flex items-center justify-between rounded-lg px-2 py-1 hover:bg-slate-50"
-                                >
-                                  <span className="font-medium text-slate-800">
-                                    {c.name}
-                                  </span>
-                                  <span className="text-[11px] text-slate-500">
-                                    {c.channel}
-                                  </span>
-                                </Link>
-                              ))}
-                            </div>
-                          )}
-                          {searchResults!.leads.length > 0 && (
-                            <div>
-                              <p className="font-semibold text-slate-400 uppercase text-[10px]">
-                                Leads CRM
-                              </p>
-                              {searchResults!.leads.map((l) => (
-                                <Link
-                                  key={l.id}
-                                  href="/leads"
-                                  onClick={() => setSearchQuery("")}
-                                  className="mt-1 flex items-center justify-between rounded-lg px-2 py-1 hover:bg-slate-50"
-                                >
-                                  <span className="font-medium text-slate-800">
-                                    {l.fullName}
-                                  </span>
-                                  <span className="text-[11px] text-slate-500">
-                                    {l.stage}
-                                  </span>
-                                </Link>
-                              ))}
-                            </div>
-                          )}
-                          {searchResults!.socialPosts.length > 0 && (
-                            <div>
-                              <p className="font-semibold text-slate-400 uppercase text-[10px]">
-                                Social Posts
-                              </p>
-                              {searchResults!.socialPosts.map((s) => (
-                                <Link
-                                  key={s.id}
-                                  href="/social"
-                                  onClick={() => setSearchQuery("")}
-                                  className="mt-1 flex items-center justify-between rounded-lg px-2 py-1 hover:bg-slate-50"
-                                >
-                                  <span className="font-medium text-slate-800">
-                                    {s.title}
-                                  </span>
-                                  <span className="text-[11px] text-slate-500">
-                                    {s.platform}
-                                  </span>
-                                </Link>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                {/* Quick Loyalty Header Button (replaces Search bar) */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifOpen(false);
+                    setProfileMenuOpen(false);
+                    setQuickLoyaltyOpen(true);
+                  }}
+                  aria-label="Open Quick Loyalty"
+                  className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-white bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 px-3 text-[12px] font-extrabold text-white shadow-[inset_0_2px_0_rgba(255,255,255,0.45),0_8px_18px_-6px_rgba(5,150,105,0.52)] transition duration-200 hover:-translate-y-0.5 hover:brightness-105 active:translate-y-0 sm:h-10 sm:px-4 sm:text-[12.5px]"
+                >
+                  <Coins className="h-4 w-4 shrink-0 text-amber-200" strokeWidth={2.3} />
+                  <span className="hidden sm:inline">Quick Loyalty</span>
+                  <span className="sm:hidden">Loyalty</span>
+                </button>
 
                 {/* Compact Mobile AI Assistant Orb (desktop keeps full pill below) */}
                 <button
@@ -1216,6 +1129,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       )}
+      <QuickLoyaltyModal
+        open={quickLoyaltyOpen}
+        onClose={() => setQuickLoyaltyOpen(false)}
+        businessName={user.workspaceName || "Cielora Store"}
+        currency={user.currency || "INR"}
+        locale={user.locale || "en-IN"}
+      />
     </div>
   );
 }
