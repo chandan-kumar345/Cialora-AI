@@ -193,11 +193,27 @@
   .jelly-pulse-ring,
   .jelly-arcade-bob,
   .jelly-pop-burst,
-  .jelly-score-float {
-    animation: none;
+  .jelly-score-float,
+  .jelly-sparkle-twinkle,
+  .jelly-card-enter,
+  .jelly-bulb-chase,
+  .jelly-win-halo,
+  .jelly-toast-pop,
+  .jelly-btn-shimmer::after,
+  .jelly-modal-sheet,
+  .jelly-ticket-reveal,
+  .jelly-wallet-badge-pop {
+    animation: none !important;
   }
-  .jelly-arcade-bob {
-    transform: none;
+  .jelly-arcade-bob,
+  .jelly-card-enter,
+  .jelly-modal-sheet,
+  .jelly-ticket-reveal {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+  .jelly-hero-stage-sheen {
+    opacity: 0 !important;
   }
   .spin-wheel-disc,
   .spin-pointer-flapper {
@@ -1029,6 +1045,8 @@ body {
   .jelly-btn-rose,
   .jelly-btn-violet,
   .jelly-btn-icon,
+  .jelly-spin-white-cta,
+  .jelly-share-pill,
   .jelly-input {
     transition: none;
   }
@@ -1244,4 +1262,319 @@ body {
   pointer-events: none;
   will-change: transform, opacity;
   animation: jellyScoreFloat 620ms cubic-bezier(0.22, 1.1, 0.36, 1) forwards;
+}
+
+/* =========================================================
+   Spin & Win Jelly Morphism Experience (Knowwu Feature Parity)
+   GPU-only transform/opacity/clip-path + reduced-motion safe
+   ========================================================= */
+.jelly-spin-hero-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 36px;
+  border: 2.5px solid rgba(255, 255, 255, 0.94);
+  background:
+    radial-gradient(ellipse 75% 42% at 18% 0%, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0) 64%),
+    radial-gradient(ellipse 68% 48% at 92% 100%, rgba(253, 186, 116, 0.42) 0%, rgba(253, 186, 116, 0) 70%),
+    linear-gradient(148deg, #ec4899 0%, #db2777 24%, #9333ea 64%, #ff7f50 100%);
+  box-shadow:
+    inset 0 3px 0 rgba(255, 255, 255, 0.68),
+    inset 0 -10px 26px -10px rgba(67, 24, 128, 0.38),
+    0 28px 60px -22px rgba(219, 39, 119, 0.45);
+}
+
+.jelly-hero-stage-sheen {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  opacity: var(--jm-sheen-o, 0);
+  background: radial-gradient(
+    280px 220px at var(--jm-mx, 50%) var(--jm-my, 28%),
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.1) 46%,
+    rgba(255, 255, 255, 0) 74%
+  );
+  transition: opacity 200ms ease;
+}
+
+.jelly-frosted-terms {
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.12) 100%
+  );
+  border: 1.5px solid rgba(255, 255, 255, 0.36);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.48),
+    0 12px 28px -18px rgba(36, 11, 82, 0.42);
+  backdrop-filter: blur(12px);
+}
+
+.jelly-dashed-unlock {
+  background:
+    radial-gradient(ellipse 84% 46% at 18% 0%, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(125deg, #fff1f7 0%, #fff4ec 52%, #f5efff 100%);
+  border: 2px dashed rgba(255, 127, 80, 0.72);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.96);
+}
+
+.jelly-spin-white-cta {
+  position: relative;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  background:
+    radial-gradient(ellipse 74% 48% at 24% 8%, #ffffff 0%, rgba(255, 255, 255, 0) 72%),
+    linear-gradient(180deg, #ffffff 0%, #fff2f8 100%);
+  border: 2.5px solid #ffffff;
+  color: #db2777;
+  box-shadow:
+    inset 0 3px 0 #ffffff,
+    inset 0 -4px 10px -4px rgba(219, 39, 119, 0.16),
+    0 0 0 4px rgba(255, 255, 255, 0.24),
+    0 16px 30px -10px rgba(36, 11, 82, 0.44);
+  transition: transform 180ms cubic-bezier(0.22, 1.38, 0.36, 1), filter 160ms ease;
+}
+
+.jelly-spin-white-cta:hover:not(:disabled),
+.jelly-spin-white-cta:focus-visible:not(:disabled) {
+  transform: translate3d(0, -2px, 0) scale3d(1.03, 0.985, 1);
+  filter: brightness(1.03);
+}
+
+.jelly-spin-white-cta:active:not(:disabled) {
+  transform: translate3d(0, 2px, 0) scale3d(0.95, 1.04, 1);
+  transition: transform 80ms ease;
+}
+
+.jelly-btn-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    112deg,
+    rgba(255, 255, 255, 0) 24%,
+    rgba(255, 255, 255, 0.62) 48%,
+    rgba(255, 255, 255, 0) 70%
+  );
+  transform: translate3d(-125%, 0, 0);
+  animation: jellySheenSweep 4.6s ease-in-out infinite;
+}
+
+@keyframes jellySheenSweep {
+  0%, 58% {
+    transform: translate3d(-125%, 0, 0);
+  }
+  84%, 100% {
+    transform: translate3d(125%, 0, 0);
+  }
+}
+
+.jelly-share-pill {
+  position: relative;
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  background:
+    radial-gradient(ellipse 72% 46% at 24% 10%, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(135deg, #10b981 0%, #059669 52%, #047857 100%);
+  border: 2px solid rgba(255, 255, 255, 0.88);
+  color: #ffffff;
+  box-shadow:
+    inset 0 2.5px 2px rgba(255, 255, 255, 0.52),
+    inset 0 -4px 10px -4px rgba(6, 78, 59, 0.28),
+    0 12px 24px -10px rgba(5, 150, 105, 0.42);
+  transition: transform 180ms cubic-bezier(0.22, 1.38, 0.36, 1), filter 160ms ease;
+}
+
+.jelly-share-pill:hover,
+.jelly-share-pill:focus-visible {
+  transform: translate3d(0, -1.5px, 0) scale3d(1.03, 0.985, 1);
+  filter: brightness(1.05);
+}
+
+.jelly-share-pill:active {
+  transform: translate3d(0, 1.5px, 0) scale3d(0.94, 1.05, 1);
+  transition: transform 80ms ease;
+}
+
+@keyframes jellySparkleTwinkle {
+  0%, 100% {
+    opacity: 0.38;
+    transform: scale3d(0.84, 0.84, 1) rotate(0deg);
+  }
+  50% {
+    opacity: 0.96;
+    transform: scale3d(1.14, 1.14, 1) rotate(12deg);
+  }
+}
+
+.jelly-sparkle-twinkle {
+  will-change: transform, opacity;
+  animation: jellySparkleTwinkle 3.2s ease-in-out infinite;
+}
+
+@keyframes jellyCardEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale3d(0.975, 0.975, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.jelly-card-enter {
+  animation: jellyCardEnter 420ms cubic-bezier(0.22, 1.24, 0.36, 1) var(--je-delay, 0ms) both;
+}
+
+@keyframes jellyBulbChase {
+  0%, 100% {
+    opacity: 0.42;
+    transform: translate(-50%, -50%) scale3d(0.88, 0.88, 1);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale3d(1.22, 1.22, 1);
+  }
+}
+
+.jelly-bulb-chase {
+  will-change: transform, opacity;
+  animation: jellyBulbChase var(--jb-dur, 1.8s) ease-in-out var(--jb-delay, 0ms) infinite;
+}
+
+@keyframes jellyWinHalo {
+  0% {
+    opacity: 0.78;
+    transform: scale3d(0.94, 0.94, 1);
+  }
+  55% {
+    opacity: 0.25;
+    transform: scale3d(1.12, 1.12, 1);
+  }
+  100% {
+    opacity: 0.78;
+    transform: scale3d(0.94, 0.94, 1);
+  }
+}
+
+.jelly-win-halo {
+  will-change: transform, opacity;
+  animation: jellyWinHalo 1.9s ease-in-out infinite;
+}
+
+@keyframes jellyToastPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 14px, 0) scale3d(0.86, 0.86, 1);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(-50%, -2px, 0) scale3d(1.04, 0.97, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.jelly-toast-pop {
+  animation: jellyToastPop 260ms cubic-bezier(0.22, 1.35, 0.36, 1) both;
+}
+
+@keyframes jellyModalSheet {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0) scale3d(0.93, 0.93, 1);
+  }
+  68% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale3d(1.015, 0.99, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.jelly-modal-sheet {
+  animation: jellyModalSheet 340ms cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+
+@keyframes jellyTicketReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale3d(0.94, 0.94, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.jelly-ticket-reveal {
+  animation: jellyTicketReveal 320ms cubic-bezier(0.22, 1.28, 0.36, 1) var(--jt-delay, 0ms) both;
+}
+
+@keyframes jellyWalletBadgePop {
+  0% {
+    transform: scale3d(0.6, 0.6, 1);
+  }
+  60% {
+    transform: scale3d(1.25, 0.88, 1);
+  }
+  100% {
+    transform: scale3d(1, 1, 1);
+  }
+}
+
+.jelly-wallet-badge-pop {
+  animation: jellyWalletBadgePop 320ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+
+.jelly-step-orb {
+  background:
+    radial-gradient(ellipse 74% 48% at 28% 14%, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0) 68%),
+    linear-gradient(145deg, #f472b6 0%, #8b5cf6 58%, #431880 100%);
+  border: 2px solid #ffffff;
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, 0.55),
+    0 10px 20px -8px rgba(124, 58, 237, 0.44);
+}
+
+.jelly-brand-badge {
+  background:
+    radial-gradient(ellipse 78% 48% at 26% 12%, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0) 68%),
+    linear-gradient(155deg, #ffffff 0%, #fdf2f8 52%, #ede9fe 100%);
+  border: 4px solid #ffffff;
+  box-shadow:
+    inset 0 3px 6px rgba(255, 255, 255, 0.96),
+    0 0 0 7px rgba(255, 255, 255, 0.22),
+    0 16px 34px -10px rgba(36, 11, 82, 0.42);
+}
+
+.jelly-confetti-circle {
+  border-radius: 9999px;
+  width: 10px;
+  height: 10px;
+}
+
+.jelly-confetti-star {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  clip-path: polygon(
+    50% 0%,
+    64% 36%,
+    100% 50%,
+    64% 64%,
+    50% 100%,
+    36% 64%,
+    0% 50%,
+    36% 36%
+  );
 }

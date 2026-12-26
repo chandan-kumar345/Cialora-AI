@@ -11,6 +11,7 @@ import {
   getRewardRedemptionStatus,
   getSpinCampaignAvailability,
   getUpcomingSpecialDates,
+  parseTermsBullets,
   pickWeightedSlice,
   renderGamificationMessage,
   sanitizePublicCtaUrl,
@@ -158,7 +159,17 @@ describe("Spin & Win Gamification helpers", () => {
       formatFamilyDetailsSummary({ spouseName: "Neha", kidsCount: 2, note: "Loves pizza" }),
       "Spouse: Neha · Kids: 2 · Loves pizza"
     );
+    assert.equal(
+      formatFamilyDetailsSummary({
+        members: [{ name: "Aanya", relation: "Child", occasionDate: "2020-05-12" }],
+      }),
+      "Child: Aanya (2020-05-12)"
+    );
     assert.equal(formatFamilyDetailsSummary(null), "");
+    assert.deepEqual(
+      parseTermsBullets("* Min bill ₹499\n- One-time use\n• Cannot combine"),
+      ["Min bill ₹499", "One-time use", "Cannot combine"]
+    );
   });
 
   it("computes reward redemption statuses and upcoming birthdays/anniversaries", () => {

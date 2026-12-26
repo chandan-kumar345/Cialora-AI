@@ -1667,10 +1667,13 @@ export default function GamificationPage() {
                           slices={draftConfig.slices}
                           rotationDeg={previewRot}
                           spinId={previewSpinId}
-                          durationMs={4200}
+                          durationMs={5200}
                           spinning={previewSpinning}
                           soundEnabled={previewSoundOn}
                           buttonLabel={draftConfig.buttonLabel}
+                          brandName={draftConfig.businessName}
+                          pointerPosition="left"
+                          centerMode="brand"
                           onSpinClick={triggerPreviewSpin}
                           onSpinComplete={handlePreviewSpinComplete}
                           size={248}

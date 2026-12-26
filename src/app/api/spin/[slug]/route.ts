@@ -45,6 +45,22 @@ const spinSubmitSchema = z.object({
   spouseName: z.string().trim().max(100).optional().nullable(),
   kidsCount: z.number().int().min(0).max(20).optional().nullable(),
   familyNote: z.string().trim().max(240).optional().nullable(),
+  familyMembers: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(80),
+        relation: z.enum(["Spouse", "Child", "Parent", "Sibling", "Other"]),
+        occasionDate: z
+          .string()
+          .trim()
+          .regex(/^(\d{4}-\d{2}-\d{2})?$/, "Invalid family occasion date.")
+          .optional()
+          .nullable(),
+      })
+    )
+    .max(3)
+    .optional()
+    .nullable(),
   gameScore: z.number().int().min(0).max(250).optional().nullable(),
   gameMaxCombo: z.number().int().min(0).max(100).optional().nullable(),
 });
@@ -196,15 +212,33 @@ export async function POST(request: NextRequest, context: RouteParams) {
     ? "TRY-AGAIN"
     : generateCouponCode(slice.couponPrefix);
   const entryId = `spin_${crypto.randomUUID().slice(0, 12)}`;
+  const cleanedMembers = (parsed.data.familyMembers ?? [])
+    .map((m) => ({
+      name: m.name.trim(),
+      relation: m.relation,
+      occasionDate: m.occasionDate?.trim() || null,
+    }))
+    .filter((m) => m.name.length > 0);
+  const derivedSpouse =
+    parsed.data.spouseName?.trim() ||
+    cleanedMembers.find((m) => m.relation === "Spouse")?.name ||
+    null;
+  const derivedKidsCount =
+    typeof parsed.data.kidsCount === "number"
+      ? parsed.data.kidsCount
+      : cleanedMembers.some((m) => m.relation === "Child")
+        ? cleanedMembers.filter((m) => m.relation === "Child").length
+        : null;
   const familyDetails =
-    parsed.data.spouseName ||
-    typeof parsed.data.kidsCount === "number" ||
-    parsed.data.familyNote
+    derivedSpouse ||
+    typeof derivedKidsCount === "number" ||
+    parsed.data.familyNote ||
+    cleanedMembers.length > 0
       ? {
-          spouseName: parsed.data.spouseName?.trim() || null,
-          kidsCount:
-            typeof parsed.data.kidsCount === "number" ? parsed.data.kidsCount : null,
+          spouseName: derivedSpouse,
+          kidsCount: derivedKidsCount,
           note: parsed.data.familyNote?.trim() || null,
+          ...(cleanedMembers.length > 0 ? { members: cleanedMembers } : {}),
         }
       : null;
 

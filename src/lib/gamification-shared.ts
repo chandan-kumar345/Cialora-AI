@@ -14,10 +14,43 @@ export interface SpinSlice {
   stockLimit?: number | null;
 }
 
+export interface SpinFamilyMember {
+  name: string;
+  relation: "Spouse" | "Child" | "Parent" | "Sibling" | "Other";
+  occasionDate?: string | null;
+}
+
 export interface SpinFamilyDetails {
   spouseName?: string | null;
   kidsCount?: number | null;
   note?: string | null;
+  members?: SpinFamilyMember[] | null;
+}
+
+export const COUNTRY_DIAL_CODES = [
+  { code: "+91", label: "IN +91" },
+  { code: "+1", label: "US/CA +1" },
+  { code: "+44", label: "UK +44" },
+  { code: "+971", label: "UAE +971" },
+  { code: "+65", label: "SG +65" },
+  { code: "+61", label: "AU +61" },
+  { code: "+49", label: "DE +49" },
+  { code: "+33", label: "FR +33" },
+  { code: "+81", label: "JP +81" },
+  { code: "+966", label: "SA +966" },
+  { code: "+974", label: "QA +974" },
+  { code: "+92", label: "PK +92" },
+  { code: "+880", label: "BD +880" },
+  { code: "+977", label: "NP +977" },
+  { code: "+94", label: "LK +94" },
+] as const;
+
+export function parseTermsBullets(termsText: string | null | undefined): string[] {
+  if (!termsText || !termsText.trim()) return [];
+  return termsText
+    .split(/\r?\n|(?=\s[•*]\s)/)
+    .map((line) => line.replace(/^[\s*•\-–—]+/, "").trim())
+    .filter(Boolean);
 }
 
 export interface SpinFormFieldsConfig {
@@ -272,6 +305,14 @@ export function formatFamilyDetailsSummary(
   if (family.spouseName?.trim()) parts.push(`Spouse: ${family.spouseName.trim()}`);
   if (typeof family.kidsCount === "number" && family.kidsCount >= 0) {
     parts.push(`Kids: ${family.kidsCount}`);
+  }
+  if (Array.isArray(family.members) && family.members.length > 0) {
+    for (const m of family.members) {
+      const mName = m.name?.trim();
+      if (!mName) continue;
+      const dateBit = m.occasionDate?.trim() ? ` (${m.occasionDate.trim()})` : "";
+      parts.push(`${m.relation}: ${mName}${dateBit}`);
+    }
   }
   if (family.note?.trim()) parts.push(family.note.trim());
   return parts.join(" · ");
