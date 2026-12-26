@@ -114,127 +114,127 @@ const PROVIDER_META: Record<string, ProviderMeta> = {
     group: "social",
     methodLabel: "Meta OAuth",
     methodTone: "oauth",
-    highlights: ["Schedule Posts, Reels & Stories", "Track reach, likes & engagement"],
-    setupHint: "Requires an Instagram Business or Creator account linked to a Facebook Page.",
+    highlights: ["Schedule Posts, Reels & Stories"],
+    setupHint: "Link an Instagram Business account connected to your Facebook Page.",
     labelPlaceholder: "@your_business",
     keyLabel: "Page Access Token",
-    keyPlaceholder: "Paste long-lived Meta Page Access Token",
+    keyPlaceholder: "Long-lived Meta Page Access Token",
     accountLabel: "Instagram Business Account ID",
     accountPlaceholder: "17841400000000000",
     accountOptional: false,
-    ctaLabel: "Connect Instagram",
+    ctaLabel: "Connect",
   },
   FACEBOOK: {
     group: "social",
     methodLabel: "Meta OAuth",
     methodTone: "oauth",
-    highlights: ["Auto-publish feed posts & Reels", "Sync page comments & insights"],
-    setupHint: "Sign in with a Facebook account that manages your business Page.",
+    highlights: ["Publish feed posts & Reels"],
+    setupHint: "Sign in with a Facebook account that manages your Page.",
     labelPlaceholder: "Your Business Page",
     keyLabel: "Page Access Token",
-    keyPlaceholder: "Paste long-lived Meta Page Access Token",
+    keyPlaceholder: "Long-lived Meta Page Access Token",
     accountLabel: "Facebook Page ID",
     accountPlaceholder: "100000000000000",
     accountOptional: false,
-    ctaLabel: "Connect Facebook",
+    ctaLabel: "Connect",
   },
   LINKEDIN: {
     group: "social",
-    methodLabel: "LinkedIn OAuth",
+    methodLabel: "OAuth",
     methodTone: "oauth",
-    highlights: ["Publish B2B posts, articles & images", "1-click OpenID + w_member_social OAuth"],
-    setupHint: "Click Continue with LinkedIn to authorize publishing and connect your account automatically.",
+    highlights: ["Publish B2B posts & images"],
+    setupHint: "1-click OAuth connects your LinkedIn profile for publishing.",
     labelPlaceholder: "LinkedIn Profile",
     keyLabel: "LinkedIn OAuth Access Token",
     keyPlaceholder: "AQV...",
-    accountLabel: "Author URN or Page ID (optional)",
+    accountLabel: "Author URN or Page ID",
     accountPlaceholder: "urn:li:organization:12345678",
     accountOptional: true,
-    ctaLabel: "Connect LinkedIn",
+    ctaLabel: "Connect",
   },
   WHATSAPP_CLOUD: {
     group: "messaging",
-    methodLabel: "Meta OAuth / Token",
+    methodLabel: "OAuth / Token",
     methodTone: "oauth",
-    highlights: ["Official Cloud API & AI auto-replies", "Automatic webhook subscription"],
-    setupHint: "Prefer QR login instead of Meta Cloud API? Link your phone under Automation → Connect.",
+    highlights: ["Cloud API broadcasts & AI replies"],
+    setupHint: "Or link via QR inside Automation.",
     labelPlaceholder: "Main Business Number",
     keyLabel: "Permanent System User Token",
     keyPlaceholder: "EAAG...",
     accountLabel: "WhatsApp Phone Number ID",
     accountPlaceholder: "105000000000000",
     accountOptional: false,
-    ctaLabel: "Connect WhatsApp",
+    ctaLabel: "Connect",
   },
   TWILIO_SMS: {
     group: "messaging",
     methodLabel: "API Key",
     methodTone: "key",
-    highlights: ["Send SMS campaigns in 180+ countries", "Track delivery statuses globally"],
-    setupHint: "Find your Auth Token and Account SID in the Twilio Console dashboard.",
+    highlights: ["Global SMS campaigns"],
+    setupHint: "Copy Auth Token & Account SID from Twilio Console.",
     labelPlaceholder: "Twilio Production",
-    keyLabel: "Auth Token / API Key",
-    keyPlaceholder: "Enter Twilio Auth Token",
+    keyLabel: "Auth Token",
+    keyPlaceholder: "Twilio Auth Token",
     accountLabel: "Account SID",
     accountPlaceholder: "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
     accountOptional: true,
-    ctaLabel: "Connect Twilio",
+    ctaLabel: "Connect",
   },
   META_MARKETING: {
     group: "ads",
-    methodLabel: "Meta OAuth / Token",
+    methodLabel: "Meta OAuth",
     methodTone: "oauth",
-    highlights: ["Sync live ad spend & conversions", "Manage FB & IG paid campaigns"],
-    setupHint: "Use Facebook OAuth to pick your Ad Account automatically, or paste a Marketing API token.",
+    highlights: ["FB & IG live ads & spend sync"],
+    setupHint: "Use Facebook OAuth to auto-detect Ad Accounts.",
     labelPlaceholder: "Main Meta Ad Account",
     keyLabel: "Marketing API Access Token",
-    keyPlaceholder: "Paste long-lived Meta user/system token",
+    keyPlaceholder: "Long-lived Meta token",
     accountLabel: "Meta Ad Account ID",
     accountPlaceholder: "act_1234567890",
     accountOptional: false,
-    ctaLabel: "Connect Meta Ads",
+    ctaLabel: "Connect",
   },
   GOOGLE_ADS: {
     group: "ads",
     methodLabel: "OAuth / Token",
     methodTone: "oauth",
-    highlights: ["Search, Display & PMax reporting", "Live API insights + UTM attribution"],
-    setupHint: "Connect via Google OAuth to grant adwords scope automatically, or enter Developer Token + Customer ID (123-456-7890) manually.",
+    highlights: ["Search, Display & PMax sync"],
+    setupHint: "Use Google Ads OAuth or paste Developer Token + Customer ID.",
     labelPlaceholder: "Google Ads Production",
-    keyLabel: "Developer Token (or ya29... OAuth token)",
-    keyPlaceholder: "Enter Google Ads developer token",
-    accountLabel: "Customer ID (10 digits)",
+    keyLabel: "Developer Token (or ya29...)",
+    keyPlaceholder: "Google Ads developer token",
+    accountLabel: "Customer ID",
     accountPlaceholder: "123-456-7890",
     accountOptional: true,
-    ctaLabel: "Connect Google Ads",
+    ctaLabel: "Connect",
   },
   SENDGRID_SMTP: {
     group: "dev",
-    methodLabel: "Email ID / SMTP / API",
+    methodLabel: "SMTP / API",
     methodTone: "key",
-    highlights: ["Send from your Gmail, Outlook, Zoho or domain email", "Also supports SendGrid, Resend & Brevo"],
-    setupHint: "Connect your own email ID with SMTP + App Password, or use a SendGrid / Resend / Brevo API key.",
+    highlights: ["Gmail, Outlook, Zoho, Resend & SendGrid"],
+    setupHint: "Use your Email ID + App Password, or an API key.",
     labelPlaceholder: "My Business Email",
-    keyLabel: "Provider API Key / App Password",
+    keyLabel: "App Password / API Key",
     keyPlaceholder: "App Password or API Key",
     accountLabel: "Your Email ID (From)",
-    accountPlaceholder: "you@gmail.com or hello@yourbrand.com",
+    accountPlaceholder: "you@gmail.com",
     accountOptional: false,
-    ctaLabel: "Connect Email",
+    ctaLabel: "Connect",
   },
   WEBHOOK: {
     group: "dev",
-    methodLabel: "HTTPS Webhook",
+    methodLabel: "Webhook",
     methodTone: "webhook",
-    highlights: ["Stream real-time lead & campaign events", "HMAC-signed HTTPS payloads"],
-    setupHint: "Provide a signing secret and the public HTTPS endpoint that receives Cielora events.",
+    highlights: ["Signed HTTPS event stream"],
+    setupHint: "Enter signing secret and HTTPS endpoint.",
     labelPlaceholder: "CRM Event Webhook",
     keyLabel: "Signing Secret",
     keyPlaceholder: "whsec_xxxxxxxx",
-    accountLabel: "Endpoint Label / Account ID (optional)",
+    accountLabel: "Label / Account ID",
     accountPlaceholder: "prod-crm-hook",
     accountOptional: true,
-    ctaLabel: "Add Webhook",
+    ctaLabel: "Add",
   },
 };
 
@@ -247,31 +247,31 @@ const GROUPS: Array<{
 }> = [
   {
     id: "social",
-    title: "Social Media Publishing",
-    subtitle: "Connect Instagram & Facebook via 1-click Meta OAuth to schedule Posts, Reels & Stories.",
+    title: "Social",
+    subtitle: "Instagram, Facebook & LinkedIn",
     icon: Sparkles,
     accent: "bg-violet-100 text-violet-700",
   },
   {
     id: "messaging",
-    title: "Messaging & Customer Chat",
-    subtitle: "Reply to customers via Official WhatsApp Cloud API or global SMS delivery.",
+    title: "Messaging",
+    subtitle: "WhatsApp Cloud & SMS",
     icon: MessageCircle,
     accent: "bg-emerald-100 text-emerald-700",
   },
   {
     id: "ads",
-    title: "Paid Advertising",
-    subtitle: "Sync spend, impressions, clicks & conversions from your ad accounts.",
+    title: "Paid Ads",
+    subtitle: "Meta & Google Ads",
     icon: Megaphone,
     accent: "bg-sky-100 text-sky-700",
   },
   {
     id: "dev",
-    title: "Email & Developer Tools",
-    subtitle: "Send outbound emails and forward real-time workspace events to external systems.",
+    title: "Email & Dev",
+    subtitle: "SMTP, API email & webhooks",
     icon: Webhook,
-    accent: "bg-slate-200/80 text-slate-700",
+    accent: "bg-amber-100 text-amber-700",
   },
 ];
 
@@ -1078,24 +1078,21 @@ export default function IntegrationsPage() {
         <button
           type="button"
           onClick={() => setOauthPickerOpen(false)}
-          className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-slate-800 hover:text-violet-700"
+          className="jelly-pill inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-bold text-slate-800"
         >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Back to Integrations</span>
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>Back</span>
         </button>
 
-        <div className="rounded-[26px] border border-violet-100 bg-white p-6 shadow-[0_14px_40px_-14px_rgba(91,33,182,0.16)] sm:p-8">
+        <div className="jelly-surface jelly-card-enter rounded-[30px] p-6 sm:p-7">
           <div className="text-center">
-            <div className="mx-auto inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3.5 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200/70">
-              <CheckCircle2 className="h-4 w-4" />
-              <span>Meta Login Verified</span>
-            </div>
-            <h1 className="mt-3 text-xl font-extrabold tracking-tight text-slate-900">
-              Select the Accounts to Connect
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200/80">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>Meta Verified</span>
+            </span>
+            <h1 className="mt-2.5 text-xl font-black tracking-tight text-slate-900">
+              Pick Accounts
             </h1>
-            <p className="mt-1 text-xs text-slate-500">
-              Pick the exact accounts this workspace should manage. Tokens are encrypted with AES-256-GCM.
-            </p>
           </div>
 
           {oauthLoading ? (
@@ -1342,78 +1339,52 @@ export default function IntegrationsPage() {
   // ============================================================================
   if (metaFlowOpen) {
     return (
-      <div className="mx-auto max-w-xl space-y-4">
+      <div className="mx-auto max-w-lg space-y-4">
         <button
           type="button"
           onClick={() => setMetaFlowOpen(false)}
-          className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-slate-800 hover:text-violet-700"
+          className="jelly-pill inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-bold text-slate-800"
         >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Back to Integrations</span>
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>Back</span>
         </button>
 
-        <div className="rounded-[26px] border border-violet-100 bg-white p-6 shadow-[0_14px_40px_-14px_rgba(91,33,182,0.16)] sm:p-8">
+        <div className="jelly-surface jelly-card-enter rounded-[30px] p-6 sm:p-7">
           <div className="text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#EEF4FF] to-[#F5F0FF] ring-1 ring-violet-100">
-              <MetaBrandEmblem className="h-9 w-12" />
+            <div className="jelly-brand-badge mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#EEF4FF] to-[#F5F0FF]">
+              <MetaBrandEmblem className="h-8 w-11" />
             </div>
-            <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-slate-900">
-              Connect {metaEntryFocus === "INSTAGRAM" ? "Instagram" : "Facebook"} &amp; Meta
+            <h1 className="mt-3 text-xl font-black tracking-tight text-slate-900">
+              Connect {metaEntryFocus === "INSTAGRAM" ? "Instagram" : "Facebook"}
             </h1>
-            <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-slate-500">
-              One quick Facebook login securely links both your Facebook Page and linked Instagram Business account.
+            <p className="mt-1 text-xs text-slate-500">
+              Links your Page &amp; Instagram in one login.
             </p>
           </div>
 
-          {/* 3-step visual summary */}
-          <div className="mt-5 grid grid-cols-3 gap-2 rounded-2xl border border-slate-100 bg-slate-50/80 p-3 text-center text-[11px]">
-            {[
-              { step: "1", title: "Sign in", desc: "Redirect to Meta" },
-              { step: "2", title: "Select", desc: "Pick Page & IG" },
-              { step: "3", title: "Publish", desc: "Auto-post & sync" },
-            ].map((s) => (
-              <div key={s.step} className="space-y-0.5">
-                <span className="mx-auto inline-flex h-5 w-5 items-center justify-center rounded-full bg-violet-600 text-[10px] font-black text-white">
-                  {s.step}
-                </span>
-                <div className="font-bold text-slate-900">{s.title}</div>
-                <div className="text-[10.5px] text-slate-500">{s.desc}</div>
-              </div>
-            ))}
-          </div>
-
           {metaError && (
-            <div role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+            <div role="alert" className="mt-4 flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{metaError}</span>
             </div>
           )}
 
           {/* Primary OAuth action */}
-          <div className="mt-5 rounded-2xl border border-violet-200/80 bg-violet-50/40 p-4">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-slate-900">Recommended · 1-Click OAuth Redirect</span>
-              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                Long-lived token
-              </span>
-            </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
-              Redirects safely to Facebook and returns straight back to your callback URL below.
-            </p>
+          <div className="jelly-card-violet mt-5 rounded-[24px] p-4">
             <a
               href="/api/integrations/meta/oauth/start"
-              className="cielora-ai-btn mt-3.5 inline-flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-white transition"
+              className="jelly-btn-shimmer cielora-ai-btn relative inline-flex w-full items-center justify-center gap-2 overflow-hidden rounded-full py-3 text-sm font-bold text-white transition active:scale-[0.97]"
             >
               <span>Continue with Facebook</span>
               <ArrowRight className="h-4 w-4" />
             </a>
 
-            <div className="mt-3 flex items-center gap-2 rounded-xl border border-violet-200/70 bg-white px-3 py-2 text-[11px]">
+            <div className="mt-3 flex items-center gap-2 rounded-2xl bg-white/85 px-3 py-2 text-[11px]">
               <code className="flex-1 truncate font-mono text-slate-600">{callbackUrl}</code>
               <button
                 type="button"
                 onClick={copyCallbackUrl}
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-violet-50 px-2 py-1 font-bold text-violet-700 hover:bg-violet-100"
+                className="jelly-pill inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-bold text-violet-700"
               >
                 {copiedCallback ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                 <span>{copiedCallback ? "Copied" : "Copy"}</span>
@@ -1422,10 +1393,10 @@ export default function IntegrationsPage() {
           </div>
 
           {/* Collapsible manual fallback */}
-          <details className="group mt-4 rounded-2xl border border-slate-200 bg-white">
-            <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-              <span>Advanced: Paste Page ID &amp; Access Token manually</span>
-              <ChevronDown className="h-4 w-4 text-slate-400 transition group-open:rotate-180" />
+          <details className="group mt-3 rounded-[22px] border border-white/80 bg-white/60">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-[11px] font-bold text-slate-600 hover:text-violet-700">
+              <span>Manual token</span>
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400 transition group-open:rotate-180" />
             </summary>
             <form onSubmit={handleCompleteMetaConnect} className="space-y-3 border-t border-slate-100 p-4 text-xs">
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
@@ -1525,34 +1496,34 @@ export default function IntegrationsPage() {
     const connectedOn = facebookItem?.lastSyncedAt || instagramItem?.lastSyncedAt;
 
     return (
-      <div className="space-y-4">
+      <div className="mx-auto max-w-3xl space-y-4">
         <button
           type="button"
           onClick={() => setMetaDetailOpen(false)}
-          className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-slate-900 hover:text-violet-700"
+          className="jelly-pill inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-bold text-slate-800"
         >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Back to Integrations</span>
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>Back</span>
         </button>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[24px] border border-violet-100 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)]">
+        <div className="jelly-surface jelly-card-enter flex flex-wrap items-center justify-between gap-4 rounded-[30px] p-5">
           <div className="flex items-center gap-3.5">
             <div className="flex items-center -space-x-2">
               <FacebookBrandBadge size="md" className="ring-2 ring-white" />
               <InstagramBrandBadge size="md" className="ring-2 ring-white" />
             </div>
             <div>
-              <h1 className="text-base font-extrabold text-slate-900">
-                Facebook &amp; Instagram Connected
+              <h1 className="text-base font-black text-slate-900">
+                Meta Connected
               </h1>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200/70">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                  <span>{metaConnectedCount}/2 active</span>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-700 ring-1 ring-emerald-200/70">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  <span>{metaConnectedCount}/2 Active</span>
                 </span>
                 {connectedOn && (
-                  <span>
-                    Synced {formatDate(connectedOn, user.timezone, user.locale)}
+                  <span className="text-[11px]">
+                    {formatDate(connectedOn, user.timezone, user.locale)}
                   </span>
                 )}
               </div>
@@ -1562,104 +1533,50 @@ export default function IntegrationsPage() {
           <div className="flex flex-wrap items-center gap-2">
             <a
               href="/api/integrations/meta/oauth/start"
-              className="rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2 text-xs font-bold text-violet-700 hover:bg-violet-100"
+              className="jelly-pill rounded-full px-4 py-2 text-xs font-bold text-violet-700"
             >
-              Reconnect / Switch Accounts
+              Reconnect
             </a>
             <button
               type="button"
               onClick={handleDisconnectMetaAll}
-              className="cursor-pointer rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-600 hover:bg-rose-100"
+              className="cursor-pointer rounded-full border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-100 active:scale-[0.97]"
             >
-              Disconnect Both
+              Disconnect
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="lg:col-span-8 flex flex-col justify-between rounded-[24px] border border-violet-100 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)]">
-            <div>
-              <div className="flex items-center gap-2">
-                <Zap className="h-4.5 w-4.5 text-[#7C3AED]" />
-                <h2 className="text-[15px] font-bold text-slate-900">What you can do next</h2>
-              </div>
-              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {[
-                  {
-                    step: "1. Draft Post",
-                    desc: "Write copy or generate images with AI.",
-                    icon: Plus,
-                    bg: "bg-violet-600 text-white",
-                  },
-                  {
-                    step: "2. Schedule",
-                    desc: "Pick date & time for FB and IG together.",
-                    icon: Calendar,
-                    bg: "bg-purple-50 text-purple-700",
-                  },
-                  {
-                    step: "3. Track Results",
-                    desc: "Review real likes, comments & reach.",
-                    icon: Rocket,
-                    bg: "bg-emerald-50 text-emerald-700",
-                  },
-                ].map((s) => {
-                  const Icon = s.icon;
-                  return (
-                    <div key={s.step} className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
-                      <span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${s.bg}`}>
-                        <Icon className="h-4.5 w-4.5" />
-                      </span>
-                      <div className="mt-2.5 text-xs font-bold text-slate-900">{s.step}</div>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">{s.desc}</p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <Link
-              href="/automation"
-              className="cielora-ai-btn mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full py-3 text-xs font-bold text-white"
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {[
+            { label: "Facebook Page", ok: facebookItem?.status === "CONNECTED", cls: "jelly-card-sky" },
+            { label: "Instagram Business", ok: instagramItem?.status === "CONNECTED", cls: "jelly-card-rose" },
+            { label: "Auto-Scheduling", ok: metaConnectedCount > 0, cls: "jelly-card-mint" },
+          ].map((p, idx) => (
+            <div
+              key={p.label}
+              className={`${p.cls} jelly-card-enter flex items-center justify-between rounded-[24px] p-4`}
+              style={{ animationDelay: `${idx * 50}ms` }}
             >
-              <span>Open Social Post Scheduler</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
-
-          <div className="lg:col-span-4 rounded-[24px] border border-violet-100 bg-white p-5 shadow-[0_8px_28px_rgba(91,33,182,0.05)]">
-            <div className="flex items-center gap-2">
-              <Lock className="h-4.5 w-4.5 text-[#7C3AED]" />
-              <h2 className="text-[15px] font-bold text-slate-900">Active Permissions</h2>
+              <span className="text-xs font-extrabold text-slate-900">{p.label}</span>
+              <CheckCircle2 className={`h-4.5 w-4.5 ${p.ok ? "text-emerald-600" : "text-slate-300"}`} />
             </div>
-            <ul className="mt-4 space-y-2.5 text-xs font-semibold text-slate-700">
-              {[
-                { label: "Manage Facebook Page", active: facebookItem?.status === "CONNECTED" },
-                { label: "Publish Instagram Posts", active: instagramItem?.status === "CONNECTED" },
-                { label: "Read Engagement & Reach", active: metaConnectedCount > 0 },
-                { label: "AES-256-GCM Token Storage", active: true },
-              ].map((perm) => (
-                <li
-                  key={perm.label}
-                  className="flex items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5"
-                >
-                  <CheckCircle2
-                    className={`h-4 w-4 shrink-0 ${perm.active ? "text-emerald-600" : "text-slate-300"}`}
-                  />
-                  <span className={perm.active ? "text-slate-800" : "text-slate-400"}>
-                    {perm.label}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          ))}
         </div>
+
+        <Link
+          href="/automation"
+          className="jelly-btn-shimmer cielora-ai-btn relative inline-flex w-full items-center justify-center gap-2 overflow-hidden rounded-full py-3 text-xs font-bold text-white"
+        >
+          <span>Open Scheduler</span>
+          <ArrowRight className="h-4 w-4" />
+        </Link>
       </div>
     );
   }
 
   // ============================================================================
-  // VIEW 3: MAIN UNDERSTANDABLE INTEGRATIONS HUB
+  // VIEW 3: MAIN CLEAN JELLY INTEGRATIONS HUB
   // ============================================================================
   const activeGroups = GROUPS.filter((group) =>
     filteredItems.some((item) => (PROVIDER_META[item.provider]?.group ?? "dev") === group.id)
@@ -1667,113 +1584,65 @@ export default function IntegrationsPage() {
 
   const selectedMeta = selected ? PROVIDER_META[selected.provider] : undefined;
 
+  const groupCardTone: Record<string, string> = {
+    social: "jelly-card-violet",
+    messaging: "jelly-card-mint",
+    ads: "jelly-card-sky",
+    dev: "jelly-card-amber",
+  };
+
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-violet-200/80 bg-[#F3EEFF] text-[#6D28D9]">
+    <div className="space-y-5 pb-8">
+      {/* Compact Candy Jelly Header Bar */}
+      <div className="jelly-surface jelly-card-enter flex flex-wrap items-center justify-between gap-4 rounded-[30px] p-5">
+        <div className="flex items-center gap-3.5">
+          <span className="jelly-brand-badge flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-500 text-white shadow-md">
             <LayoutGrid className="h-5 w-5" />
           </span>
           <div>
-            <h1 className="text-[22px] font-extrabold tracking-tight text-slate-900">
+            <h1 className="text-xl font-black tracking-tight text-slate-900 sm:text-2xl">
               Integrations
             </h1>
-            <p className="text-xs text-slate-500">
-              Connect social accounts, WhatsApp, ad platforms, and developer tools in one place.
-            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-bold text-violet-700 tabular-nums">
+                {connectedItems.length}/{totalCount} Connected
+              </span>
+              <span className="h-1.5 w-20 overflow-hidden rounded-full bg-violet-100">
+                <span
+                  className="block h-full rounded-full bg-gradient-to-r from-[#7C3AED] to-[#EC4899] transition-transform duration-500 origin-left"
+                  style={{ transform: `scaleX(${Math.max(0.04, progressPct / 100)})` }}
+                />
+              </span>
+            </div>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={copyCallbackUrl}
+            className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold text-slate-700"
+            title={callbackUrl}
+          >
+            {copiedCallback ? (
+              <Check className="h-3.5 w-3.5 text-emerald-600" />
+            ) : (
+              <Copy className="h-3.5 w-3.5 text-violet-600" />
+            )}
+            <span>{copiedCallback ? "Copied URI" : "Callback URI"}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setGuideOpen(true)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-violet-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-50"
+            className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold text-violet-700"
           >
             <HelpCircle className="h-3.5 w-3.5" />
-            <span>Setup Guide</span>
+            <span>Guide</span>
           </button>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-[11px] font-semibold text-emerald-700">
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200/80">
             <ShieldCheck className="h-3.5 w-3.5" />
-            <span>AES-256-GCM Encrypted</span>
+            <span>Encrypted</span>
           </span>
-        </div>
-      </div>
-
-      {/* Clear 3-card Summary Strip */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-        {/* Progress card */}
-        <div className="md:col-span-3 rounded-[20px] border border-violet-100 bg-white p-4 shadow-[0_4px_20px_rgba(91,33,182,0.04)]">
-          <div className="flex items-baseline justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Connected
-            </span>
-            <span className="text-xs font-bold text-violet-700 tabular-nums">
-              {progressPct}%
-            </span>
-          </div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-slate-900 tabular-nums">
-              {connectedItems.length}
-            </span>
-            <span className="text-xs font-medium text-slate-400">of {totalCount} apps</span>
-          </div>
-          <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-violet-100">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#7C3AED] to-[#EC4899] transition-all duration-500"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Ready capabilities card */}
-        <div className="md:col-span-4 rounded-[20px] border border-violet-100 bg-white p-4 shadow-[0_4px_20px_rgba(91,33,182,0.04)]">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Channels Ready
-          </div>
-          <div className="mt-2.5 grid grid-cols-2 gap-2">
-            {capabilitiesReady.map((cap) => (
-              <div
-                key={cap.label}
-                className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold ${
-                  cap.active
-                    ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70"
-                    : "bg-slate-50 text-slate-400 ring-1 ring-slate-200/60"
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${cap.active ? "bg-emerald-600" : "bg-slate-300"}`}
-                />
-                <span>{cap.label}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Meta OAuth Callback URL card */}
-        <div className="md:col-span-5 flex flex-col justify-between rounded-[20px] border border-violet-100 bg-white p-4 shadow-[0_4px_20px_rgba(91,33,182,0.04)]">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Meta OAuth Callback URL
-            </span>
-            <span className="text-[10.5px] font-medium text-slate-400">
-              Add in Meta App Settings
-            </span>
-          </div>
-          <div className="mt-2 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-            <code className="flex-1 truncate font-mono text-[11px] text-slate-700">
-              {callbackUrl}
-            </code>
-            <button
-              type="button"
-              onClick={copyCallbackUrl}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-violet-700 ring-1 ring-violet-200 hover:bg-violet-50"
-            >
-              {copiedCallback ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-              <span>{copiedCallback ? "Copied" : "Copy"}</span>
-            </button>
-          </div>
         </div>
       </div>
 
@@ -1781,7 +1650,7 @@ export default function IntegrationsPage() {
       {notice && (
         <div
           role="status"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800"
+          className="jelly-toast-pop flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/95 px-4 py-2.5 text-xs font-bold text-emerald-800 shadow-sm"
         >
           <span className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
@@ -1791,16 +1660,16 @@ export default function IntegrationsPage() {
             type="button"
             aria-label="Dismiss notification"
             onClick={() => setNotice(null)}
-            className="cursor-pointer rounded-lg p-1 opacity-70 hover:opacity-100"
+            className="cursor-pointer rounded-full p-1 opacity-70 hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Filter Pills & Search */}
+      {/* Segmented Jelly Filter Pills & Search */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-violet-100 bg-white p-1 shadow-2xs">
+        <div className="jelly-segmented flex flex-wrap items-center gap-1 p-1">
           {FILTER_OPTIONS.map((opt) => {
             const count =
               opt.key === "all"
@@ -1814,16 +1683,16 @@ export default function IntegrationsPage() {
                 key={opt.key}
                 type="button"
                 onClick={() => setFilter(opt.key)}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                   active
-                    ? "bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white shadow-xs"
-                    : "text-slate-600 hover:bg-violet-50 hover:text-violet-700"
+                    ? "jelly-pill-active text-white"
+                    : "text-slate-600 hover:bg-white/70 hover:text-violet-700"
                 }`}
               >
                 <span>{opt.label}</span>
                 <span
                   className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums ${
-                    active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"
+                    active ? "bg-white/25 text-white" : "bg-white/80 text-slate-500"
                   }`}
                 >
                   {count}
@@ -1833,116 +1702,116 @@ export default function IntegrationsPage() {
           })}
         </div>
 
-        <label className="relative flex w-full items-center sm:w-64">
-          <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-slate-400" />
+        <label className="relative flex w-full items-center sm:w-60">
+          <Search className="pointer-events-none absolute left-3.5 h-3.5 w-3.5 text-violet-500" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search apps (e.g. WhatsApp)..."
-            className="w-full rounded-xl border border-violet-100 bg-white py-2 pr-3 pl-9 text-xs text-slate-800 placeholder:text-slate-400 shadow-2xs focus:border-violet-400 focus:outline-none"
+            placeholder="Search apps..."
+            className="jelly-input w-full rounded-full py-2 pr-4 pl-9 text-xs"
           />
         </label>
       </div>
 
-      {/* Grouped Clear Cards */}
+      {/* Grouped Clean Jelly Cards */}
       {loading ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {[1, 2, 3, 4].map((n) => (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3, 4, 5, 6].map((n) => (
             <div
               key={n}
-              className="h-44 animate-pulse rounded-[22px] border border-violet-100 bg-white/80 p-5"
+              className="jelly-surface h-36 animate-pulse rounded-[26px] p-5"
             />
           ))}
         </div>
       ) : activeGroups.length === 0 ? (
-        <div className="rounded-[24px] border border-dashed border-slate-200 bg-white px-6 py-12 text-center">
-          <p className="text-sm font-bold text-slate-800">No matching integrations found</p>
-          <p className="mt-1 text-xs text-slate-500">
-            Try clearing your search or switching back to All apps.
-          </p>
+        <div className="jelly-surface jelly-card-enter rounded-[28px] px-6 py-12 text-center">
+          <p className="text-sm font-black text-slate-800">No apps found</p>
           <button
             type="button"
             onClick={() => {
               setFilter("all");
               setSearch("");
             }}
-            className="mt-4 cursor-pointer rounded-full border border-violet-200 bg-violet-50 px-4 py-1.5 text-xs font-bold text-violet-700 hover:bg-violet-100"
+            className="jelly-pill mt-3 cursor-pointer rounded-full px-4 py-1.5 text-xs font-bold text-violet-700"
           >
-            Show All Integrations
+            Reset Filters
           </button>
         </div>
       ) : (
         <div className="space-y-6">
-          {activeGroups.map((group) => {
+          {activeGroups.map((group, gIdx) => {
             const GroupIcon = group.icon;
             const groupItems = filteredItems.filter(
               (item) => (PROVIDER_META[item.provider]?.group ?? "dev") === group.id
             );
             return (
               <section key={group.id} className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                   <div className="flex items-center gap-2.5">
-                    <span className={`flex h-8 w-8 items-center justify-center rounded-xl ${group.accent}`}>
+                    <span className={`flex h-8 w-8 items-center justify-center rounded-xl shadow-2xs ${group.accent}`}>
                       <GroupIcon className="h-4 w-4" />
                     </span>
-                    <div>
-                      <h2 className="text-[15px] font-extrabold text-slate-900">
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <h2 className="text-sm font-black tracking-tight text-slate-900">
                         {group.title}
                       </h2>
-                      <p className="text-xs text-slate-500">{group.subtitle}</p>
+                      <span className="text-[11px] font-medium text-slate-500">
+                        {group.subtitle}
+                      </span>
                     </div>
                   </div>
                   {group.id === "messaging" && (
                     <Link
                       href="/automation"
-                      className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200/80 hover:bg-emerald-100"
+                      className="jelly-pill inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold text-emerald-700"
                     >
-                      <span>Prefer QR Phone Link? Open Automation</span>
+                      <Smartphone className="h-3 w-3" />
+                      <span>QR Link</span>
                       <ArrowRight className="h-3 w-3" />
                     </Link>
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  {groupItems.map((item) => {
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {groupItems.map((item, idx) => {
                     const meta = PROVIDER_META[item.provider];
                     const isConnected = item.status === "CONNECTED";
                     const isMetaSocial =
                       item.provider === "INSTAGRAM" || item.provider === "FACEBOOK";
+                    const cardDelay = Math.min(320, gIdx * 60 + idx * 45);
+                    const toneCls = isConnected
+                      ? "jelly-card-mint"
+                      : groupCardTone[meta?.group ?? "dev"] || "jelly-surface";
 
                     return (
                       <article
                         key={item.provider}
-                        className={`relative flex flex-col justify-between rounded-[22px] border bg-white p-5 transition hover:shadow-[0_10px_28px_rgba(91,33,182,0.08)] ${
-                          isConnected
-                            ? "border-emerald-200/90 shadow-[0_4px_20px_rgba(5,150,105,0.06)]"
-                            : "border-violet-100 shadow-[0_4px_18px_rgba(91,33,182,0.04)]"
-                        }`}
+                        style={{ animationDelay: `${cardDelay}ms` }}
+                        className={`${toneCls} jelly-card-enter jelly-hover-lift relative flex flex-col justify-between rounded-[26px] p-4`}
                       >
                         <div>
-                          {/* Top row: Icon + Name + Status */}
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-center gap-3">
-                              <ProviderIcon provider={item.provider} size="md" />
-                              <div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <h3 className="text-sm font-extrabold text-slate-900">
-                                    {item.name}
-                                  </h3>
+                          {/* Top row */}
+                          <div className="flex items-start justify-between gap-2.5">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="jelly-brand-badge shrink-0 rounded-2xl">
+                                <ProviderIcon provider={item.provider} size="md" />
+                              </span>
+                              <div className="min-w-0">
+                                <h3 className="truncate text-sm font-black text-slate-900">
+                                  {item.name}
+                                </h3>
+                                <div className="mt-0.5 flex items-center gap-1.5">
                                   <MethodBadge meta={meta} />
                                 </div>
-                                <p className="mt-0.5 text-xs leading-snug text-slate-500">
-                                  {item.description}
-                                </p>
                               </div>
                             </div>
 
                             <span
-                              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-bold ${
+                              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                                 isConnected
-                                  ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
-                                  : "bg-slate-100 text-slate-500"
+                                  ? "bg-emerald-500/15 text-emerald-800"
+                                  : "bg-white/75 text-slate-500"
                               }`}
                             >
                               <span
@@ -1950,118 +1819,89 @@ export default function IntegrationsPage() {
                                   isConnected ? "bg-emerald-600" : "bg-slate-400"
                                 }`}
                               />
-                              <span>{isConnected ? "Connected" : "Not connected"}</span>
+                              <span>{isConnected ? "Live" : "Off"}</span>
                             </span>
                           </div>
 
-                          {/* Connected details OR Clear highlights */}
+                          {/* Minimal connected info OR 1-line feature */}
                           {isConnected ? (
-                            <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/45 px-3.5 py-2.5 text-xs">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="min-w-0">
-                                  <span className="block text-[10.5px] font-semibold uppercase tracking-wide text-emerald-700">
-                                    Active Account
-                                  </span>
-                                  <span className="block truncate font-bold text-slate-900">
-                                    {item.displayName}
-                                  </span>
-                                </div>
+                            <div className="mt-3 rounded-2xl bg-white/80 px-3 py-2 text-xs">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="truncate font-bold text-slate-900">
+                                  {item.displayName}
+                                </span>
                                 {item.configPreview && (
-                                  <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 font-mono text-[10.5px] text-slate-600 ring-1 ring-emerald-100">
-                                    <KeyRound className="h-3 w-3 text-emerald-600" />
+                                  <span className="shrink-0 font-mono text-[10px] text-slate-500">
                                     {item.configPreview}
                                   </span>
                                 )}
                               </div>
-                              {item.lastSyncedAt && (
-                                <p className="mt-1.5 text-[10.5px] text-slate-500">
-                                  Last synced {formatDate(item.lastSyncedAt, user.timezone, user.locale)}
-                                </p>
-                              )}
                               {item.provider === "WHATSAPP_CLOUD" && (
-                                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                <div className="mt-1.5 flex flex-wrap gap-1">
                                   <span
-                                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                    className={`rounded-full px-2 py-0.5 text-[9.5px] font-bold ${
                                       item.whatsappMeta?.registeredAt
                                         ? "bg-emerald-100 text-emerald-700"
                                         : "bg-amber-100 text-amber-800"
                                     }`}
                                   >
-                                    <Lock className="h-2.5 w-2.5" />
-                                    {item.whatsappMeta?.registeredAt
-                                      ? "Number Registered (PIN Set)"
-                                      : "PIN Not Registered"}
+                                    {item.whatsappMeta?.registeredAt ? "PIN Set" : "No PIN"}
                                   </span>
                                   <span
-                                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                    className={`rounded-full px-2 py-0.5 text-[9.5px] font-bold ${
                                       item.whatsappMeta?.subscribedAt
                                         ? "bg-emerald-100 text-emerald-700"
                                         : "bg-amber-100 text-amber-800"
                                     }`}
                                   >
-                                    <Zap className="h-2.5 w-2.5" />
-                                    {item.whatsappMeta?.subscribedAt
-                                      ? "Webhook Subscribed"
-                                      : "Not Subscribed"}
+                                    {item.whatsappMeta?.subscribedAt ? "Subscribed" : "No Hook"}
                                   </span>
-                                  {item.whatsappMeta?.webhookOverrideUrl && (
-                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                                      <CheckCircle2 className="h-2.5 w-2.5" />
-                                      Routed to Cielora AI
-                                    </span>
-                                  )}
                                 </div>
                               )}
                             </div>
                           ) : (
-                            <ul className="mt-4 space-y-1.5 text-xs text-slate-600">
-                              {(meta?.highlights ?? []).map((line) => (
-                                <li key={line} className="flex items-center gap-2">
-                                  <Check className="h-3.5 w-3.5 shrink-0 text-violet-600" />
-                                  <span>{line}</span>
-                                </li>
-                              ))}
-                            </ul>
+                            <p className="mt-3 truncate px-0.5 text-[11.5px] font-medium text-slate-600">
+                              {meta?.highlights?.[0] || item.category}
+                            </p>
                           )}
                         </div>
 
-                        {/* Footer action bar */}
-                        <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3.5">
+                        {/* Compact footer actions */}
+                        <div className="mt-3.5 flex items-center justify-between gap-2">
                           {isConnected ? (
                             <>
-                              <button
-                                type="button"
-                                disabled={syncingProvider === item.provider}
-                                onClick={() => handleSyncNow(item.provider)}
-                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                              >
-                                <RefreshCw
-                                  className={`h-3.5 w-3.5 ${
-                                    syncingProvider === item.provider ? "animate-spin" : ""
-                                  }`}
-                                />
-                                <span>
-                                  {syncingProvider === item.provider ? "Syncing…" : "Sync"}
-                                </span>
-                              </button>
-
-                              <div className="flex flex-wrap items-center gap-1.5">
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={syncingProvider === item.provider}
+                                  onClick={() => handleSyncNow(item.provider)}
+                                  className="jelly-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold text-slate-700 disabled:opacity-50"
+                                >
+                                  <RefreshCw
+                                    className={`h-3 w-3 ${
+                                      syncingProvider === item.provider ? "animate-spin" : ""
+                                    }`}
+                                  />
+                                  <span>Sync</span>
+                                </button>
                                 {item.provider === "WHATSAPP_CLOUD" && (
                                   <button
                                     type="button"
                                     onClick={() => openWaManageModal(item)}
-                                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+                                    className="cursor-pointer rounded-full bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-emerald-700 active:scale-[0.96]"
                                   >
-                                    <Lock className="h-3 w-3" />
-                                    <span>Set PIN &amp; Subscribe</span>
+                                    PIN
                                   </button>
                                 )}
+                              </div>
+
+                              <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => handleCardAction(item)}
-                                  className="cursor-pointer rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-1.5 text-xs font-bold text-violet-700 hover:bg-violet-100"
+                                  className="jelly-pill cursor-pointer rounded-full px-3 py-1.5 text-[11px] font-bold text-violet-700"
                                 >
-                                  {isMetaSocial ? "Manage" : "Reconnect"}
+                                  {isMetaSocial ? "Manage" : "Edit"}
                                 </button>
                                 <button
                                   type="button"
@@ -2071,31 +1911,26 @@ export default function IntegrationsPage() {
                                       cur === item.provider ? null : item.provider
                                     )
                                   }
-                                  className="cursor-pointer rounded-xl border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                                  className="jelly-pill cursor-pointer rounded-full p-1.5 text-slate-500"
                                 >
-                                  <MoreHorizontal className="h-4 w-4" />
+                                  <MoreHorizontal className="h-3.5 w-3.5" />
                                 </button>
                               </div>
                             </>
                           ) : (
-                            <>
-                              <span className="truncate text-[11px] text-slate-400">
-                                {item.category}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleCardAction(item)}
-                                className="cielora-gradient-btn inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white"
-                              >
-                                <span>{meta?.ctaLabel || `Connect ${item.name}`}</span>
-                                <ArrowRight className="h-3.5 w-3.5" />
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              onClick={() => handleCardAction(item)}
+                              className="jelly-btn-shimmer cielora-gradient-btn relative inline-flex w-full cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-full py-2 text-xs font-bold text-white transition active:scale-[0.97]"
+                            >
+                              <span>{meta?.ctaLabel || "Connect"}</span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </button>
                           )}
                         </div>
 
                         {menuProvider === item.provider && (
-                          <div className="absolute right-5 bottom-14 z-20 w-44 rounded-xl border border-slate-200 bg-white p-1.5 text-xs shadow-xl">
+                          <div className="jelly-toast-pop absolute right-4 bottom-12 z-20 w-40 rounded-2xl border border-white bg-white/95 p-1.5 text-xs shadow-xl backdrop-blur-md">
                             {isMetaSocial ? (
                               <button
                                 type="button"
@@ -2103,10 +1938,10 @@ export default function IntegrationsPage() {
                                   setMenuProvider(null);
                                   setMetaDetailOpen(true);
                                 }}
-                                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 hover:bg-violet-50 hover:text-violet-700"
+                                className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-1.5 font-bold text-slate-700 hover:bg-violet-50 hover:text-violet-700"
                               >
                                 <Layers className="h-3.5 w-3.5" />
-                                <span>View Details</span>
+                                <span>Details</span>
                               </button>
                             ) : (
                               <>
@@ -2114,26 +1949,26 @@ export default function IntegrationsPage() {
                                   <button
                                     type="button"
                                     onClick={() => openWaManageModal(item)}
-                                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-emerald-700 hover:bg-emerald-50"
+                                    className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-1.5 font-bold text-emerald-700 hover:bg-emerald-50"
                                   >
                                     <Lock className="h-3.5 w-3.5" />
-                                    <span>Set PIN &amp; Subscribe</span>
+                                    <span>PIN &amp; Hook</span>
                                   </button>
                                 )}
                                 <button
                                   type="button"
                                   onClick={() => openModal(item)}
-                                  className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 hover:bg-violet-50 hover:text-violet-700"
+                                  className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-1.5 font-bold text-slate-700 hover:bg-violet-50 hover:text-violet-700"
                                 >
                                   <KeyRound className="h-3.5 w-3.5" />
-                                  <span>Update Credentials</span>
+                                  <span>Credentials</span>
                                 </button>
                               </>
                             )}
                             <button
                               type="button"
                               onClick={() => handleDisconnect(item.provider)}
-                              className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-rose-600 hover:bg-rose-50"
+                              className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-1.5 font-bold text-rose-600 hover:bg-rose-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                               <span>Disconnect</span>
@@ -2150,89 +1985,60 @@ export default function IntegrationsPage() {
         </div>
       )}
 
-      {/* Setup Guide Modal */}
+      {/* Compact Jelly Setup Guide Modal */}
       {guideOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-950/45 backdrop-blur-xs"
             onClick={() => setGuideOpen(false)}
           />
-          <div className="relative z-10 w-full max-w-2xl rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-lg font-extrabold text-slate-900">
-                  How Integrations Work
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Every token is encrypted with AES-256-GCM before saving. Choose the method that matches your channel:
-                </p>
-              </div>
+          <div className="jelly-modal-sheet jelly-surface relative z-10 w-full max-w-lg rounded-[30px] p-6">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-base font-black text-slate-900">Quick Setup</h2>
               <button
                 type="button"
                 aria-label="Close setup guide"
                 onClick={() => setGuideOpen(false)}
-                className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+                className="jelly-pill cursor-pointer rounded-full p-1.5 text-slate-500"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="mt-4 grid grid-cols-3 gap-2.5 text-center">
               {[
-                {
-                  title: "1. Meta OAuth",
-                  desc: "Best for Instagram, Facebook, Meta Ads & WhatsApp Cloud. Click Continue with Facebook to sign in and return here.",
-                  icon: ShieldCheck,
-                  tone: "bg-violet-50 text-violet-700",
-                },
-                {
-                  title: "2. API Keys",
-                  desc: "Best for Google Ads, SendGrid/SMTP & Twilio SMS. Paste your provider key once and rotate anytime.",
-                  icon: KeyRound,
-                  tone: "bg-amber-50 text-amber-700",
-                },
-                {
-                  title: "3. WhatsApp QR",
-                  desc: "No Meta developer setup needed. Link your phone directly via QR code inside Automation → Connect.",
-                  icon: Smartphone,
-                  tone: "bg-emerald-50 text-emerald-700",
-                },
+                { title: "OAuth", desc: "IG · FB · LinkedIn · Ads", icon: ShieldCheck, cls: "jelly-card-violet" },
+                { title: "SMTP / Key", desc: "Email · SMS · Webhook", icon: KeyRound, cls: "jelly-card-amber" },
+                { title: "QR Link", desc: "WhatsApp in Automation", icon: Smartphone, cls: "jelly-card-mint" },
               ].map((card) => {
                 const Icon = card.icon;
                 return (
-                  <div key={card.title} className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
-                    <span className={`inline-flex h-8 w-8 items-center justify-center rounded-xl ${card.tone}`}>
-                      <Icon className="h-4 w-4" />
-                    </span>
-                    <div className="mt-2.5 text-xs font-bold text-slate-900">{card.title}</div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-slate-600">{card.desc}</p>
+                  <div key={card.title} className={`${card.cls} rounded-[20px] p-3`}>
+                    <Icon className="mx-auto h-4 w-4 text-slate-800" />
+                    <div className="mt-1.5 text-xs font-black text-slate-900">{card.title}</div>
+                    <div className="mt-0.5 text-[10px] font-medium text-slate-600">{card.desc}</div>
                   </div>
                 );
               })}
             </div>
 
-            <div className="mt-4 rounded-2xl border border-violet-100 bg-violet-50/50 p-3.5 text-xs">
-              <div className="font-bold text-slate-900">Required Meta Valid OAuth Redirect URI</div>
-              <div className="mt-1.5 flex items-center gap-2 rounded-xl border border-violet-200/70 bg-white px-3 py-2">
-                <code className="flex-1 truncate font-mono text-[11px] text-slate-700">
-                  {callbackUrl}
-                </code>
-                <button
-                  type="button"
-                  onClick={copyCallbackUrl}
-                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-violet-50 px-2.5 py-1 text-[11px] font-bold text-violet-700 hover:bg-violet-100"
-                >
-                  {copiedCallback ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                  <span>{copiedCallback ? "Copied" : "Copy"}</span>
-                </button>
-              </div>
+            <div className="mt-4 flex items-center gap-2 rounded-2xl bg-white/85 px-3 py-2 text-[11px]">
+              <code className="flex-1 truncate font-mono text-slate-700">{callbackUrl}</code>
+              <button
+                type="button"
+                onClick={copyCallbackUrl}
+                className="jelly-pill inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-bold text-violet-700"
+              >
+                {copiedCallback ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                <span>{copiedCallback ? "Copied" : "Copy"}</span>
+              </button>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setGuideOpen(false)}
-                className="cursor-pointer rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                className="jelly-pill cursor-pointer rounded-full px-4 py-2 text-xs font-bold text-slate-600"
               >
                 Close
               </button>
@@ -2242,9 +2048,9 @@ export default function IntegrationsPage() {
                   setGuideOpen(false);
                   startMetaFlow("INSTAGRAM");
                 }}
-                className="cielora-ai-btn inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold text-white"
+                className="jelly-btn-shimmer cielora-ai-btn relative inline-flex cursor-pointer items-center gap-1.5 overflow-hidden rounded-full px-5 py-2 text-xs font-bold text-white"
               >
-                <span>Connect Meta Accounts</span>
+                <span>Connect Meta</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -2252,14 +2058,14 @@ export default function IntegrationsPage() {
         </div>
       )}
 
-      {/* WhatsApp Cloud API: Set PIN (Register Number) & Subscribe Webhook Modal */}
+      {/* WhatsApp Cloud API: Set PIN & Subscribe Modal */}
       {waManageOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-950/45 backdrop-blur-xs"
             onClick={() => setWaManageOpen(false)}
           />
-          <div className="relative z-10 max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
+          <div className="jelly-modal-sheet jelly-surface relative z-10 max-h-[92vh] w-full max-w-md overflow-y-auto rounded-[30px] p-6">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <ProviderIcon provider="WHATSAPP_CLOUD" size="md" />
@@ -2453,41 +2259,39 @@ export default function IntegrationsPage() {
         </div>
       )}
 
-      {/* Clear Connect Modal (WhatsApp Cloud API / Paid Ads / Email / SMS / Webhook) */}
+      {/* Connect Modal */}
       {selected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-950/45 backdrop-blur-xs"
             onClick={() => setSelected(null)}
           />
-          <div className="relative z-10 max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
+          <div className="jelly-modal-sheet jelly-surface relative z-10 max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-[30px] p-6">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
-                <ProviderIcon provider={selected.provider} size="md" />
+                <span className="jelly-brand-badge rounded-2xl">
+                  <ProviderIcon provider={selected.provider} size="md" />
+                </span>
                 <div>
-                  <h2 className="text-base font-extrabold text-slate-900">
-                    Connect {selected.name}
+                  <h2 className="text-base font-black text-slate-900">
+                    {selected.name}
                   </h2>
-                  <p className="text-xs text-slate-500">
-                    Encrypted before storage — never shown again in plaintext.
-                  </p>
+                  {selectedMeta?.setupHint && (
+                    <p className="text-[11px] font-medium text-slate-500">
+                      {selectedMeta.setupHint}
+                    </p>
+                  )}
                 </div>
               </div>
               <button
                 type="button"
                 aria-label="Close modal"
                 onClick={() => setSelected(null)}
-                className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+                className="jelly-pill cursor-pointer rounded-full p-1.5 text-slate-500"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-
-            {selectedMeta?.setupHint && (
-              <p className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-slate-600">
-                {selectedMeta.setupHint}
-              </p>
-            )}
 
             {error && (
               <div
