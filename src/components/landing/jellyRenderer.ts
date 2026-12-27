@@ -173,10 +173,12 @@ export function traceMetaballBridgePath(
   const p2b = { x: x2 + Math.cos(angle2b) * r2, y: y2 + Math.sin(angle2b) * r2 };
 
   const totalR = r1 + r2;
-  const d2Base = Math.min(v * 2.4, Math.hypot(p1a.x - p2a.x, p1a.y - p2a.y) / totalR);
-  const d2 = d2Base * Math.min(1, (d * 2) / totalR);
-  const handle1 = r1 * d2 * 0.92;
-  const handle2 = r2 * d2 * 0.92;
+  const chord = Math.hypot(p1a.x - p2a.x, p1a.y - p2a.y);
+  const d2Base = Math.min(v * 2.4, chord / Math.max(totalR, 1));
+  const d2 = d2Base * Math.min(1, (d * 2) / Math.max(totalR, 1));
+  const maxHandle = Math.max(2, chord * 0.44);
+  const handle1 = Math.min(r1 * d2 * 0.85, maxHandle);
+  const handle2 = Math.min(r2 * d2 * 0.85, maxHandle);
 
   ctx.beginPath();
   ctx.moveTo(p1a.x, p1a.y);
@@ -215,18 +217,25 @@ export function drawGooBridge(
   colB?: RgbTuple
 ) {
   const dist = Math.hypot(x2 - x1, y2 - y1);
-  if (dist <= 2 || dist > (r1 + r2) * 1.9 + 210) return;
+  const maxSpan = (r1 + r2) * 1.9 + 210;
+  // Never draw a stretched tether while one jelly is nested inside or overlapping the other
+  // (prevents spiky bowtie/triangle shards during early fan-out and merge transitions).
+  if (dist <= Math.abs(r1 - r2) + 10 || dist <= Math.max(r1, r2) * 0.48 || dist > maxSpan || alpha <= 0.01) {
+    return;
+  }
 
   ctx.save();
   ctx.globalAlpha *= alpha;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
 
   const targetColB = colB ?? lerpRgb(col, [12, 6, 36], 0.25);
 
   if (traceMetaballBridgePath(ctx, x1, y1, r1 * 0.9, x2, y2, r2 * 0.9, 0.56, 1.9)) {
     const grad = ctx.createLinearGradient(x1, y1, x2, y2);
-    grad.addColorStop(0, rgbaCss(lerpRgb(col, [255, 255, 255], 0.14), 0.88));
-    grad.addColorStop(0.5, rgbaCss(lerpRgb(col, [255, 255, 255], 0.26), 0.78));
-    grad.addColorStop(1, rgbaCss(targetColB, 0.9));
+    grad.addColorStop(0, rgbaCss(lerpRgb(col, [255, 255, 255], 0.14), 0.84));
+    grad.addColorStop(0.5, rgbaCss(lerpRgb(col, [255, 255, 255], 0.26), 0.72));
+    grad.addColorStop(1, rgbaCss(targetColB, 0.86));
     ctx.fillStyle = grad;
     ctx.fill();
 
@@ -236,59 +245,74 @@ export function drawGooBridge(
       (x1 + x2) / 2,
       Math.max(y1, y2) + r1
     );
-    rimGrad.addColorStop(0, "rgba(255, 255, 255, 0.78)");
-    rimGrad.addColorStop(0.6, "rgba(255, 255, 255, 0.2)");
-    rimGrad.addColorStop(1, rgbaCss(lerpRgb(col, [255, 255, 255], 0.55), 0.45));
+    rimGrad.addColorStop(0, "rgba(255, 255, 255, 0.55)");
+    rimGrad.addColorStop(0.6, "rgba(255, 255, 255, 0.16)");
+    rimGrad.addColorStop(1, rgbaCss(lerpRgb(col, [255, 255, 255], 0.45), 0.3));
     ctx.strokeStyle = rimGrad;
-    ctx.lineWidth = Math.max(1.5, Math.min(r1, r2) * 0.045);
+    ctx.lineWidth = Math.max(1.2, Math.min(r1, r2) * 0.036);
     ctx.stroke();
     ctx.restore();
     return;
   }
 
-  // Long elastic stretched tether once pulled far apart
+  // Smooth elastic tether ONLY once the two jellies have actually separated past the metaball zone
+  const metaOuter = (r1 + r2) * 0.9 * 1.9;
+  if (dist < metaOuter) {
+    ctx.restore();
+    return;
+  }
+
+  const tetherSpan = Math.max(1, maxSpan - metaOuter);
+  const stretchT = clamp((dist - metaOuter) / tetherSpan, 0, 1);
+  // Smooth bell taper so tether fades smoothly at both boundaries with zero pop
+  const tetherFade = Math.sin((1 - stretchT) * Math.PI * 0.5) * Math.sin(clamp(stretchT * 6, 0, 1) * Math.PI * 0.5);
+  if (tetherFade <= 0.015) {
+    ctx.restore();
+    return;
+  }
+
   const angle = Math.atan2(y2 - y1, x2 - x1);
   const perp = angle + Math.PI / 2;
-  const maxSpan = (r1 + r2) * 1.9 + 215;
-  const pinch = clamp(1 - dist / maxSpan, 0.06, 0.82);
-  const neck = Math.min(r1, r2) * 0.24 * pinch;
+  const pinch = clamp(1 - stretchT, 0.08, 0.72);
+  const neck = Math.min(r1, r2) * 0.18 * pinch;
   const mx = (x1 + x2) / 2;
   const my = (y1 + y2) / 2;
 
+  ctx.globalAlpha *= tetherFade;
+
   const grad = ctx.createLinearGradient(x1, y1, x2, y2);
-  grad.addColorStop(0, rgbaCss(col, 0.86));
-  grad.addColorStop(0.5, rgbaCss(lerpRgb(col, [255, 255, 255], 0.28), 0.82));
-  grad.addColorStop(1, rgbaCss(col, 0.86));
+  grad.addColorStop(0, rgbaCss(col, 0.78));
+  grad.addColorStop(0.5, rgbaCss(lerpRgb(col, [255, 255, 255], 0.28), 0.68));
+  grad.addColorStop(1, rgbaCss(col, 0.78));
   ctx.fillStyle = grad;
 
   ctx.beginPath();
-  ctx.moveTo(x1 + Math.cos(perp) * r1 * 0.28, y1 + Math.sin(perp) * r1 * 0.28);
+  ctx.moveTo(x1 + Math.cos(perp) * r1 * 0.22, y1 + Math.sin(perp) * r1 * 0.22);
   ctx.quadraticCurveTo(
     mx + Math.cos(perp) * neck,
     my + Math.sin(perp) * neck,
-    x2 + Math.cos(perp) * r2 * 0.28,
-    y2 + Math.sin(perp) * r2 * 0.28
+    x2 + Math.cos(perp) * r2 * 0.22,
+    y2 + Math.sin(perp) * r2 * 0.22
   );
-  ctx.lineTo(x2 - Math.cos(perp) * r2 * 0.28, y2 - Math.sin(perp) * r2 * 0.28);
+  ctx.lineTo(x2 - Math.cos(perp) * r2 * 0.22, y2 - Math.sin(perp) * r2 * 0.22);
   ctx.quadraticCurveTo(
     mx - Math.cos(perp) * neck,
     my - Math.sin(perp) * neck,
-    x1 - Math.cos(perp) * r1 * 0.28,
-    y1 - Math.sin(perp) * r1 * 0.28
+    x1 - Math.cos(perp) * r1 * 0.22,
+    y1 - Math.sin(perp) * r1 * 0.22
   );
   ctx.closePath();
   ctx.fill();
 
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.56)";
-  ctx.lineWidth = Math.max(1.4, neck * 0.35);
-  ctx.lineCap = "round";
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.42)";
+  ctx.lineWidth = Math.max(1.2, neck * 0.3);
   ctx.beginPath();
-  ctx.moveTo(x1 + Math.cos(perp) * r1 * 0.1, y1 + Math.sin(perp) * r1 * 0.1);
+  ctx.moveTo(x1 + Math.cos(perp) * r1 * 0.08, y1 + Math.sin(perp) * r1 * 0.08);
   ctx.quadraticCurveTo(
-    mx + Math.cos(perp) * neck * 0.3,
-    my + Math.sin(perp) * neck * 0.3,
-    x2 + Math.cos(perp) * r2 * 0.1,
-    y2 + Math.sin(perp) * r2 * 0.1
+    mx + Math.cos(perp) * neck * 0.25,
+    my + Math.sin(perp) * neck * 0.25,
+    x2 + Math.cos(perp) * r2 * 0.08,
+    y2 + Math.sin(perp) * r2 * 0.08
   );
   ctx.stroke();
   ctx.restore();

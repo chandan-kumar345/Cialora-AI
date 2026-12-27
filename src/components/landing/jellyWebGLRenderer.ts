@@ -611,7 +611,7 @@ float mapSDF(vec3 p) {
 }
 
 vec3 calcNormal(vec3 p) {
-  const vec2 e = vec2(0.0025, -0.0025);
+  const vec2 e = vec2(0.0032, -0.0032);
   return normalize(
     e.xyy * mapSDF(p + e.xyy) +
     e.yyx * mapSDF(p + e.yyx) +
@@ -645,7 +645,7 @@ void main() {
   float tMax = min(6.8, bProj + sqrtDisc);
   float minD = 999.0;
   bool hit = false;
-  for (int i = 0; i < 48; i++) {
+  for (int i = 0; i < 56; i++) {
     vec3 p = ro + rd * t;
     float d = mapSDF(p);
     minD = min(minD, d);
@@ -654,7 +654,8 @@ void main() {
       break;
     }
     if (t > tMax) break;
-    t += d * 0.90;
+    // Conservative step factor prevents thin-tip overshoot during SDF morph transitions
+    t += d * 0.78;
   }
 
   float aa = 1.0 - smoothstep(-0.002, 0.014, minD);
@@ -941,8 +942,8 @@ export class WebGLJellyEngine {
     const hasBuds = buds.length > 0;
     const rawMorph = params.morph ?? 0;
     const targetB = params.shapeB ?? params.shapeA;
-    const hasMorph = rawMorph > 0.005 && rawMorph < 0.995 && targetB !== params.shapeA;
-    const activeA = !hasMorph && rawMorph >= 0.995 ? targetB : params.shapeA;
+    const hasMorph = rawMorph > 0.001 && rawMorph < 0.999 && targetB !== params.shapeA;
+    const activeA = !hasMorph && rawMorph >= 0.999 ? targetB : params.shapeA;
 
     const cp = this.getProgram(activeA, targetB, hasMorph, hasBuds);
     if (!cp) return false;
