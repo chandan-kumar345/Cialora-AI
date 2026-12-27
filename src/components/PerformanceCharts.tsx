@@ -46,11 +46,15 @@ export function PerformanceSplineChart({
   hasData,
   locale,
   timezone,
+  seriesLabels = ["Messages Sent", "Delivered", "Clicks"],
+  emptyMessage = "No telemetry recorded yet — create a campaign & log events to populate live trends.",
 }: {
   series: PerformanceSeriesPoint[];
   hasData: boolean;
   locale: string;
   timezone: string;
+  seriesLabels?: [string, string, string];
+  emptyMessage?: string;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
@@ -258,19 +262,19 @@ export function PerformanceSplineChart({
             </div>
             <div className="mt-1 space-y-0.5 text-[11px]">
               <div className="flex items-center justify-between gap-4">
-                <span className="text-violet-600 font-medium">Sent</span>
+                <span className="text-violet-600 font-medium">{seriesLabels[0]}</span>
                 <span className="font-semibold text-slate-800">
                   {formatNumber(activePoint.pt.sent, locale)}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <span className="text-amber-600 font-medium">Delivered</span>
+                <span className="text-amber-600 font-medium">{seriesLabels[1]}</span>
                 <span className="font-semibold text-slate-800">
                   {formatNumber(activePoint.pt.delivered, locale)}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <span className="text-pink-600 font-medium">Clicks</span>
+                <span className="text-pink-600 font-medium">{seriesLabels[2]}</span>
                 <span className="font-semibold text-slate-800">
                   {formatNumber(activePoint.pt.clicks, locale)}
                 </span>
@@ -282,7 +286,7 @@ export function PerformanceSplineChart({
         {!hasData && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-3">
             <div className="rounded-full border-2 border-white bg-[radial-gradient(ellipse_80%_50%_at_25%_10%,#fff_0%,rgba(255,255,255,0)_70%),linear-gradient(180deg,#fff6fb_0%,#f4ebff_100%)] px-4 py-1.5 text-center text-[11px] font-bold text-[#3B2173] shadow-[inset_0_2px_0_#fff,0_10px_22px_-10px_rgba(124,58,237,0.28)] backdrop-blur">
-              No telemetry recorded yet — create a campaign &amp; log events to populate live trends.
+              {emptyMessage}
             </div>
           </div>
         )}
@@ -291,15 +295,15 @@ export function PerformanceSplineChart({
       <div className="flex flex-row flex-wrap gap-2 sm:flex-col sm:gap-2 sm:pl-1 sm:w-32 shrink-0 text-[11px]">
         <div className="flex items-center gap-2 rounded-full border-2 border-white bg-white/80 px-2.5 py-1 shadow-[inset_0_1.5px_0_#fff,0_5px_12px_-6px_rgba(124,58,237,0.18)]">
           <span className="h-3 w-3 shrink-0 rounded-full border border-white bg-gradient-to-br from-[#a78bfa] to-[#7c3aed] shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)]" />
-          <span className="font-bold text-[#240B52]">Messages Sent</span>
+          <span className="font-bold text-[#240B52]">{seriesLabels[0]}</span>
         </div>
         <div className="flex items-center gap-2 rounded-full border-2 border-white bg-white/80 px-2.5 py-1 shadow-[inset_0_1.5px_0_#fff,0_5px_12px_-6px_rgba(245,158,11,0.2)]">
           <span className="h-3 w-3 shrink-0 rounded-full border border-white bg-gradient-to-br from-[#fde047] to-[#f59e0b] shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)]" />
-          <span className="font-bold text-[#240B52]">Delivered</span>
+          <span className="font-bold text-[#240B52]">{seriesLabels[1]}</span>
         </div>
         <div className="flex items-center gap-2 rounded-full border-2 border-white bg-white/80 px-2.5 py-1 shadow-[inset_0_1.5px_0_#fff,0_5px_12px_-6px_rgba(236,72,153,0.2)]">
           <span className="h-3 w-3 shrink-0 rounded-full border border-white bg-gradient-to-br from-[#f9a8d4] to-[#ec4899] shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)]" />
-          <span className="font-bold text-[#240B52]">Clicks</span>
+          <span className="font-bold text-[#240B52]">{seriesLabels[2]}</span>
         </div>
       </div>
     </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -10,17 +10,22 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  Eye,
+  Heart,
   Loader2,
+  MessageCircle,
   MousePointerClick,
   Pencil,
   RefreshCw,
   Rocket,
   RotateCcw,
   Send,
+  Share2,
   ShieldCheck,
   Trash2,
   Users,
   Wallet,
+  X,
 } from "lucide-react";
 import { CampaignPreviewPhone } from "@/components/campaigns/CampaignPreviewPhone";
 import { SendCampaignModal } from "@/components/campaigns/SendCampaignModal";
@@ -44,6 +49,7 @@ import {
   TypeBadge,
 } from "@/components/ChannelBadge";
 import { PerformanceSplineChart } from "@/components/PerformanceCharts";
+import { useToast } from "@/components/ToastProvider";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { formatCurrency, formatDate, formatNumber } from "@/lib/format";
 
@@ -60,6 +66,7 @@ interface BroadcastRecipientRow {
 export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
   const router = useRouter();
   const { user } = useWorkspace();
+  const { toast } = useToast();
 
   const [campaign, setCampaign] = useState<CampaignDetailRecord | null>(null);
   const [walletBalanceCents, setWalletBalanceCents] = useState<number | null>(null);
@@ -70,6 +77,28 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [telemetryOpen, setTelemetryOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
+  const [statsModalOpen, setStatsModalOpen] = useState(false);
+  const [statsDraft, setStatsDraft] = useState({
+    reachCount: "0",
+    likesCount: "0",
+    commentsCount: "0",
+    sharesCount: "0",
+  });
+  const [savingStats, setSavingStats] = useState(false);
+  const autoSyncedSocialRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (error) toast.error(error);
+  }, [error, toast]);
+
+  useEffect(() => {
+    if (!actionNotice) return;
+    if (/restricts|needs|unavailable|failed|error/i.test(actionNotice)) {
+      toast.warning(actionNotice);
+    } else {
+      toast.success(actionNotice);
+    }
+  }, [actionNotice, toast]);
 
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [recipients, setRecipients] = useState<BroadcastRecipientRow[]>([]);
@@ -162,27 +191,90 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
     }
   };
 
-  const handleSyncSocialMetrics = async (postId: string) => {
-    setBusyAction("sync_social_metrics");
+  const handleSyncSocialMetrics = useCallback(
+    async (postId: string, silent = false) => {
+      if (!silent) {
+        setBusyAction("sync_social_metrics");
+        setError(null);
+        setActionNotice(null);
+      }
+      try {
+        const res = await fetch("/api/social/sync-metrics", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ postId }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (!silent) setError(data.error ?? "Could not sync social metrics.");
+          return;
+        }
+        if (silent) {
+          if ((data.synced ?? 0) > 0) await loadDetail();
+          return;
+        }
+        if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+          setActionNotice(`Synced ${data.synced ?? 0} post(s). ${data.warnings.join(" ")}`);
+        } else {
+          setActionNotice(`Synced live engagement metrics (${data.synced ?? 0} updated).`);
+        }
+        await loadDetail();
+      } catch {
+        if (!silent) setError("Network error while syncing live metrics.");
+      } finally {
+        if (!silent) setBusyAction(null);
+      }
+    },
+    [loadDetail]
+  );
+
+  const openStatsEditor = (post: {
+    reachCount?: number;
+    likesCount?: number;
+    commentsCount?: number;
+    sharesCount?: number;
+  }) => {
+    setStatsDraft({
+      reachCount: String(post.reachCount ?? 0),
+      likesCount: String(post.likesCount ?? 0),
+      commentsCount: String(post.commentsCount ?? 0),
+      sharesCount: String(post.sharesCount ?? 0),
+    });
+    setStatsModalOpen(true);
+  };
+
+  const handleSaveSocialStats = async (postId: string, e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingStats(true);
     setError(null);
     setActionNotice(null);
     try {
-      const res = await fetch("/api/social/sync-metrics", {
-        method: "POST",
+      const parseNonNeg = (val: string) => {
+        const n = Math.floor(Number(val));
+        return Number.isFinite(n) && n >= 0 ? n : 0;
+      };
+      const res = await fetch(`/api/social/${postId}`, {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ postId }),
+        body: JSON.stringify({
+          reachCount: parseNonNeg(statsDraft.reachCount),
+          likesCount: parseNonNeg(statsDraft.likesCount),
+          commentsCount: parseNonNeg(statsDraft.commentsCount),
+          sharesCount: parseNonNeg(statsDraft.sharesCount),
+        }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? "Could not sync social metrics.");
-      } else if (Array.isArray(data.warnings) && data.warnings.length > 0) {
-        setActionNotice(`Synced ${data.synced ?? 0} post(s). ${data.warnings.join(" ")}`);
-      } else {
-        setActionNotice(`Synced live engagement metrics (${data.synced ?? 0} updated).`);
+        setError(data.error ?? "Could not update post stats.");
+        return;
       }
+      setStatsModalOpen(false);
+      setActionNotice("Post stats updated (Reach, Likes, Comments & Shares).");
       await loadDetail();
+    } catch {
+      setError("Network error while saving post stats.");
     } finally {
-      setBusyAction(null);
+      setSavingStats(false);
     }
   };
 
@@ -338,6 +430,31 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
 
   const linkedSocialPostEarly =
     campaign?.linkedSocialPost ?? campaign?.socialPosts?.[0] ?? null;
+  const socialChartSeries = useMemo(() => {
+    return (campaign?.metricsDaily ?? []).map((m) => ({
+      date: m.date,
+      sent: m.impressionsCount,
+      delivered: m.clickCount,
+      clicks: m.leadCount,
+      leads: m.leadCount,
+      revenueCents: m.revenueCents,
+    }));
+  }, [campaign?.metricsDaily]);
+
+  useEffect(() => {
+    const sp = linkedSocialPostEarly;
+    if (
+      !sp ||
+      sp.status !== "PUBLISHED" ||
+      !sp.externalPostId ||
+      autoSyncedSocialRef.current === sp.id
+    ) {
+      return;
+    }
+    autoSyncedSocialRef.current = sp.id;
+    void handleSyncSocialMetrics(sp.id, true);
+  }, [linkedSocialPostEarly, handleSyncSocialMetrics]);
+
   const parsedSocialOpts = useMemo(() => {
     if (!linkedSocialPostEarly?.metaOptionsJson) return {};
     try {
@@ -390,6 +507,16 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
     : null;
   const isApproved = metaStatus === "APPROVED";
   const sendRuns = campaign.sendRuns ?? [];
+  const totalLeads = Math.max(campaign.leadCount ?? 0, campaign.linkedLeadsCount ?? 0);
+  const socialReach = linkedSocialPost?.reachCount ?? 0;
+  const socialLikes = linkedSocialPost?.likesCount ?? 0;
+  const socialComments = linkedSocialPost?.commentsCount ?? 0;
+  const socialShares = linkedSocialPost?.sharesCount ?? 0;
+  const socialEngagements = socialLikes + socialComments + socialShares;
+  const socialEngRate =
+    socialReach > 0
+      ? `${((socialEngagements / socialReach) * 100).toFixed(1)}%`
+      : "—";
   const deliveryRate =
     campaign.sentCount > 0 ? Math.round((campaign.deliveredCount / campaign.sentCount) * 1000) / 10 : 0;
   const adCtr =
@@ -475,6 +602,34 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
                 <Send className="h-3.5 w-3.5 text-sky-600" />
                 <span>Send via QR Phone</span>
               </button>
+            )}
+
+            {isSocial && linkedSocialPost && (
+              <>
+                {linkedSocialPost.status === "PUBLISHED" && linkedSocialPost.externalPostId && (
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => handleSyncSocialMetrics(linkedSocialPost.id)}
+                    className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs disabled:opacity-60"
+                  >
+                    {busyAction === "sync_social_metrics" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-600" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5 text-violet-600" />
+                    )}
+                    <span>Sync Live Metrics</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => openStatsEditor(linkedSocialPost)}
+                  className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs text-violet-800"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-violet-600" />
+                  <span>Update Stats</span>
+                </button>
+              </>
             )}
 
             <Link
@@ -613,29 +768,65 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
 
         {/* KPI Cards */}
         {isSocial ? (
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div className="jelly-card-sky rounded-[24px] p-4">
-              <div className="text-[11px] font-extrabold uppercase text-slate-600">Reach</div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <div className="jelly-card-sky rounded-[24px] p-4 transition-transform duration-200 hover:-translate-y-0.5">
+              <div className="flex items-center justify-between text-[11px] font-extrabold uppercase text-sky-700">
+                <span>Reach</span>
+                <Eye className="h-4 w-4 text-sky-600" />
+              </div>
               <div className="mt-1.5 text-2xl font-black text-slate-900 tabular-nums">
-                {formatNumber(linkedSocialPost?.reachCount ?? 0, user.locale)}
+                {formatNumber(socialReach, user.locale)}
+              </div>
+              <div className="mt-0.5 text-[10.5px] font-semibold text-sky-700">
+                {socialEngRate !== "—" ? `${socialEngRate} eng. rate` : "Unique impressions"}
               </div>
             </div>
-            <div className="jelly-card-rose rounded-[24px] p-4">
-              <div className="text-[11px] font-extrabold uppercase text-slate-600">Likes</div>
+            <div className="jelly-card-rose rounded-[24px] p-4 transition-transform duration-200 hover:-translate-y-0.5">
+              <div className="flex items-center justify-between text-[11px] font-extrabold uppercase text-rose-700">
+                <span>Likes</span>
+                <Heart className="h-4 w-4 text-rose-600" />
+              </div>
               <div className="mt-1.5 text-2xl font-black text-slate-900 tabular-nums">
-                {formatNumber(linkedSocialPost?.likesCount ?? 0, user.locale)}
+                {formatNumber(socialLikes, user.locale)}
+              </div>
+              <div className="mt-0.5 text-[10.5px] font-semibold text-rose-700">
+                Reactions &amp; likes
               </div>
             </div>
-            <div className="jelly-card-violet rounded-[24px] p-4">
-              <div className="text-[11px] font-extrabold uppercase text-slate-600">Comments</div>
+            <div className="jelly-card-violet rounded-[24px] p-4 transition-transform duration-200 hover:-translate-y-0.5">
+              <div className="flex items-center justify-between text-[11px] font-extrabold uppercase text-violet-700">
+                <span>Comments</span>
+                <MessageCircle className="h-4 w-4 text-violet-600" />
+              </div>
               <div className="mt-1.5 text-2xl font-black text-slate-900 tabular-nums">
-                {formatNumber(linkedSocialPost?.commentsCount ?? 0, user.locale)}
+                {formatNumber(socialComments, user.locale)}
+              </div>
+              <div className="mt-0.5 text-[10.5px] font-semibold text-violet-700">
+                Post replies
               </div>
             </div>
-            <div className="jelly-card-mint rounded-[24px] p-4">
-              <div className="text-[11px] font-extrabold uppercase text-slate-600">Shares</div>
+            <div className="jelly-card-mint rounded-[24px] p-4 transition-transform duration-200 hover:-translate-y-0.5">
+              <div className="flex items-center justify-between text-[11px] font-extrabold uppercase text-emerald-700">
+                <span>Shares</span>
+                <Share2 className="h-4 w-4 text-emerald-600" />
+              </div>
               <div className="mt-1.5 text-2xl font-black text-slate-900 tabular-nums">
-                {formatNumber(linkedSocialPost?.sharesCount ?? 0, user.locale)}
+                {formatNumber(socialShares, user.locale)}
+              </div>
+              <div className="mt-0.5 text-[10.5px] font-semibold text-emerald-700">
+                Reposts &amp; reshares
+              </div>
+            </div>
+            <div className="jelly-card-amber col-span-2 rounded-[24px] p-4 transition-transform duration-200 hover:-translate-y-0.5 sm:col-span-1">
+              <div className="flex items-center justify-between text-[11px] font-extrabold uppercase text-amber-700">
+                <span>Leads</span>
+                <Users className="h-4 w-4 text-amber-600" />
+              </div>
+              <div className="mt-1.5 text-2xl font-black text-slate-900 tabular-nums">
+                {formatNumber(totalLeads, user.locale)}
+              </div>
+              <div className="mt-0.5 text-[10.5px] font-semibold text-amber-700">
+                Attributed CRM leads
               </div>
             </div>
           </div>
@@ -766,12 +957,61 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
                 <RefreshCw className="h-4 w-4" />
               </button>
             </div>
-            <PerformanceSplineChart
-              series={chartSeries}
-              hasData={chartSeries.length > 0}
-              locale={user.locale}
-              timezone={user.timezone}
-            />
+            {isSocial && chartSeries.length === 0 && (socialReach > 0 || socialEngagements > 0) ? (
+              <div className="space-y-3 rounded-2xl border border-white/80 bg-white/70 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-extrabold text-slate-800">
+                    Live Post Snapshot ({CHANNEL_LABEL_MAP[campaign.channel] ?? campaign.channel})
+                  </span>
+                  <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-[10.5px] font-extrabold text-violet-800">
+                    {formatNumber(socialEngagements, user.locale)} engagements ({socialEngRate})
+                  </span>
+                </div>
+                {(() => {
+                  const maxVal = Math.max(socialReach, socialLikes, socialComments, socialShares, totalLeads, 1);
+                  const rows = [
+                    { label: "Reach", val: socialReach, bar: "from-sky-400 to-cyan-500", text: "text-sky-800" },
+                    { label: "Likes", val: socialLikes, bar: "from-rose-400 to-pink-500", text: "text-rose-800" },
+                    { label: "Comments", val: socialComments, bar: "from-violet-500 to-purple-600", text: "text-violet-800" },
+                    { label: "Shares", val: socialShares, bar: "from-emerald-400 to-teal-500", text: "text-emerald-800" },
+                    { label: "Leads", val: totalLeads, bar: "from-amber-400 to-orange-500", text: "text-amber-800" },
+                  ];
+                  return (
+                    <div className="space-y-2.5">
+                      {rows.map((r) => (
+                        <div key={r.label} className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px] font-bold">
+                            <span className={r.text}>{r.label}</span>
+                            <span className="tabular-nums text-slate-900">{formatNumber(r.val, user.locale)}</span>
+                          </div>
+                          <div className="h-2.5 overflow-hidden rounded-full bg-violet-100/80">
+                            <div
+                              className={`h-full rounded-full bg-gradient-to-r ${r.bar} transition-transform duration-500 origin-left`}
+                              style={{ transform: `scaleX(${Math.max(r.val > 0 ? 0.04 : 0, r.val / maxVal)})` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+            ) : (
+              <PerformanceSplineChart
+                series={isSocial ? socialChartSeries : chartSeries}
+                hasData={chartSeries.length > 0}
+                locale={user.locale}
+                timezone={user.timezone}
+                seriesLabels={
+                  isSocial ? ["Reach", "Clicks", "Leads"] : ["Messages Sent", "Delivered", "Clicks"]
+                }
+                emptyMessage={
+                  isSocial
+                    ? "No daily telemetry yet — click Sync Live Metrics, Update Stats, or Log Telemetry to track trends."
+                    : "No telemetry recorded yet — create a campaign & log events to populate live trends."
+                }
+              />
+            )}
           </div>
 
           {/* Channel-Specific Control Panel: Social Studio OR Ads Manager OR Messaging Send History */}
@@ -850,7 +1090,29 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
                           <span>Sync Live Metrics</span>
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => openStatsEditor(linkedSocialPost)}
+                        className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-xs text-violet-800"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-violet-600" />
+                        <span>Update Stats</span>
+                      </button>
                     </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/90 bg-white/75 px-3 py-2 text-[11px] font-bold text-slate-700">
+                    <span>Reach: {formatNumber(socialReach, user.locale)}</span>
+                    <span className="text-slate-300">·</span>
+                    <span>Likes: {formatNumber(socialLikes, user.locale)}</span>
+                    <span className="text-slate-300">·</span>
+                    <span>Comments: {formatNumber(socialComments, user.locale)}</span>
+                    <span className="text-slate-300">·</span>
+                    <span>Shares: {formatNumber(socialShares, user.locale)}</span>
+                    <span className="text-slate-300">·</span>
+                    <span className="text-amber-700">Leads: {formatNumber(totalLeads, user.locale)}</span>
+                    <span className="ml-auto rounded-full bg-violet-100 px-2.5 py-0.5 text-[10.5px] font-extrabold text-violet-800">
+                      {formatNumber(socialEngagements, user.locale)} engagements ({socialEngRate})
+                    </span>
                   </div>
                   {linkedSocialPost.scheduledAt && linkedSocialPost.status === "SCHEDULED" && (
                     <p className="font-semibold text-amber-800">
@@ -1197,6 +1459,138 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
           loadDetail();
         }}
       />
+
+      {statsModalOpen && linkedSocialPost && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-slate-950/45 backdrop-blur-xs"
+            onClick={() => setStatsModalOpen(false)}
+          />
+          <form
+            onSubmit={(e) => handleSaveSocialStats(linkedSocialPost.id, e)}
+            className="jelly-surface relative z-10 w-full max-w-md space-y-4 rounded-[30px] p-6"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="jelly-text-display text-xl text-[#1E103D]">
+                  Update Post Stats
+                </h2>
+                <p className="mt-0.5 text-xs font-medium text-slate-600">
+                  Save live Reach, Likes, Comments &amp; Shares for this{" "}
+                  {CHANNEL_LABEL_MAP[campaign.channel] ?? campaign.channel} post.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStatsModalOpen(false)}
+                className="jelly-btn-icon cursor-pointer rounded-full p-2 text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <label className="space-y-1 font-bold text-sky-800">
+                <span className="inline-flex items-center gap-1">
+                  <Eye className="h-3.5 w-3.5" /> Reach
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100000000}
+                  value={statsDraft.reachCount}
+                  onChange={(e) =>
+                    setStatsDraft((d) => ({ ...d, reachCount: e.target.value }))
+                  }
+                  className="jelly-input h-10 w-full rounded-2xl px-3.5 text-sm font-extrabold text-slate-900 tabular-nums"
+                />
+              </label>
+
+              <label className="space-y-1 font-bold text-rose-800">
+                <span className="inline-flex items-center gap-1">
+                  <Heart className="h-3.5 w-3.5" /> Likes
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100000000}
+                  value={statsDraft.likesCount}
+                  onChange={(e) =>
+                    setStatsDraft((d) => ({ ...d, likesCount: e.target.value }))
+                  }
+                  className="jelly-input h-10 w-full rounded-2xl px-3.5 text-sm font-extrabold text-slate-900 tabular-nums"
+                />
+              </label>
+
+              <label className="space-y-1 font-bold text-violet-800">
+                <span className="inline-flex items-center gap-1">
+                  <MessageCircle className="h-3.5 w-3.5" /> Comments
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100000000}
+                  value={statsDraft.commentsCount}
+                  onChange={(e) =>
+                    setStatsDraft((d) => ({ ...d, commentsCount: e.target.value }))
+                  }
+                  className="jelly-input h-10 w-full rounded-2xl px-3.5 text-sm font-extrabold text-slate-900 tabular-nums"
+                />
+              </label>
+
+              <label className="space-y-1 font-bold text-emerald-800">
+                <span className="inline-flex items-center gap-1">
+                  <Share2 className="h-3.5 w-3.5" /> Shares
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100000000}
+                  value={statsDraft.sharesCount}
+                  onChange={(e) =>
+                    setStatsDraft((d) => ({ ...d, sharesCount: e.target.value }))
+                  }
+                  className="jelly-input h-10 w-full rounded-2xl px-3.5 text-sm font-extrabold text-slate-900 tabular-nums"
+                />
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between rounded-2xl bg-amber-50/90 px-3.5 py-2.5 text-[11px] font-semibold text-amber-900">
+              <span>
+                Leads tracked automatically: <strong>{formatNumber(totalLeads, user.locale)}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setStatsModalOpen(false);
+                  setTelemetryOpen(true);
+                }}
+                className="cursor-pointer font-extrabold text-amber-800 underline"
+              >
+                + Log Leads
+              </button>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setStatsModalOpen(false)}
+                className="jelly-pill cursor-pointer rounded-full px-4 py-2 text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingStats}
+                className="jelly-btn-violet inline-flex cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-xs text-white disabled:opacity-60"
+              >
+                {savingStats && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>Save Stats</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

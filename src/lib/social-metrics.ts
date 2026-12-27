@@ -2,6 +2,8 @@ import { decryptSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 
 const GRAPH_VERSION = () => process.env.META_GRAPH_VERSION?.trim() || "v27.0";
+const LINKEDIN_API_VERSION = () =>
+  process.env.LINKEDIN_API_VERSION?.trim() || "202609";
 
 export interface PostMetricSyncDetail {
   postId: string;
@@ -245,6 +247,142 @@ async function fetchInstagramMetrics(
   return { likesCount, commentsCount, sharesCount, reachCount, warning };
 }
 
+async function fetchLinkedInMetrics(
+  externalPostId: string,
+  accessToken: string
+): Promise<{
+  likesCount?: number;
+  commentsCount?: number;
+  sharesCount?: number;
+  reachCount?: number;
+  warning?: string;
+  error?: string;
+}> {
+  const version = LINKEDIN_API_VERSION();
+  const restHeaders = {
+    Authorization: `Bearer ${accessToken}`,
+    "X-Restli-Protocol-Version": "2.0.0",
+    "Linkedin-Version": version,
+  };
+
+  let likesCount: number | undefined;
+  let commentsCount: number | undefined;
+  let sharesCount: number | undefined;
+  let reachCount: number | undefined;
+  let lastStatus = 0;
+
+  // 1. Try modern Member Creator Post Analytics API (supports personal profile posts when r_member_postAnalytics is granted)
+  const isShareUrn = externalPostId.startsWith("urn:li:share:");
+  const isUgcUrn = externalPostId.startsWith("urn:li:ugcPost:");
+  if (isShareUrn || isUgcUrn) {
+    const entityKey = isShareUrn ? "share" : "ugc";
+    const entityParam = `(${entityKey}%3A${encodeURIComponent(externalPostId)})`;
+    const queries: Array<{
+      queryType: "MEMBERS_REACHED" | "REACTION" | "COMMENT" | "RESHARE";
+      assign: (val: number) => void;
+    }> = [
+      { queryType: "MEMBERS_REACHED", assign: (v) => (reachCount = v) },
+      { queryType: "REACTION", assign: (v) => (likesCount = v) },
+      { queryType: "COMMENT", assign: (v) => (commentsCount = v) },
+      { queryType: "RESHARE", assign: (v) => (sharesCount = v) },
+    ];
+
+    for (const q of queries) {
+      const url = `https://api.linkedin.com/rest/memberCreatorPostAnalytics?q=entity&entity=${entityParam}&queryType=${q.queryType}&aggregation=TOTAL`;
+      const res = await fetch(url, {
+        headers: restHeaders,
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      });
+      lastStatus = res.status;
+      if (!res.ok) {
+        // Stop probing analytics queries if permission or version is rejected
+        if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 426) {
+          break;
+        }
+        continue;
+      }
+      const body = (await res.json().catch(() => ({}))) as {
+        elements?: Array<{ count?: unknown }>;
+      };
+      const val = toSafeInt(body.elements?.[0]?.count);
+      if (val !== undefined) q.assign(val);
+    }
+  }
+
+  // 2. Fallback/supplement likes + comments via versioned /rest/socialActions, then legacy /v2/socialActions
+  if (likesCount === undefined || commentsCount === undefined) {
+    const encUrn = encodeURIComponent(externalPostId);
+    let socialRes = await fetch(
+      `https://api.linkedin.com/rest/socialActions/${encUrn}`,
+      {
+        headers: restHeaders,
+        cache: "no-store",
+        signal: AbortSignal.timeout(12_000),
+      }
+    );
+    if (
+      !socialRes.ok &&
+      (socialRes.status === 404 || socialRes.status === 410 || socialRes.status === 426)
+    ) {
+      socialRes = await fetch(
+        `https://api.linkedin.com/v2/socialActions/${encUrn}`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "X-Restli-Protocol-Version": "2.0.0",
+          },
+          cache: "no-store",
+          signal: AbortSignal.timeout(12_000),
+        }
+      );
+    }
+
+    if (socialRes.ok) {
+      const body = (await socialRes.json().catch(() => ({}))) as {
+        likesSummary?: { totalLikes?: unknown; aggregatedTotalLikes?: unknown };
+        commentsSummary?: {
+          totalFirstLevelComments?: unknown;
+          aggregatedTotalComments?: unknown;
+        };
+      };
+      if (likesCount === undefined) {
+        likesCount =
+          toSafeInt(body.likesSummary?.aggregatedTotalLikes) ??
+          toSafeInt(body.likesSummary?.totalLikes);
+      }
+      if (commentsCount === undefined) {
+        commentsCount =
+          toSafeInt(body.commentsSummary?.aggregatedTotalComments) ??
+          toSafeInt(body.commentsSummary?.totalFirstLevelComments);
+      }
+    } else {
+      lastStatus = socialRes.status;
+    }
+  }
+
+  const hasAnyMetric =
+    likesCount !== undefined ||
+    commentsCount !== undefined ||
+    sharesCount !== undefined ||
+    reachCount !== undefined;
+
+  if (!hasAnyMetric) {
+    return {
+      warning:
+        "LinkedIn restricts automatic post stats without r_member_postAnalytics or Community Management API access. Use Update Stats to record Reach, Likes, Comments & Shares manually.",
+      error: `LinkedIn metrics unavailable (HTTP ${lastStatus || 403}).`,
+    };
+  }
+
+  const warning =
+    reachCount === undefined || sharesCount === undefined
+      ? "LinkedIn Reach & Shares need r_member_postAnalytics (or org analytics) access — use Update Stats to fill missing numbers."
+      : undefined;
+
+  return { likesCount, commentsCount, sharesCount, reachCount, warning };
+}
+
 export async function syncUserSocialMetrics(
   userId: string,
   options?: { postId?: string; limit?: number }
@@ -316,40 +454,31 @@ export async function syncUserSocialMetrics(
 
     if (post.platform === "LINKEDIN") {
       try {
-        const res = await fetch(
-          `https://api.linkedin.com/v2/socialActions/${encodeURIComponent(extId)}`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "X-Restli-Protocol-Version": "2.0.0",
-            },
-            cache: "no-store",
-            signal: AbortSignal.timeout(12_000),
-          }
-        );
-        if (!res.ok) {
-          warningSet.add(
-            "LinkedIn engagement metrics need r_organization_social / Community Management API access."
-          );
+        const result = await fetchLinkedInMetrics(extId, token);
+        if (result.warning) warningSet.add(result.warning);
+        if (result.error) {
+          failed += 1;
           details.push({
             postId: post.id,
             platform: post.platform,
             externalPostId: extId,
             outcome: "failed",
-            error: `LinkedIn socialActions returned HTTP ${res.status}.`,
+            error: result.error,
+            ...(result.warning ? { warning: result.warning } : {}),
           });
-          failed += 1;
           continue;
         }
-        const body = (await res.json().catch(() => ({}))) as {
-          likesSummary?: { totalLikes?: number };
-          commentsSummary?: { totalFirstLevelComments?: number };
-        };
-        const likesCount = toSafeInt(body.likesSummary?.totalLikes);
-        const commentsCount = toSafeInt(body.commentsSummary?.totalFirstLevelComments);
-        const updateData: { likesCount?: number; commentsCount?: number } = {};
-        if (likesCount !== undefined) updateData.likesCount = likesCount;
-        if (commentsCount !== undefined) updateData.commentsCount = commentsCount;
+        const updateData: {
+          likesCount?: number;
+          commentsCount?: number;
+          sharesCount?: number;
+          reachCount?: number;
+        } = {};
+        if (result.likesCount !== undefined) updateData.likesCount = result.likesCount;
+        if (result.commentsCount !== undefined)
+          updateData.commentsCount = result.commentsCount;
+        if (result.sharesCount !== undefined) updateData.sharesCount = result.sharesCount;
+        if (result.reachCount !== undefined) updateData.reachCount = result.reachCount;
         if (Object.keys(updateData).length > 0) {
           await prisma.socialPost.update({
             where: { id: post.id },
@@ -362,8 +491,11 @@ export async function syncUserSocialMetrics(
           platform: post.platform,
           externalPostId: extId,
           outcome: "synced",
-          likesCount: likesCount ?? post.likesCount,
-          commentsCount: commentsCount ?? post.commentsCount,
+          likesCount: result.likesCount ?? post.likesCount,
+          commentsCount: result.commentsCount ?? post.commentsCount,
+          sharesCount: result.sharesCount ?? post.sharesCount,
+          reachCount: result.reachCount ?? post.reachCount,
+          ...(result.warning ? { warning: result.warning } : {}),
         });
       } catch (err) {
         failed += 1;

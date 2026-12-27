@@ -13,6 +13,16 @@ export async function GET(request: NextRequest) {
         ...(status && status !== "ALL" ? { status } : {}),
       },
       orderBy: { createdAt: "desc" },
+      include: {
+        campaign: {
+          select: {
+            id: true,
+            name: true,
+            leadCount: true,
+            _count: { select: { leads: true } },
+          },
+        },
+      },
     });
     return apiOk({ posts });
   });

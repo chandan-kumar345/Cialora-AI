@@ -24,6 +24,16 @@ export async function POST(request: NextRequest) {
     const posts = await prisma.socialPost.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
+      include: {
+        campaign: {
+          select: {
+            id: true,
+            name: true,
+            leadCount: true,
+            _count: { select: { leads: true } },
+          },
+        },
+      },
     });
     return apiOk({ ...summary, posts });
   });
