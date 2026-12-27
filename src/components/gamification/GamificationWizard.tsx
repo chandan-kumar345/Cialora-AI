@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import JellyPopGame from "@/components/gamification/JellyPopGame";
 import SpinWheelVisual, { ConfettiBurst } from "@/components/gamification/SpinWheelVisual";
+import { useToast } from "@/components/ToastProvider";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import {
   BOOSTER_OPTIONS,
@@ -220,8 +221,13 @@ export default function GamificationWizard({
   const [publishing, setPublishing] = useState(false);
   const [tplSubmitting, setTplSubmitting] = useState(false);
   const [syncedAt, setSyncedAt] = useState<string | null>(null);
+  const { toast } = useToast();
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (error) toast.error(error);
+  }, [error, toast]);
 
   const [publishedInfo, setPublishedInfo] = useState<{
     id: string;
@@ -255,10 +261,14 @@ export default function GamificationWizard({
     })();
   }, []);
 
-  const showNotice = useCallback((msg: string) => {
-    setNotice(msg);
-    window.setTimeout(() => setNotice((c) => (c === msg ? null : c)), 4500);
-  }, []);
+  const showNotice = useCallback(
+    (msg: string) => {
+      toast.success(msg);
+      setNotice(msg);
+      window.setTimeout(() => setNotice((c) => (c === msg ? null : c)), 4500);
+    },
+    [toast]
+  );
 
   const patchConfig = (patch: Partial<SpinCampaignConfig>) => {
     setConfig((prev) => ({ ...prev, ...patch }));
@@ -695,32 +705,6 @@ export default function GamificationWizard({
           })}
         </ol>
       </div>
-
-      {error && (
-        <div
-          role="alert"
-          className="jelly-card-rose flex items-center justify-between gap-2 rounded-2xl px-4 py-3 text-xs font-bold text-rose-800"
-        >
-          <span className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
-            {error}
-          </span>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            className="cursor-pointer rounded-full p-1 hover:bg-rose-100"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
-      {notice && (
-        <div className="jelly-card-mint flex items-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-          {notice}
-        </div>
-      )}
 
       {/* Main 2-Column Builder + Sticky Preview */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">

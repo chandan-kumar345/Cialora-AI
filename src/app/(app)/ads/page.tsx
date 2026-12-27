@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { AdPreviewCard } from "@/components/ads/AdPreviewCard";
 import { ChannelBadge, StatusBadge } from "@/components/ChannelBadge";
+import { useToast } from "@/components/ToastProvider";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import {
   formatCurrency,
@@ -232,6 +233,7 @@ export default function AdsManagerPage() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [activeTab, setActiveTab] = useState<"campaigns" | "ledger">("campaigns");
+  const { toast } = useToast();
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Add Funds modal
@@ -320,12 +322,17 @@ export default function AdsManagerPage() {
   const currencyMeta = getCurrencyMeta(activeCurrency);
   const walletCurrencyMeta = getCurrencyMeta(walletCurrency);
 
-  const showNotice = useCallback((type: "success" | "error", text: string) => {
-    setNotice({ type, text });
-    window.setTimeout(() => {
-      setNotice((cur) => (cur?.text === text ? null : cur));
-    }, 6500);
-  }, []);
+  const showNotice = useCallback(
+    (type: "success" | "error", text: string) => {
+      if (type === "success") toast.success(text);
+      else toast.error(text);
+      setNotice({ type, text });
+      window.setTimeout(() => {
+        setNotice((cur) => (cur?.text === text ? null : cur));
+      }, 6500);
+    },
+    [toast]
+  );
 
   const loadAccountHealth = useCallback(async () => {
     setLoadingAccount(true);
@@ -1099,22 +1106,6 @@ export default function AdsManagerPage() {
           ))}
         </div>
       </div>
-
-      {notice && (
-        <div
-          className={`flex items-center justify-between rounded-2xl border-2 px-4 py-3 text-xs font-bold ${
-            notice.type === "success"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-700"
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            {notice.type === "success" ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
-            <span>{notice.text}</span>
-          </span>
-          <button type="button" onClick={() => setNotice(null)} className="hover:underline">Dismiss</button>
-        </div>
-      )}
 
       {/* Main Split: Full Meta Ad Launcher (8) + Sticky Live Preview (4) */}
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">

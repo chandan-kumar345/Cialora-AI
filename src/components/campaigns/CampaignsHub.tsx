@@ -10,10 +10,12 @@ import {
   CheckCircle2,
   Copy,
   Eye,
+  Heart,
   LayoutGrid,
   List,
   Loader2,
   Megaphone,
+  MessageCircle,
   MoreHorizontal,
   MousePointerClick,
   Pause,
@@ -23,6 +25,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Share2,
   Sparkles,
   Trash2,
   Users,
@@ -44,6 +47,7 @@ import {
   CampaignChannelCell,
   CampaignStatusPill,
 } from "@/components/ChannelBadge";
+import { useToast } from "@/components/ToastProvider";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { formatCurrency, formatDate, formatNumber } from "@/lib/format";
 import { CAMPAIGN_CHANNELS } from "@/lib/validation";
@@ -60,14 +64,22 @@ type HubTab =
 export function CampaignsHub() {
   const router = useRouter();
   const { user } = useWorkspace();
+  const { toast } = useToast();
 
   const [allCampaigns, setAllCampaigns] = useState<CampaignHubItem[]>([]);
   const [walletBalanceCents, setWalletBalanceCents] = useState<number | null>(null);
   const [walletCurrency, setWalletCurrency] = useState(user.currency);
   const [loading, setLoading] = useState(true);
   const [syncingAll, setSyncingAll] = useState(false);
+  const [syncingSocial, setSyncingSocial] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    if (notice.type === "ok") toast.success(notice.text);
+    else toast.error(notice.text);
+  }, [notice, toast]);
 
   const [activeTab, setActiveTab] = useState<HubTab>("ALL");
   const [channelFilter, setChannelFilter] = useState("ALL");
@@ -173,6 +185,49 @@ export function CampaignsHub() {
       { sent: 0, delivered: 0, clicks: 0, leads: 0, charged: 0 }
     );
   }, [allCampaigns]);
+
+  const handleSyncAllSocial = async () => {
+    setSyncingSocial(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/social/sync-metrics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNotice({ type: "err", text: data.error ?? "Could not sync social stats." });
+        return;
+      }
+      const warnings = Array.isArray(data.warnings) ? (data.warnings as string[]) : [];
+      setNotice({
+        type: "ok",
+        text:
+          (data.totalChecked ?? 0) === 0
+            ? "No live published social posts with an external Post ID yet."
+            : `Synced ${data.synced ?? 0}/${data.totalChecked ?? 0} social post(s).${
+                warnings.length > 0 ? ` ${warnings.join(" ")}` : ""
+              }`,
+      });
+      await loadData();
+    } catch {
+      setNotice({ type: "err", text: "Network error syncing social stats." });
+    } finally {
+      setSyncingSocial(false);
+    }
+  };
+
+  const hasPublishedSocial = useMemo(
+    () =>
+      allCampaigns.some(
+        (c) =>
+          isSocialChannel(c.channel) &&
+          c.linkedSocialPost?.status === "PUBLISHED" &&
+          Boolean(c.linkedSocialPost?.externalPostId)
+      ),
+    [allCampaigns]
+  );
 
   const handleSyncAllMeta = async () => {
     setSyncingAll(true);
@@ -474,6 +529,22 @@ export function CampaignsHub() {
               </span>
             </Link>
 
+            {hasPublishedSocial && (
+              <button
+                type="button"
+                disabled={syncingSocial}
+                onClick={handleSyncAllSocial}
+                className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2.5 text-xs disabled:opacity-60"
+              >
+                {syncingSocial ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5 text-sky-600" />
+                )}
+                <span>Sync Social Stats</span>
+              </button>
+            )}
+
             <button
               type="button"
               disabled={syncingAll}
@@ -569,28 +640,6 @@ export function CampaignsHub() {
           })}
         </div>
       </div>
-
-      {notice && (
-        <div
-          className={`flex items-center justify-between rounded-2xl border-2 px-4 py-3 text-xs font-bold ${
-            notice.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-700"
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            {notice.type === "ok" ? (
-              <CheckCircle2 className="h-4 w-4" />
-            ) : (
-              <AlertTriangle className="h-4 w-4" />
-            )}
-            {notice.text}
-          </span>
-          <button type="button" onClick={() => setNotice(null)} className="hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Filter Toolbar */}
       <div className="jelly-surface space-y-4 p-4 sm:p-5">
@@ -845,7 +894,14 @@ export function CampaignsHub() {
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <CampaignChannelCell channel={camp.channel} />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <CampaignChannelCell channel={camp.channel} />
+                      {isSocial && sp?.postType && (
+                        <span className="rounded-full bg-white/85 px-2 py-0.5 text-[10px] font-extrabold text-violet-700 ring-1 ring-violet-200/80">
+                          {sp.postType}
+                        </span>
+                      )}
+                    </div>
                     {metaBadge ? (
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${metaBadge.cls}`}
@@ -864,28 +920,65 @@ export function CampaignsHub() {
                     </p>
                   )}
 
-                  {isSocial ? (
-                    <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/90 bg-white/65 p-2.5 text-center">
-                      <div>
-                        <div className="text-[10px] font-bold uppercase text-slate-500">Reach</div>
-                        <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
-                          {(sp?.reachCount ?? 0) > 0 ? formatNumber(sp!.reachCount, user.locale) : "—"}
+                  {isSocial ? (() => {
+                    const socialLeads = Math.max(camp.leadCount ?? 0, camp.linkedLeadsCount ?? 0);
+                    const isPublished = sp?.status === "PUBLISHED";
+                    const showStat = (val: number) =>
+                      isPublished || val > 0 ? formatNumber(val, user.locale) : "—";
+                    return (
+                      <div className="rounded-2xl border border-white/90 bg-white/70 p-2.5 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <div className="inline-flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-sky-700">
+                              <Eye className="h-3 w-3" />
+                              <span>Reach</span>
+                            </div>
+                            <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
+                              {showStat(sp?.reachCount ?? 0)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="inline-flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-rose-600">
+                              <Heart className="h-3 w-3" />
+                              <span>Likes</span>
+                            </div>
+                            <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
+                              {showStat(sp?.likesCount ?? 0)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="inline-flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-violet-700">
+                              <MessageCircle className="h-3 w-3" />
+                              <span>Comments</span>
+                            </div>
+                            <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
+                              {showStat(sp?.commentsCount ?? 0)}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="mt-2 grid grid-cols-2 gap-2 border-t border-violet-100/80 pt-2">
+                          <div>
+                            <div className="inline-flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-emerald-700">
+                              <Share2 className="h-3 w-3" />
+                              <span>Shares</span>
+                            </div>
+                            <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
+                              {showStat(sp?.sharesCount ?? 0)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="inline-flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-amber-700">
+                              <Users className="h-3 w-3" />
+                              <span>Leads</span>
+                            </div>
+                            <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
+                              {showStat(socialLeads)}
+                            </div>
+                          </div>
                         </div>
                       </div>
-                      <div>
-                        <div className="text-[10px] font-bold uppercase text-slate-500">Likes</div>
-                        <div className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
-                          {(sp?.likesCount ?? 0) > 0 ? formatNumber(sp!.likesCount, user.locale) : "—"}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] font-bold uppercase text-slate-500">Format</div>
-                        <div className="mt-0.5 text-xs font-extrabold text-slate-900">
-                          {sp?.postType || "POST"}
-                        </div>
-                      </div>
-                    </div>
-                  ) : isAd ? (
+                    );
+                  })() : isAd ? (
                     <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/90 bg-white/65 p-2.5 text-center">
                       <div>
                         <div className="text-[10px] font-bold uppercase text-slate-500">Spend</div>
@@ -954,20 +1047,33 @@ export function CampaignsHub() {
                 <tr>
                   <th className="rounded-l-2xl bg-violet-100/80 py-3.5 pl-4 pr-3 text-xs font-extrabold text-slate-800">Campaign</th>
                   <th className="bg-violet-100/80 px-3 py-3.5 text-xs font-extrabold text-slate-800">Channel</th>
-                  <th className="bg-violet-100/80 px-3 py-3.5 text-xs font-extrabold text-slate-800">Meta Approval</th>
-                  <th className="bg-violet-100/80 px-3 py-3.5 text-right text-xs font-extrabold text-slate-800">Delivered</th>
-                  <th className="bg-violet-100/80 px-3 py-3.5 text-right text-xs font-extrabold text-slate-800">Wallet Billed</th>
+                  <th className="bg-violet-100/80 px-3 py-3.5 text-xs font-extrabold text-slate-800">Status</th>
+                  <th className="bg-violet-100/80 px-3 py-3.5 text-right text-xs font-extrabold text-slate-800">Stats</th>
+                  <th className="bg-violet-100/80 px-3 py-3.5 text-right text-xs font-extrabold text-slate-800">Leads / Billing</th>
                   <th className="rounded-r-2xl bg-violet-100/80 py-3.5 pl-3 pr-4 text-right text-xs font-extrabold text-slate-800">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((camp, idx) => {
                   const border = idx === filtered.length - 1 ? "" : "border-b border-violet-100/80";
+                  const isSocial = isSocialChannel(camp.channel);
+                  const isAd = isAdChannel(camp.channel);
+                  const sp = camp.linkedSocialPost;
+                  const ad = camp.linkedAd;
+                  const totalLeads = Math.max(camp.leadCount ?? 0, camp.linkedLeadsCount ?? 0);
                   const metaBadge =
                     camp.channel === "WHATSAPP"
                       ? META_STATUS_BADGE[camp.metaTemplate?.status || "NOT_SUBMITTED"] ??
                         META_STATUS_BADGE.NOT_SUBMITTED
-                      : null;
+                      : isSocial && sp
+                        ? SOCIAL_STATUS_BADGE[sp.status] ?? SOCIAL_STATUS_BADGE.DRAFT
+                        : isAd && ad
+                          ? AD_SYNC_BADGE[ad.syncStatus] ?? AD_SYNC_BADGE.LOCAL
+                          : null;
+                  const adRoas =
+                    ad && ad.spendCents > 0
+                      ? `${Math.round((ad.revenueCents / ad.spendCents) * 100) / 100}x`
+                      : "—";
                   return (
                     <tr key={camp.id} className="hover:bg-violet-50/50">
                       <td className={`${border} py-3.5 pl-4 pr-3`}>
@@ -995,12 +1101,49 @@ export function CampaignsHub() {
                         )}
                       </td>
                       <td className={`${border} px-3 py-3.5 text-right text-xs font-extrabold text-slate-800 tabular-nums`}>
-                        {camp.deliveredCount > 0 ? formatNumber(camp.deliveredCount, user.locale) : "—"}
+                        {isSocial ? (
+                          <div className="flex flex-col items-end gap-0.5 text-[11px] font-bold">
+                            <span>
+                              Reach {formatNumber(sp?.reachCount ?? 0, user.locale)} · Likes{" "}
+                              {formatNumber(sp?.likesCount ?? 0, user.locale)}
+                            </span>
+                            <span className="text-slate-500">
+                              Comments {formatNumber(sp?.commentsCount ?? 0, user.locale)} · Shares{" "}
+                              {formatNumber(sp?.sharesCount ?? 0, user.locale)}
+                            </span>
+                          </div>
+                        ) : isAd ? (
+                          <div className="flex flex-col items-end gap-0.5 text-[11px] font-bold">
+                            <span>{formatCurrency(ad?.spendCents ?? 0, user.currency, user.locale)}</span>
+                            <span className="text-slate-500">
+                              {formatNumber(ad?.clicksCount ?? 0, user.locale)} clicks · {adRoas}
+                            </span>
+                          </div>
+                        ) : camp.deliveredCount > 0 ? (
+                          formatNumber(camp.deliveredCount, user.locale)
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td className={`${border} px-3 py-3.5 text-right text-xs font-extrabold text-slate-800 tabular-nums`}>
-                        {(camp.totalChargedCents ?? 0) > 0
-                          ? formatCurrency(camp.totalChargedCents!, walletCurrency, user.locale)
-                          : "—"}
+                        {isSocial ? (
+                          <span>{formatNumber(totalLeads, user.locale)} leads</span>
+                        ) : isAd ? (
+                          <span>{formatNumber(totalLeads, user.locale)} leads</span>
+                        ) : (camp.totalChargedCents ?? 0) > 0 ? (
+                          <div className="flex flex-col items-end gap-0.5">
+                            <span>{formatCurrency(camp.totalChargedCents!, walletCurrency, user.locale)}</span>
+                            {totalLeads > 0 && (
+                              <span className="text-[10.5px] font-bold text-amber-700">
+                                {formatNumber(totalLeads, user.locale)} leads
+                              </span>
+                            )}
+                          </div>
+                        ) : totalLeads > 0 ? (
+                          <span>{formatNumber(totalLeads, user.locale)} leads</span>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td className={`${border} py-3.5 pl-3 pr-4 text-right`}>
                         <div className="inline-flex min-w-[160px] justify-end">

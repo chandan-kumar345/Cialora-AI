@@ -21,6 +21,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
+import { useToast } from "@/components/ToastProvider";
 import { formatNumber } from "@/lib/format";
 import {
   OBJECTIVE_OPTIONS,
@@ -101,17 +102,26 @@ export default function GamificationHubPage() {
   const [search, setSearch] = useState("");
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
   const [qrCampaign, setQrCampaign] = useState<CampaignSummary | null>(null);
+  const { toast } = useToast();
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (error) toast.error(error);
+  }, [error, toast]);
 
   useEffect(() => {
     if (typeof window !== "undefined") setOrigin(window.location.origin);
   }, []);
 
-  const showNotice = useCallback((msg: string) => {
-    setNotice(msg);
-    window.setTimeout(() => setNotice((c) => (c === msg ? null : c)), 4000);
-  }, []);
+  const showNotice = useCallback(
+    (msg: string) => {
+      toast.success(msg);
+      setNotice(msg);
+      window.setTimeout(() => setNotice((c) => (c === msg ? null : c)), 4000);
+    },
+    [toast]
+  );
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -248,19 +258,6 @@ export default function GamificationHubPage() {
           );
         })}
       </div>
-
-      {error && (
-        <div role="alert" className="jelly-card-rose flex items-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold text-rose-800">
-          <AlertCircle className="h-4 w-4 text-rose-600" />
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="jelly-card-mint flex items-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-          {notice}
-        </div>
-      )}
 
       {/* Filter & Search Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">

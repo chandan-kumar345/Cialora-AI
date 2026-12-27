@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { BusinessProfileTab } from "@/components/settings/BusinessProfileTab";
 import { ChannelsOverviewTab } from "@/components/settings/ChannelsOverviewTab";
+import { useToast } from "@/components/ToastProvider";
 import {
   LANGUAGE_OPTIONS,
   PLAN_OPTIONS,
@@ -130,10 +131,9 @@ function normalizeBusinessProfile(
 
 export default function SettingsPage() {
   const { user, setUser } = useWorkspace();
+  const { toast } = useToast();
   const [tab, setTab] = useState<SettingsTabId>("workspace");
   const [loading, setLoading] = useState(true);
-  const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
 
   const heroRef = useRef<HTMLDivElement | null>(null);
   const sheenRafRef = useRef(0);
@@ -176,15 +176,16 @@ export default function SettingsPage() {
   const [auditQuery, setAuditQuery] = useState("");
   const [signingOut, setSigningOut] = useState(false);
 
-  const showToast = useCallback((type: "ok" | "err", text: string) => {
-    setToast({ type, text });
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 3600);
-  }, []);
+  const showToast = useCallback(
+    (type: "ok" | "err", text: string) => {
+      if (type === "ok") toast.success(text);
+      else toast.error(text);
+    },
+    [toast]
+  );
 
   useEffect(() => {
     return () => {
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       if (sheenRafRef.current) window.cancelAnimationFrame(sheenRafRef.current);
     };
   }, []);
@@ -525,25 +526,6 @@ export default function SettingsPage() {
 
   return (
     <div className="jelly-studio-canvas space-y-5 pb-12">
-      {/* Floating Jelly Toast */}
-      {toast && (
-        <div
-          role="status"
-          className={`jelly-toast-pop fixed bottom-6 left-1/2 z-50 flex max-w-[92vw] items-center gap-2 rounded-full border-2 border-white px-5 py-2.5 text-xs font-extrabold text-white shadow-xl ${
-            toast.type === "ok"
-              ? "bg-gradient-to-r from-emerald-500 to-teal-500"
-              : "bg-gradient-to-r from-rose-500 to-pink-600"
-          }`}
-        >
-          {toast.type === "ok" ? (
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-          ) : (
-            <Shield className="h-4 w-4 shrink-0" />
-          )}
-          <span className="truncate">{toast.text}</span>
-        </div>
-      )}
-
       {/* Glossy Hero Header */}
       <div
         ref={heroRef}

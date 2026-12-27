@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { ChannelBadge, StatusBadge } from "@/components/ChannelBadge";
+import { useToast } from "@/components/ToastProvider";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { formatDate, formatNumber } from "@/lib/format";
 
@@ -43,6 +44,12 @@ interface SocialPostItem {
   sharesCount: number;
   reachCount: number;
   createdAt: string;
+  campaign?: {
+    id: string;
+    name: string;
+    leadCount: number;
+    _count?: { leads: number };
+  } | null;
 }
 
 interface IntegrationItem {
@@ -53,6 +60,7 @@ interface IntegrationItem {
 
 export default function SocialMarketingPage() {
   const { user } = useWorkspace();
+  const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [posts, setPosts] = useState<SocialPostItem[]>([]);
   const [integrations, setIntegrations] = useState<IntegrationItem[]>([]);
@@ -80,6 +88,16 @@ export default function SocialMarketingPage() {
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const autoSyncedRef = useRef(false);
+
+  useEffect(() => {
+    if (!notice) return;
+    if (notice.type === "ok") toast.success(notice.text);
+    else toast.error(notice.text);
+  }, [notice, toast]);
+
+  useEffect(() => {
+    if (error) toast.error(error);
+  }, [error, toast]);
 
   // Respect ?view=calendar from sidebar navigation
   useEffect(() => {
@@ -462,24 +480,6 @@ export default function SocialMarketingPage() {
         </Link>
       </div>
 
-      {notice && (
-        <div
-          className={`flex items-center justify-between rounded-2xl border px-4 py-2.5 text-xs font-semibold ${
-            notice.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-700"
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            {notice.type === "ok" ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
-            <span>{notice.text}</span>
-          </span>
-          <button type="button" onClick={() => setNotice(null)}>
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
       {metricsNote && (
         <div
           role="status"
@@ -843,6 +843,13 @@ export default function SocialMarketingPage() {
                     <span>Likes: {formatNumber(post.likesCount, user.locale)}</span>
                     <span>Comments: {formatNumber(post.commentsCount, user.locale)}</span>
                     <span>Shares: {formatNumber(post.sharesCount, user.locale)}</span>
+                    <span>
+                      Leads:{" "}
+                      {formatNumber(
+                        Math.max(post.campaign?.leadCount ?? 0, post.campaign?._count?.leads ?? 0),
+                        user.locale
+                      )}
+                    </span>
                   </div>
                 </div>
               </div>

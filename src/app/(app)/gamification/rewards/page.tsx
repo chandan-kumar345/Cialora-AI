@@ -29,6 +29,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { useToast } from "@/components/ToastProvider";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { formatDate, formatNumber } from "@/lib/format";
 import {
@@ -149,13 +150,22 @@ export default function RewardsDashboardPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [resendingId, setResendingId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const { toast } = useToast();
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const showNotice = useCallback((msg: string) => {
-    setNotice(msg);
-    window.setTimeout(() => setNotice((c) => (c === msg ? null : c)), 4500);
-  }, []);
+  useEffect(() => {
+    if (error) toast.error(error);
+  }, [error, toast]);
+
+  const showNotice = useCallback(
+    (msg: string) => {
+      toast.success(msg);
+      setNotice(msg);
+      window.setTimeout(() => setNotice((c) => (c === msg ? null : c)), 4500);
+    },
+    [toast]
+  );
 
   const loadData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -578,22 +588,6 @@ export default function RewardsDashboardPage() {
           </p>
         </div>
       </div>
-
-      {notice && (
-        <div className="jelly-card-mint flex items-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-          <span>{notice}</span>
-        </div>
-      )}
-      {error && (
-        <div
-          role="alert"
-          className="jelly-card-rose flex items-start gap-2 rounded-2xl px-4 py-3 text-xs font-semibold text-rose-800"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-          <span>{error}</span>
-        </div>
-      )}
 
       {loading ? (
         <div className="jelly-surface p-12 text-center text-xs text-slate-500">

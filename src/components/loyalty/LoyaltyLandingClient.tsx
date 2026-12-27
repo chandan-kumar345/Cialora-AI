@@ -15,6 +15,7 @@ import {
   Users,
   XCircle,
 } from "lucide-react";
+import { useToast } from "@/components/ToastProvider";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { LoyaltyRedemptionDialog } from "@/components/loyalty/LoyaltyRedemptionDialog";
 import {
@@ -61,9 +62,16 @@ const WA_BADGE: Record<string, string> = {
 
 export function LoyaltyLandingClient() {
   const { user } = useWorkspace();
+  const { toast } = useToast();
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    if (notice.type === "ok") toast.success(notice.text);
+    else toast.error(notice.text);
+  }, [notice, toast]);
   const [retryingId, setRetryingId] = useState<string | null>(null);
 
   // Cashier / Order Settlement quick desk
@@ -355,28 +363,6 @@ export function LoyaltyLandingClient() {
           </Link>
         </div>
       </div>
-
-      {notice && (
-        <div
-          className={`jelly-ticket-reveal flex items-center justify-between rounded-2xl px-4 py-3 text-xs font-bold ${
-            notice.type === "ok"
-              ? "jelly-card-mint text-emerald-900"
-              : "jelly-card-rose text-rose-800"
-          }`}
-        >
-          <span className="inline-flex items-center gap-2">
-            {notice.type === "ok" ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-            ) : (
-              <XCircle className="h-4 w-4 shrink-0" />
-            )}
-            {notice.text}
-          </span>
-          <button type="button" onClick={() => setNotice(null)} className="text-[11px] opacity-70 hover:opacity-100">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* KPI Row */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

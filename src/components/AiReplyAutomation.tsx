@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import ConnectWhatsAppPanel from "@/components/ConnectWhatsAppPanel";
+import { useToast } from "@/components/ToastProvider";
 import type { SerializedWhatsAppLinkSession } from "@/lib/whatsapp-link";
 
 type ReplyMode = "REVIEW" | "AUTO";
@@ -127,6 +128,7 @@ function timeLabel(value: string): string {
 }
 
 export default function AiReplyAutomation() {
+  const { toast } = useToast();
   const [data, setData] = useState<AutomationState>({
     settings: DEFAULT_SETTINGS,
     rules: [],
@@ -142,6 +144,16 @@ export default function AiReplyAutomation() {
   const [saving, setSaving] = useState(false);
   const [togglingAuto, setTogglingAuto] = useState(false);
   const [notice, setNotice] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    if (notice.tone === "ok") toast.success(notice.text);
+    else toast.error(notice.text);
+  }, [notice, toast]);
+
+  useEffect(() => {
+    if (loadError) toast.error(loadError);
+  }, [loadError, toast]);
   const [previewMessage, setPreviewMessage] = useState("");
   const [preview, setPreview] = useState<PreviewResult | null>(null);
   const [previewing, setPreviewing] = useState(false);

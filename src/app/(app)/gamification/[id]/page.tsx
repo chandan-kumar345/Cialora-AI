@@ -30,6 +30,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { useToast } from "@/components/ToastProvider";
 import { formatDate, formatNumber } from "@/lib/format";
 import {
   BOOSTER_OPTIONS,
@@ -165,9 +166,14 @@ export default function GamificationDetailDashboardPage() {
 
   const [data, setData] = useState<GameDashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const { toast } = useToast();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [origin, setOrigin] = useState("https://cielora-ai.vercel.app");
+
+  useEffect(() => {
+    if (error) toast.error(error);
+  }, [error, toast]);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | RewardRedemptionStatus>("ALL");
@@ -180,10 +186,14 @@ export default function GamificationDetailDashboardPage() {
     if (typeof window !== "undefined") setOrigin(window.location.origin);
   }, []);
 
-  const showNotice = useCallback((msg: string) => {
-    setNotice(msg);
-    window.setTimeout(() => setNotice((c) => (c === msg ? null : c)), 4000);
-  }, []);
+  const showNotice = useCallback(
+    (msg: string) => {
+      toast.success(msg);
+      setNotice(msg);
+      window.setTimeout(() => setNotice((c) => (c === msg ? null : c)), 4000);
+    },
+    [toast]
+  );
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -484,19 +494,6 @@ export default function GamificationDetailDashboardPage() {
           </div>
         </div>
       </div>
-
-      {error && (
-        <div role="alert" className="jelly-card-rose flex items-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold text-rose-800">
-          <AlertCircle className="h-4 w-4 text-rose-600" />
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="jelly-card-mint flex items-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-          {notice}
-        </div>
-      )}
 
       {/* Scoped KPI Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">

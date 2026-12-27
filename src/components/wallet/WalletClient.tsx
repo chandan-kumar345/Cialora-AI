@@ -18,6 +18,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { useToast } from "@/components/ToastProvider";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import {
   formatCurrency,
@@ -91,6 +92,7 @@ const TX_TYPE_LABEL: Record<string, string> = {
 
 export function WalletClient() {
   const { user } = useWorkspace();
+  const { toast } = useToast();
   const [wallet, setWallet] = useState<WalletAccountView | null>(null);
   const [transactions, setTransactions] = useState<WalletTx[]>([]);
   const [caps, setCaps] = useState<WalletCaps | null>(null);
@@ -103,6 +105,12 @@ export function WalletClient() {
   );
   const [busyProvider, setBusyProvider] = useState<"razorpay" | "stripe" | null>(null);
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    if (notice.type === "ok") toast.success(notice.text);
+    else toast.error(notice.text);
+  }, [notice, toast]);
 
   const currency = wallet?.currency || user.currency;
   const currencyMeta = getCurrencyMeta(currency);
@@ -333,28 +341,6 @@ export function WalletClient() {
           </div>
         </div>
       </div>
-
-      {notice && (
-        <div
-          className={`flex items-center justify-between rounded-2xl border-2 px-4 py-3 text-xs font-bold ${
-            notice.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-700"
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4" />
-            {notice.text}
-          </span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="hover:underline"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Per-Delivered-Message Pricing Row */}
       <div className="jelly-surface space-y-3 p-5">

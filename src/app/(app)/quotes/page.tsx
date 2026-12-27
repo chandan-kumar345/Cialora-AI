@@ -27,6 +27,7 @@ import {
   SignaturePadModal,
   type SignaturePayload,
 } from "@/components/billing/SignaturePadModal";
+import { useToast } from "@/components/ToastProvider";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import {
   calculateBillingTotals,
@@ -214,11 +215,10 @@ function QuotesStudioInner() {
   ]);
   const [appliedLeadParam, setAppliedLeadParam] = useState(false);
 
+  const { toast } = useToast();
   const showToast = (tone: "ok" | "err", text: string) => {
-    setNotice({ tone, text });
-    window.setTimeout(() => {
-      setNotice((p) => (p?.text === text ? null : p));
-    }, 5500);
+    if (tone === "ok") toast.success(text);
+    else toast.error(text);
   };
 
   const loadAll = useCallback(async () => {
@@ -769,29 +769,6 @@ function QuotesStudioInner() {
           </div>
         ))}
       </div>
-
-      {notice && (
-        <div
-          role="status"
-          className={`no-print flex items-center justify-between gap-2 rounded-full border-2 border-white px-4 py-2 text-xs font-bold shadow-sm ${
-            notice.tone === "ok"
-              ? "bg-emerald-100/95 text-emerald-900"
-              : "bg-rose-100/95 text-rose-900"
-          }`}
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            {notice.text}
-          </span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="cursor-pointer rounded-full p-0.5 hover:bg-white/60"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
 
       {/* Navigation Tabs */}
       <div className="no-print flex flex-wrap items-center gap-2">

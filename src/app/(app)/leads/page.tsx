@@ -20,6 +20,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { useToast } from "@/components/ToastProvider";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import {
   formatCurrency,
@@ -208,11 +209,10 @@ export default function LeadsCrmPage() {
     setDialCode(defaultDial);
   }, [defaultDial]);
 
+  const { toast } = useToast();
   const showToast = (tone: "ok" | "err", text: string) => {
-    setNotice({ tone, text });
-    window.setTimeout(() => {
-      setNotice((prev) => (prev?.text === text ? null : prev));
-    }, 4500);
+    if (tone === "ok") toast.success(text);
+    else toast.error(text);
   };
 
   const loadLeads = useCallback(
@@ -538,29 +538,6 @@ export default function LeadsCrmPage() {
           </button>
         </div>
       </div>
-
-      {notice && (
-        <div
-          role="status"
-          className={`flex items-center justify-between gap-2 rounded-full border-2 border-white px-4 py-2 text-xs font-bold shadow-sm ${
-            notice.tone === "ok"
-              ? "bg-emerald-100/95 text-emerald-900"
-              : "bg-rose-100/95 text-rose-900"
-          }`}
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            {notice.text}
-          </span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="cursor-pointer rounded-full p-0.5 hover:bg-white/60"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
 
       {/* Quick Add Lead Form */}
       <form onSubmit={handleCreate} className="jelly-surface space-y-3 p-4 sm:p-5 text-xs">

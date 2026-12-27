@@ -23,6 +23,7 @@ import {
   FacebookBrandBadge,
   InstagramBrandBadge,
 } from "@/components/SocialBrandIcons";
+import { useToast } from "@/components/ToastProvider";
 import PostSchedulerPanel from "@/components/automation/PostSchedulerPanel";
 import WhatsAppAiStudio from "@/components/automation/WhatsAppAiStudio";
 import WorkflowsPanel from "@/components/automation/WorkflowsPanel";
@@ -124,12 +125,14 @@ export default function AutomationPage() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const showNotice = useCallback((tone: "ok" | "err", text: string) => {
-    setNotice({ tone, text });
-    window.setTimeout(() => {
-      setNotice((prev) => (prev?.text === text ? null : prev));
-    }, 4500);
-  }, []);
+  const { toast } = useToast();
+  const showNotice = useCallback(
+    (tone: "ok" | "err", text: string) => {
+      if (tone === "ok") toast.success(text);
+      else toast.error(text);
+    },
+    [toast]
+  );
 
   const loadAll = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setLoading(true);
@@ -444,27 +447,6 @@ export default function AutomationPage() {
           );
         })}
       </nav>
-
-      {notice && (
-        <div
-          role={notice.tone === "err" ? "alert" : "status"}
-          className={`flex items-center justify-between rounded-[22px] px-4 py-3 text-xs font-bold ${
-            notice.tone === "ok"
-              ? "jelly-card-mint text-emerald-950"
-              : "jelly-card-rose text-rose-900"
-          }`}
-        >
-          <span>{notice.text}</span>
-          <button
-            type="button"
-            aria-label="Dismiss message"
-            onClick={() => setNotice(null)}
-            className="ml-3 cursor-pointer opacity-70 hover:opacity-100"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
 
       {/* TAB 1: OVERVIEW */}
       {activeTab === "overview" && (

@@ -869,7 +869,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </header>
         </div>
 
-        <main className="flex-1 px-3 pb-24 pt-1.5 sm:px-6 lg:pb-6">{children}</main>
+        <main className="min-w-0 flex-1 overflow-x-clip px-3 pb-24 pt-1.5 sm:px-6 lg:pb-6">{children}</main>
 
         {/* Mobile-only Floating Bottom Quick-Nav Dock (hidden on lg+ Windows web) */}
         <nav

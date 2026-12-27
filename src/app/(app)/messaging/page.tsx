@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { AiMessageWriter } from "@/components/messaging/AiMessageWriter";
 import { ChannelBadge, StatusBadge } from "@/components/ChannelBadge";
+import { useToast } from "@/components/ToastProvider";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { formatDate, formatNumber } from "@/lib/format";
 
@@ -379,14 +380,19 @@ export default function BulkMessagingPage() {
   const [reportDetail, setReportDetail] = useState<BroadcastDetail | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
 
+  const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const showNotice = useCallback((msg: string) => {
-    setNotice(msg);
-    window.setTimeout(() => {
-      setNotice((cur) => (cur === msg ? null : cur));
-    }, 5500);
-  }, []);
+  const showNotice = useCallback(
+    (msg: string) => {
+      toast.success(msg);
+    },
+    [toast]
+  );
+
+  useEffect(() => {
+    if (error) toast.error(error);
+  }, [error, toast]);
 
   const fetchTemplates = useCallback(async () => {
     setTemplatesLoading(true);
@@ -1214,13 +1220,6 @@ export default function BulkMessagingPage() {
           </div>
         </div>
       </div>
-
-      {notice && (
-        <div className="jelly-card-mint flex items-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-          <span>{notice}</span>
-        </div>
-      )}
 
       {error && (
         <div

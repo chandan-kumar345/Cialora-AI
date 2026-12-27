@@ -41,6 +41,7 @@ import {
   MetaBrandEmblem,
 } from "@/components/SocialBrandIcons";
 import WhatsAppSignup from "@/components/WhatsAppSignup";
+import { useToast } from "@/components/ToastProvider";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { formatDate } from "@/lib/format";
 
@@ -386,6 +387,7 @@ function MethodBadge({ meta }: { meta?: ProviderMeta }) {
 
 export default function IntegrationsPage() {
   const { user } = useWorkspace();
+  const { toast } = useToast();
   const [items, setItems] = useState<IntegrationItem[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -435,7 +437,6 @@ export default function IntegrationsPage() {
   const [syncingProvider, setSyncingProvider] = useState<string | null>(null);
   const [menuProvider, setMenuProvider] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [selected, setSelected] = useState<IntegrationItem | null>(null);
   const [displayName, setDisplayName] = useState("");
@@ -483,21 +484,14 @@ export default function IntegrationsPage() {
 
   const callbackUrl = `${origin}/api/integrations/meta/oauth/callback`;
 
-  const showToast = useCallback((msg: string) => {
-    setNotice(msg);
-    window.setTimeout(() => {
-      setNotice((cur) => (cur === msg ? null : cur));
-    }, 4500);
-  }, []);
-
   const copyCallbackUrl = async () => {
     try {
       await navigator.clipboard.writeText(callbackUrl);
       setCopiedCallback(true);
-      showToast("Meta OAuth Callback URL copied.");
+      toast.success("Meta OAuth Callback URL copied.");
       window.setTimeout(() => setCopiedCallback(false), 2000);
     } catch {
-      showToast("Copy failed — please select and copy the URL manually.");
+      toast.error("Copy failed — please select and copy the URL manually.");
     }
   };
 
@@ -557,11 +551,12 @@ export default function IntegrationsPage() {
         setSelectedWhatsAppPhoneId(waNums[0]?.phoneNumberId || "");
       })
       .catch((err) => {
-        setOauthError(
+        const msg =
           err instanceof Error
             ? err.message
-            : "Could not load accounts from Meta."
-        );
+            : "Could not load accounts from Meta.";
+        setOauthError(msg);
+        toast.error(msg);
       })
       .finally(() => setOauthLoading(false));
   }, []);
@@ -579,7 +574,9 @@ export default function IntegrationsPage() {
       const base =
         META_OAUTH_ERROR_MESSAGES[errCode] ||
         `Meta login did not finish (${errCode}).`;
-      setMetaError(errDetail ? `${base} (${errDetail})` : base);
+      const fullErr = errDetail ? `${base} (${errDetail})` : base;
+      setMetaError(fullErr);
+      toast.error(fullErr);
       setMetaFlowOpen(true);
       window.history.replaceState({}, "", "/integrations");
       return;
@@ -589,14 +586,17 @@ export default function IntegrationsPage() {
       const base =
         META_OAUTH_ERROR_MESSAGES[waErrCode] ||
         `WhatsApp signup did not finish (${waErrCode}).`;
-      setError(errDetail ? `${base} (${errDetail})` : base);
+      const fullErr = errDetail ? `${base} (${errDetail})` : base;
+      setError(fullErr);
       const waItem = items.find((i) => i.provider === "WHATSAPP_CLOUD");
       if (waItem) {
         setSelected(waItem);
         setDisplayName(waItem.displayName || waItem.name);
+        toast.error(fullErr);
         window.history.replaceState({}, "", "/integrations");
       } else if (!loading) {
-        setMetaError(errDetail ? `${base} (${errDetail})` : base);
+        setMetaError(fullErr);
+        toast.error(fullErr);
         setMetaFlowOpen(true);
         window.history.replaceState({}, "", "/integrations");
       }
@@ -604,7 +604,7 @@ export default function IntegrationsPage() {
     }
 
     if (waOauth === "connected") {
-      showToast("WhatsApp Cloud API connected successfully via Meta callback.");
+      toast.success("WhatsApp Cloud API connected successfully via Meta callback.");
       window.history.replaceState({}, "", "/integrations");
       void loadIntegrations();
       return;
@@ -617,14 +617,14 @@ export default function IntegrationsPage() {
     }
 
     if (params.get("linkedin") === "connected") {
-      showToast("LinkedIn connected via OAuth — ready to publish B2B posts!");
+      toast.success("LinkedIn connected via OAuth — ready to publish B2B posts!");
       window.history.replaceState({}, "", "/integrations");
       void loadIntegrations();
       return;
     }
     const liErr = params.get("linkedin_error");
     if (liErr) {
-      showToast(
+      toast.error(
         liErr === "not_configured"
           ? "Set LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET in env to enable LinkedIn OAuth."
           : `LinkedIn OAuth did not complete (${liErr}).`
@@ -634,21 +634,21 @@ export default function IntegrationsPage() {
     }
 
     if (params.get("google_ads") === "connected") {
-      showToast("Google Ads connected via OAuth!");
+      toast.success("Google Ads connected via OAuth!");
       window.history.replaceState({}, "", "/integrations");
       void loadIntegrations();
       return;
     }
     const gaErr = params.get("google_ads_error");
     if (gaErr) {
-      showToast(
+      toast.error(
         gaErr === "not_configured"
           ? "Set GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (or GOOGLE_ADS_CLIENT_ID/SECRET) to enable Google Ads OAuth."
           : `Google Ads OAuth did not complete (${gaErr}).`
       );
       window.history.replaceState({}, "", "/integrations");
     }
-  }, [items, loading, loadIntegrations, openOAuthPicker, showToast]);
+  }, [items, loading, loadIntegrations, openOAuthPicker, toast]);
 
   const handleCompleteMetaOAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -680,7 +680,9 @@ export default function IntegrationsPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setOauthError(data.error ?? "Unable to finish connecting Meta accounts.");
+        const msg = data.error ?? "Unable to finish connecting Meta accounts.";
+        setOauthError(msg);
+        toast.error(msg);
         return;
       }
       const connectedWa = Boolean(selectedWhatsAppPhoneId);
@@ -693,13 +695,17 @@ export default function IntegrationsPage() {
       setSelectedWhatsAppPhoneId("");
       setMetaDetailOpen(!connectedWa);
       await loadIntegrations();
-      showToast(
+      toast.success(
         connectedWa
           ? "WhatsApp Cloud API connected with encrypted credentials."
           : selectedAdAccountId
             ? "Meta Page, Instagram & Ad Account connected with encrypted tokens."
             : "Facebook & Instagram accounts connected with encrypted long-lived tokens."
       );
+    } catch {
+      const msg = "Network error while finishing Meta connection.";
+      setOauthError(msg);
+      toast.error(msg);
     } finally {
       setOauthSubmitting(false);
     }
@@ -831,7 +837,9 @@ export default function IntegrationsPage() {
       const failed = responses.find((r) => !r.ok);
       if (failed) {
         const errData = await failed.json().catch(() => ({}));
-        setMetaError(errData.error ?? "Unable to save Meta account connection.");
+        const msg = errData.error ?? "Unable to save Meta account connection.";
+        setMetaError(msg);
+        toast.error(msg);
         return;
       }
 
@@ -839,7 +847,11 @@ export default function IntegrationsPage() {
       setMetaFlowOpen(false);
       setMetaDetailOpen(true);
       await loadIntegrations();
-      showToast("Meta accounts connected and encrypted in your workspace vault.");
+      toast.success("Meta accounts connected and encrypted in your workspace vault.");
+    } catch {
+      const msg = "Network error while connecting Meta accounts.";
+      setMetaError(msg);
+      toast.error(msg);
     } finally {
       setMetaSaving(false);
     }
@@ -854,8 +866,13 @@ export default function IntegrationsPage() {
       });
       if (res.ok) {
         await loadIntegrations();
-        showToast("Account synced just now.");
+        toast.success("Account synced just now.");
+      } else {
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.error ?? "Could not sync account right now.");
       }
+    } catch {
+      toast.error("Network error while syncing account.");
     } finally {
       setSyncingProvider(null);
     }
@@ -863,23 +880,40 @@ export default function IntegrationsPage() {
 
   const handleDisconnect = async (provider: string) => {
     setMenuProvider(null);
-    await fetch(`/api/integrations/${provider}`, { method: "DELETE" });
-    await loadIntegrations();
-    showToast("Integration disconnected from workspace.");
+    try {
+      const res = await fetch(`/api/integrations/${provider}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.error ?? "Could not disconnect integration.");
+        return;
+      }
+      await loadIntegrations();
+      toast.success("Integration disconnected from workspace.");
+    } catch {
+      toast.error("Network error while disconnecting integration.");
+    }
   };
 
   const handleDisconnectMetaAll = async () => {
     const targets = [facebookItem, instagramItem].filter(
       (i): i is IntegrationItem => Boolean(i && i.status === "CONNECTED")
     );
-    await Promise.all(
-      targets.map((t) =>
-        fetch(`/api/integrations/${t.provider}`, { method: "DELETE" })
-      )
-    );
-    setMetaDetailOpen(false);
-    await loadIntegrations();
-    showToast("Facebook & Instagram connections removed.");
+    try {
+      const results = await Promise.all(
+        targets.map((t) =>
+          fetch(`/api/integrations/${t.provider}`, { method: "DELETE" })
+        )
+      );
+      if (results.some((r) => !r.ok)) {
+        toast.error("Could not disconnect all Meta connections.");
+        return;
+      }
+      setMetaDetailOpen(false);
+      await loadIntegrations();
+      toast.success("Facebook & Instagram connections removed.");
+    } catch {
+      toast.error("Network error while removing Meta connections.");
+    }
   };
 
   const openModal = (item: IntegrationItem) => {
@@ -978,9 +1012,10 @@ export default function IntegrationsPage() {
       }
 
       if (!res.ok || data.ok === false) {
-        setWaManageError(
-          data.error || "Meta could not complete this request. Check the details below."
-        );
+        const msg =
+          data.error || "Meta could not complete this request. Check the details below.";
+        setWaManageError(msg);
+        toast.error(msg);
         if (data.details?.register?.ok || data.details?.subscribe?.ok) {
           await loadIntegrations();
         }
@@ -991,7 +1026,7 @@ export default function IntegrationsPage() {
         setWaPin("");
       }
       await loadIntegrations();
-      showToast(
+      toast.success(
         action === "register_and_subscribe"
           ? "WhatsApp number registered & subscribed to webhooks on Meta!"
           : action === "register"
@@ -999,7 +1034,9 @@ export default function IntegrationsPage() {
             : "WhatsApp Business Account subscribed to webhooks."
       );
     } catch {
-      setWaManageError("Network error while contacting Meta Cloud API.");
+      const msg = "Network error while contacting Meta Cloud API.";
+      setWaManageError(msg);
+      toast.error(msg);
     } finally {
       setWaManageBusy(null);
     }
@@ -1043,14 +1080,21 @@ export default function IntegrationsPage() {
             : {}),
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? "Unable to save integration.");
+        const msg = data.error ?? "Unable to save integration.";
+        setError(msg);
+        toast.error(msg);
         return;
       }
+      const savedName = selected.name;
       setSelected(null);
       await loadIntegrations();
-      showToast(`${selected.name} connected successfully.`);
+      toast.success(`${savedName} connected successfully.`);
+    } catch {
+      const msg = "Network error while saving integration.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -1592,10 +1636,10 @@ export default function IntegrationsPage() {
   };
 
   return (
-    <div className="space-y-5 pb-8">
+    <div className="min-w-0 space-y-5 pb-8">
       {/* Compact Candy Jelly Header Bar */}
-      <div className="jelly-surface jelly-card-enter flex flex-wrap items-center justify-between gap-4 rounded-[30px] p-5">
-        <div className="flex items-center gap-3.5">
+      <div className="jelly-surface jelly-card-enter flex min-w-0 flex-wrap items-center justify-between gap-4 rounded-[30px] p-5">
+        <div className="flex min-w-0 items-center gap-3.5">
           <span className="jelly-brand-badge flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-500 text-white shadow-md">
             <LayoutGrid className="h-5 w-5" />
           </span>
@@ -1646,29 +1690,8 @@ export default function IntegrationsPage() {
         </div>
       </div>
 
-      {/* Toast Notice */}
-      {notice && (
-        <div
-          role="status"
-          className="jelly-toast-pop flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/95 px-4 py-2.5 text-xs font-bold text-emerald-800 shadow-sm"
-        >
-          <span className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-            <span>{notice}</span>
-          </span>
-          <button
-            type="button"
-            aria-label="Dismiss notification"
-            onClick={() => setNotice(null)}
-            className="cursor-pointer rounded-full p-1 opacity-70 hover:opacity-100"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
       {/* Segmented Jelly Filter Pills & Search */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="jelly-segmented flex flex-wrap items-center gap-1 p-1">
           {FILTER_OPTIONS.map((opt) => {
             const count =
@@ -1716,7 +1739,7 @@ export default function IntegrationsPage() {
 
       {/* Grouped Clean Jelly Cards */}
       {loading ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {[1, 2, 3, 4, 5, 6].map((n) => (
             <div
               key={n}
@@ -1746,7 +1769,7 @@ export default function IntegrationsPage() {
               (item) => (PROVIDER_META[item.provider]?.group ?? "dev") === group.id
             );
             return (
-              <section key={group.id} className="space-y-3">
+              <section key={group.id} className="min-w-0 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                   <div className="flex items-center gap-2.5">
                     <span className={`flex h-8 w-8 items-center justify-center rounded-xl shadow-2xs ${group.accent}`}>
@@ -1773,7 +1796,7 @@ export default function IntegrationsPage() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
                   {groupItems.map((item, idx) => {
                     const meta = PROVIDER_META[item.provider];
                     const isConnected = item.status === "CONNECTED";
@@ -1788,7 +1811,7 @@ export default function IntegrationsPage() {
                       <article
                         key={item.provider}
                         style={{ animationDelay: `${cardDelay}ms` }}
-                        className={`${toneCls} jelly-card-enter jelly-hover-lift relative flex flex-col justify-between rounded-[26px] p-4`}
+                        className={`${toneCls} jelly-card-enter jelly-hover-lift relative flex min-w-0 flex-col justify-between rounded-[26px] p-4`}
                       >
                         <div>
                           {/* Top row */}
@@ -1867,7 +1890,7 @@ export default function IntegrationsPage() {
                         </div>
 
                         {/* Compact footer actions */}
-                        <div className="mt-3.5 flex items-center justify-between gap-2">
+                        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
                           {isConnected ? (
                             <>
                               <div className="flex items-center gap-1.5">
@@ -1930,7 +1953,7 @@ export default function IntegrationsPage() {
                         </div>
 
                         {menuProvider === item.provider && (
-                          <div className="jelly-toast-pop absolute right-4 bottom-12 z-20 w-40 rounded-2xl border border-white bg-white/95 p-1.5 text-xs shadow-xl backdrop-blur-md">
+                          <div className="jelly-popover-pop absolute right-4 bottom-12 z-20 w-40 rounded-2xl border border-white bg-white/95 p-1.5 text-xs shadow-xl backdrop-blur-md">
                             {isMetaSocial ? (
                               <button
                                 type="button"
@@ -2332,7 +2355,7 @@ export default function IntegrationsPage() {
                   onConnected={() => {
                     setSelected(null);
                     void loadIntegrations();
-                    showToast("WhatsApp Cloud API connected successfully.");
+                    toast.success("WhatsApp Cloud API connected successfully.");
                   }}
                   onNeedsSelection={() => {
                     setSelected(null);
@@ -2780,14 +2803,19 @@ export default function IntegrationsPage() {
                             }),
                           });
                           const d = await r.json().catch(() => ({}));
-                          setTestEmailStatus(
-                            r.ok
-                              ? {
-                                  ok: true,
-                                  text: `Email sent via ${d.provider} from ${d.fromEmail} → ${d.toEmail}!`,
-                                }
-                              : { ok: false, text: d.error || "Email delivery failed." }
-                          );
+                          if (r.ok) {
+                            const okText = `Email sent via ${d.provider} from ${d.fromEmail} → ${d.toEmail}!`;
+                            setTestEmailStatus({ ok: true, text: okText });
+                            toast.success(okText);
+                          } else {
+                            const errText = d.error || "Email delivery failed.";
+                            setTestEmailStatus({ ok: false, text: errText });
+                            toast.error(errText);
+                          }
+                        } catch {
+                          const errText = "Network error while sending test email.";
+                          setTestEmailStatus({ ok: false, text: errText });
+                          toast.error(errText);
                         } finally {
                           setTestEmailBusy(false);
                         }
