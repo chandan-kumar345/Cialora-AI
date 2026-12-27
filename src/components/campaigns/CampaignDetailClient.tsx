@@ -336,6 +336,21 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
     [campaign?.actionsJson]
   );
 
+  const linkedSocialPostEarly =
+    campaign?.linkedSocialPost ?? campaign?.socialPosts?.[0] ?? null;
+  const parsedSocialOpts = useMemo(() => {
+    if (!linkedSocialPostEarly?.metaOptionsJson) return {};
+    try {
+      return JSON.parse(linkedSocialPostEarly.metaOptionsJson) as {
+        hashtags?: string[];
+        firstComment?: string;
+        linkUrl?: string;
+      };
+    } catch {
+      return {};
+    }
+  }, [linkedSocialPostEarly?.metaOptionsJson]);
+
   if (loading) {
     return (
       <div className="jelly-surface flex min-h-[420px] flex-col items-center justify-center gap-3 p-10">
@@ -393,18 +408,6 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
           campaignName: campaign.name,
         })
       : "";
-  const parsedSocialOpts = useMemo(() => {
-    if (!linkedSocialPost?.metaOptionsJson) return {};
-    try {
-      return JSON.parse(linkedSocialPost.metaOptionsJson) as {
-        hashtags?: string[];
-        firstComment?: string;
-        linkUrl?: string;
-      };
-    } catch {
-      return {};
-    }
-  }, [linkedSocialPost?.metaOptionsJson]);
 
   return (
     <div className="space-y-5 pb-12">

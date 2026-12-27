@@ -880,6 +880,114 @@ async function resolveLinkedInAuthorUrn(
   return null;
 }
 
+const LINKEDIN_API_VERSION = () =>
+  process.env.LINKEDIN_API_VERSION?.trim() || "202609";
+
+function formatLinkedInError(
+  status: number,
+  body: { message?: string; error_description?: string; serviceErrorCode?: number } | null
+): string {
+  const detail =
+    body?.message || body?.error_description || "";
+  if (status === 401) {
+    return detail
+      ? `LinkedIn token expired or invalid (${detail}). Reconnect LinkedIn in Integrations.`
+      : "LinkedIn access token expired or invalid. Reconnect LinkedIn in Integrations.";
+  }
+  if (status === 403) {
+    return detail
+      ? `LinkedIn permission denied (${detail}). Confirm the "Share on LinkedIn" (w_member_social) product is enabled and reconnect.`
+      : 'LinkedIn permission denied (HTTP 403). Enable "Share on LinkedIn" (w_member_social) in your LinkedIn app and reconnect.';
+  }
+  return detail
+    ? `LinkedIn API error (HTTP ${status}): ${detail}`
+    : `LinkedIn API returned HTTP ${status}.`;
+}
+
+async function uploadImageBytesToLinkedIn(
+  uploadUrl: string,
+  accessToken: string,
+  imageUrl: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const imgRes = await fetch(imageUrl, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!imgRes.ok) {
+    return {
+      ok: false,
+      error: `Could not download image URL for LinkedIn upload (HTTP ${imgRes.status}).`,
+    };
+  }
+  const imgBytes = await imgRes.arrayBuffer();
+  const contentType = imgRes.headers.get("content-type") || "image/jpeg";
+
+  let putRes = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": contentType,
+    },
+    body: imgBytes,
+    cache: "no-store",
+    signal: AbortSignal.timeout(25_000),
+  });
+  // Some presigned storage upload URLs reject Authorization headers
+  if (putRes.status === 401 || putRes.status === 403) {
+    putRes = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": contentType },
+      body: imgBytes,
+      cache: "no-store",
+      signal: AbortSignal.timeout(25_000),
+    });
+  }
+  if (!putRes.ok) {
+    return { ok: false, error: `LinkedIn image binary upload failed (HTTP ${putRes.status}).` };
+  }
+  return { ok: true };
+}
+
+async function uploadLinkedInRestImage(
+  accessToken: string,
+  authorUrn: string,
+  imageUrl: string
+): Promise<{ imageUrn: string } | { error: string; status?: number }> {
+  const regRes = await fetch(
+    "https://api.linkedin.com/rest/images?action=initializeUpload",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+        "X-Restli-Protocol-Version": "2.0.0",
+        "Linkedin-Version": LINKEDIN_API_VERSION(),
+      },
+      body: JSON.stringify({
+        initializeUploadRequest: { owner: authorUrn },
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    }
+  );
+  const regBody = (await regRes.json().catch(() => ({}))) as {
+    value?: { uploadUrl?: string; image?: string };
+    message?: string;
+    error_description?: string;
+  };
+  const uploadUrl = regBody.value?.uploadUrl;
+  const imageUrn = regBody.value?.image;
+  if (!regRes.ok || !uploadUrl || !imageUrn) {
+    return {
+      status: regRes.status,
+      error: formatLinkedInError(regRes.status, regBody),
+    };
+  }
+  const put = await uploadImageBytesToLinkedIn(uploadUrl, accessToken, imageUrl);
+  if (!put.ok) return { error: put.error };
+  return { imageUrn };
+}
+
 async function uploadLinkedInImageAsset(
   accessToken: string,
   authorUrn: string,
@@ -917,6 +1025,7 @@ async function uploadLinkedInImageAsset(
       };
     };
     message?: string;
+    error_description?: string;
   };
   const uploadUrl =
     regBody.value?.uploadMechanism?.[
@@ -926,37 +1035,12 @@ async function uploadLinkedInImageAsset(
 
   if (!regRes.ok || !uploadUrl || !assetUrn) {
     return {
-      error:
-        regBody.message ||
-        `LinkedIn image upload registration failed (HTTP ${regRes.status}).`,
+      error: formatLinkedInError(regRes.status, regBody),
     };
   }
 
-  const imgRes = await fetch(imageUrl, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!imgRes.ok) {
-    return {
-      error: `Could not download image URL for LinkedIn upload (HTTP ${imgRes.status}).`,
-    };
-  }
-  const imgBytes = await imgRes.arrayBuffer();
-  const contentType = imgRes.headers.get("content-type") || "image/jpeg";
-
-  const putRes = await fetch(uploadUrl, {
-    method: "PUT",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      "Content-Type": contentType,
-    },
-    body: imgBytes,
-    cache: "no-store",
-    signal: AbortSignal.timeout(25_000),
-  });
-  if (!putRes.ok) {
-    return { error: `LinkedIn image binary upload failed (HTTP ${putRes.status}).` };
-  }
+  const put = await uploadImageBytesToLinkedIn(uploadUrl, accessToken, imageUrl);
+  if (!put.ok) return { error: put.error };
   return { assetUrn };
 }
 
@@ -969,6 +1053,14 @@ async function publishToLinkedIn(input: {
   mediaUrl: string | null;
   options: SocialMetaOptions;
 }): Promise<PublishResult> {
+  if (input.mediaType === "VIDEO") {
+    return {
+      state: "failed",
+      error:
+        "LinkedIn video auto-publishing isn't supported yet. Switch to an Image or Text/Link post, or upload the video directly on LinkedIn.",
+    };
+  }
+
   try {
     const authorUrn = await resolveLinkedInAuthorUrn(
       input.accessToken,
@@ -978,10 +1070,94 @@ async function publishToLinkedIn(input: {
       return {
         state: "failed",
         error:
-          "Could not resolve LinkedIn author URN. Add your urn:li:person:... or urn:li:organization:... ID in Integrations.",
+          "Could not resolve LinkedIn author URN. Reconnect LinkedIn in Integrations or add your urn:li:person:... / urn:li:organization:... ID.",
       };
     }
 
+    // 1. Primary: Modern versioned LinkedIn Posts API (POST /rest/posts)
+    let restContent: Record<string, unknown> | undefined;
+    let restInitFallback = false;
+
+    if (input.mediaType === "IMAGE" && isPublicHttpsUrl(input.mediaUrl)) {
+      const uploaded = await uploadLinkedInRestImage(
+        input.accessToken,
+        authorUrn,
+        input.mediaUrl
+      );
+      if ("error" in uploaded) {
+        if (uploaded.status === 404 || uploaded.status === 426 || uploaded.status === 400) {
+          restInitFallback = true;
+        } else {
+          return { state: "failed", error: uploaded.error };
+        }
+      } else {
+        restContent = {
+          media: {
+            id: uploaded.imageUrn,
+            title: input.title.slice(0, 200),
+            ...(input.options.altText?.trim()
+              ? { altText: input.options.altText.trim().slice(0, 400) }
+              : {}),
+          },
+        };
+      }
+    } else if (input.options.linkUrl && isPublicHttpsUrl(input.options.linkUrl)) {
+      restContent = {
+        article: {
+          source: input.options.linkUrl,
+          title: input.title.slice(0, 200),
+        },
+      };
+    }
+
+    if (!restInitFallback) {
+      const restRes = await fetch("https://api.linkedin.com/rest/posts", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${input.accessToken}`,
+          "Content-Type": "application/json",
+          "X-Restli-Protocol-Version": "2.0.0",
+          "Linkedin-Version": LINKEDIN_API_VERSION(),
+        },
+        body: JSON.stringify({
+          author: authorUrn,
+          commentary: input.message.slice(0, 3000),
+          visibility: "PUBLIC",
+          distribution: {
+            feedDistribution: "MAIN_FEED",
+            targetEntities: [],
+            thirdPartyDistributionChannels: [],
+          },
+          lifecycleState: "PUBLISHED",
+          isReshareDisabledByAuthor: false,
+          ...(restContent ? { content: restContent } : {}),
+        }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(20_000),
+      });
+
+      if (restRes.ok) {
+        const restBody = (await restRes.json().catch(() => ({}))) as { id?: string };
+        const externalId =
+          restRes.headers.get("x-restli-id") || restBody.id || undefined;
+        return { state: "published", externalId };
+      }
+
+      const restErrBody = (await restRes.json().catch(() => ({}))) as {
+        message?: string;
+        error_description?: string;
+        serviceErrorCode?: number;
+      };
+      // Only fall back to legacy ugcPosts when version/endpoint itself is rejected
+      if (restRes.status !== 404 && restRes.status !== 426 && restRes.status !== 410) {
+        return {
+          state: "failed",
+          error: formatLinkedInError(restRes.status, restErrBody),
+        };
+      }
+    }
+
+    // 2. Fallback: Legacy LinkedIn v2/ugcPosts (for older apps/versions)
     let shareMediaCategory: "NONE" | "ARTICLE" | "IMAGE" = "NONE";
     let media: Array<Record<string, unknown>> | undefined;
 
@@ -1044,18 +1220,26 @@ async function publishToLinkedIn(input: {
     const body = (await res.json().catch(() => ({}))) as {
       id?: string;
       message?: string;
+      error_description?: string;
+      serviceErrorCode?: number;
     };
     if (!res.ok) {
       return {
         state: "failed",
-        error: body.message || `LinkedIn API returned HTTP ${res.status}.`,
+        error: formatLinkedInError(res.status, body),
       };
     }
 
     const externalId = res.headers.get("x-restli-id") || body.id || undefined;
     return { state: "published", externalId };
-  } catch {
-    return { state: "failed", error: "Could not reach LinkedIn API." };
+  } catch (err) {
+    return {
+      state: "failed",
+      error:
+        err instanceof Error
+          ? `LinkedIn request failed: ${err.message}`
+          : "Could not reach LinkedIn API.",
+    };
   }
 }
 
