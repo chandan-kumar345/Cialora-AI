@@ -339,7 +339,10 @@ export function CampaignsHub() {
         if (action === "duplicate") {
           const data = await res.json();
           if (data.campaign?.id) {
-            router.push(`/campaigns/${data.campaign.id}/edit`);
+            const target = isSocialChannel(data.campaign.channel ?? "")
+              ? `/campaigns/${data.campaign.id}`
+              : `/campaigns/${data.campaign.id}/edit`;
+            router.push(target);
             return;
           }
         }
@@ -831,14 +834,16 @@ export function CampaignsHub() {
                             <Eye className="h-3.5 w-3.5" />
                             <span>View Details</span>
                           </Link>
-                          <Link
-                            href={`/campaigns/${camp.id}/edit`}
-                            onClick={() => setOpenMenuId(null)}
-                            className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 hover:bg-violet-50"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                            <span>Edit Template</span>
-                          </Link>
+                          {!isSocial && (
+                            <Link
+                              href={`/campaigns/${camp.id}/edit`}
+                              onClick={() => setOpenMenuId(null)}
+                              className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 hover:bg-violet-50"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              <span>Edit Template</span>
+                            </Link>
+                          )}
                           {camp.channel === "WHATSAPP" && (
                             <button
                               type="button"

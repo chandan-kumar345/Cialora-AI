@@ -384,7 +384,10 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
         return;
       }
       if (action === "duplicate" && data.campaign?.id) {
-        router.push(`/campaigns/${data.campaign.id}/edit`);
+        const target = isSocialChannel(data.campaign.channel ?? campaign?.channel ?? "")
+          ? `/campaigns/${data.campaign.id}`
+          : `/campaigns/${data.campaign.id}/edit`;
+        router.push(target);
         return;
       }
       if (action === "retry_failed") {
@@ -632,13 +635,15 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
               </>
             )}
 
-            <Link
-              href={`/campaigns/${campaign.id}/edit`}
-              className="jelly-btn-violet inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs text-white"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              <span>Edit Template</span>
-            </Link>
+            {!isSocial && (
+              <Link
+                href={`/campaigns/${campaign.id}/edit`}
+                className="jelly-btn-violet inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs text-white"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>Edit Template</span>
+              </Link>
+            )}
 
             <button
               type="button"
@@ -1038,7 +1043,7 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
 
               {!linkedSocialPost ? (
                 <div className="rounded-2xl border-2 border-dashed border-violet-200 bg-violet-50/40 px-5 py-8 text-center text-xs font-semibold text-slate-600">
-                  No linked post found yet. <Link href={`/campaigns/${campaign.id}/edit`} className="font-bold text-violet-700 underline">Edit campaign</Link> to sync it with Content Studio.
+                  No linked post found yet. <Link href="/social" className="font-bold text-violet-700 underline">Open Content Studio</Link> to manage posts.
                 </div>
               ) : (
                 <div className="jelly-card-violet space-y-3 rounded-[24px] p-4 text-xs">
@@ -1417,9 +1422,11 @@ export function CampaignDetailClient({ campaignId }: { campaignId: string }) {
                   {CHANNEL_LABEL_MAP[campaign.channel] ?? campaign.channel}
                 </p>
               </div>
-              <Link href={`/campaigns/${campaign.id}/edit`} className="text-xs font-extrabold text-violet-700 hover:underline">
-                Edit
-              </Link>
+              {!isSocial && (
+                <Link href={`/campaigns/${campaign.id}/edit`} className="text-xs font-extrabold text-violet-700 hover:underline">
+                  Edit
+                </Link>
+              )}
             </div>
             <CampaignPreviewPhone
               workspaceName={user.workspaceName}

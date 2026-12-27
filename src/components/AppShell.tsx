@@ -694,7 +694,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
-                {/* Quick Loyalty Header Button (replaces Search bar) */}
+                {/* 3D Candy Jelly Quick Loyalty Gift Icon Button */}
                 <button
                   type="button"
                   onClick={() => {
@@ -703,11 +703,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     setQuickLoyaltyOpen(true);
                   }}
                   aria-label="Open Quick Loyalty"
-                  className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-white bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 px-3 text-[12px] font-extrabold text-white shadow-[inset_0_2px_0_rgba(255,255,255,0.45),0_8px_18px_-6px_rgba(5,150,105,0.52)] transition duration-200 hover:-translate-y-0.5 hover:brightness-105 active:translate-y-0 sm:h-10 sm:px-4 sm:text-[12.5px]"
+                  title="Quick Loyalty"
+                  className="jelly-gift-btn inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full sm:h-10 sm:w-10"
                 >
-                  <Coins className="h-4 w-4 shrink-0 text-amber-200" strokeWidth={2.3} />
-                  <span className="hidden sm:inline">Quick Loyalty</span>
-                  <span className="sm:hidden">Loyalty</span>
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    aria-hidden="true"
+                    className="h-[19px] w-[19px] sm:h-[20px] sm:w-[20px]"
+                  >
+                    <rect x="4" y="10.5" width="16" height="9.5" rx="2.6" fill="#FFFFFF" />
+                    <rect x="2.75" y="7" width="18.5" height="4.2" rx="1.9" fill="#FEF3C7" />
+                    <rect x="10.6" y="7" width="2.8" height="13" rx="0.9" fill="#F43F5E" />
+                    <path
+                      d="M12 7.2C10.5 3.6 6.2 3.1 6.2 5.4C6.2 6.8 8.7 7.2 12 7.2ZM12 7.2C13.5 3.6 17.8 3.1 17.8 5.4C17.8 6.8 15.3 7.2 12 7.2Z"
+                      fill="#FB7185"
+                      stroke="#FFE4E6"
+                      strokeWidth="0.6"
+                      strokeLinejoin="round"
+                    />
+                    <rect x="5.6" y="12.2" width="3.4" height="1.5" rx="0.75" fill="#D1FAE5" opacity="0.85" />
+                  </svg>
                 </button>
 
                 {/* Compact Mobile AI Assistant Orb (desktop keeps full pill below) */}
