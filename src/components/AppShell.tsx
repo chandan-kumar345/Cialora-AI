@@ -301,42 +301,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         <div className="no-scrollbar -mx-1 flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-1">
           <div className="flex w-full shrink-0 items-center justify-between gap-2 rounded-[22px] border-2 border-white bg-[radial-gradient(ellipse_80%_48%_at_24%_8%,rgba(255,255,255,1)_0%,rgba(255,255,255,0)_70%),linear-gradient(160deg,#fff9fd_0%,#f4ebff_100%)] p-1.5 shadow-[inset_0_2px_0_rgba(255,255,255,1),0_10px_22px_-12px_rgba(124,58,237,0.28)] backdrop-blur-md">
-            <Link
-              href="/dashboard"
-              onClick={() => setMobileNavOpen(false)}
-              className={`flex min-w-0 items-center focus:outline-none ${
-                collapsed ? "mx-auto justify-center" : "pl-1"
-              }`}
-            >
-              <CieloraJellyLogo size="sm" showWordmark={!collapsed} />
-            </Link>
-            {!collapsed && (
+            {collapsed ? (
               <button
                 type="button"
                 data-sidebar-toggle="true"
-                onClick={() => (isMobile ? setMobileNavOpen(false) : toggleSidebar())}
-                aria-expanded={!collapsed}
-                aria-label={isMobile ? "Close navigation menu" : "Collapse sidebar"}
-                title={isMobile ? "Close menu" : "Collapse sidebar"}
-                className="jelly-btn-icon flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-violet-700"
+                onClick={() => toggleSidebar()}
+                aria-expanded={false}
+                aria-label="Expand sidebar"
+                title="Expand sidebar"
+                className="mx-auto flex min-w-0 cursor-pointer items-center justify-center rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
               >
-                <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />
+                <CieloraJellyLogo size="sm" showWordmark={false} />
               </button>
+            ) : (
+              <>
+                <Link
+                  href="/dashboard"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="flex min-w-0 items-center pl-1 focus:outline-none"
+                >
+                  <CieloraJellyLogo size="sm" showWordmark={true} />
+                </Link>
+                <button
+                  type="button"
+                  data-sidebar-toggle="true"
+                  onClick={() => (isMobile ? setMobileNavOpen(false) : toggleSidebar())}
+                  aria-expanded={!collapsed}
+                  aria-label={isMobile ? "Close navigation menu" : "Collapse sidebar"}
+                  title={isMobile ? "Close menu" : "Collapse sidebar"}
+                  className="jelly-btn-icon flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-violet-700"
+                >
+                  <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />
+                </button>
+              </>
             )}
           </div>
-          {collapsed && (
-            <button
-              type="button"
-              data-sidebar-toggle="true"
-              onClick={() => toggleSidebar()}
-              aria-expanded={false}
-              aria-label="Expand sidebar"
-              title="Expand sidebar"
-              className="jelly-btn-icon mx-auto flex h-7 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-violet-700"
-            >
-              <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
-            </button>
-          )}
 
           <div className="shrink-0">
             <div className="relative h-5 overflow-hidden px-2.5">
