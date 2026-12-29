@@ -45,11 +45,20 @@ export async function GET(request: NextRequest) {
   const nonce = crypto.randomBytes(16).toString("hex");
   const state = signState(ctx.user.id, nonce);
 
+  // Only include extra analytics/org scopes when explicitly enabled via env after LinkedIn approves them
+  const extraScopes = (process.env.LINKEDIN_EXTRA_SCOPES ?? "")
+    .split(/[\s,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const scopes = Array.from(
+    new Set(["openid", "profile", "email", "w_member_social", ...extraScopes])
+  ).join(" ");
+
   const authUrl = new URL("https://www.linkedin.com/oauth/v2/authorization");
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("client_id", clientId);
   authUrl.searchParams.set("redirect_uri", redirectUri);
-  authUrl.searchParams.set("scope", "openid profile email w_member_social");
+  authUrl.searchParams.set("scope", scopes);
   authUrl.searchParams.set("state", state);
 
   const response = NextResponse.redirect(authUrl);

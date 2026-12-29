@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -121,6 +121,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [quickLoyaltyOpen, setQuickLoyaltyOpen] = useState(false);
+  const headerMenusRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!profileMenuOpen && !notifOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        headerMenusRef.current &&
+        !headerMenusRef.current.contains(e.target as Node)
+      ) {
+        setProfileMenuOpen(false);
+        setNotifOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setProfileMenuOpen(false);
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [profileMenuOpen, notifOpen]);
 
   useEffect(() => {
     try {
@@ -219,6 +245,76 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ markAll: true }),
     });
     loadNotifications();
+  };
+
+  const handleNotificationClick = async (item: NotificationItem) => {
+    if (!item.isRead) {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n))
+      );
+      setUnreadCount((c) => Math.max(0, c - 1));
+      void fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id }),
+      });
+    }
+    if (item.actionUrl) {
+      setNotifOpen(false);
+      router.push(item.actionUrl);
+    }
+  };
+
+  const getNotificationTheme = (n: NotificationItem) => {
+    const key = `${n.category} ${n.title}`.toUpperCase();
+    if (key.includes("APPROV") || key.includes("SUCCESS") || key.includes("PAID")) {
+      return {
+        card: n.isRead
+          ? "border-emerald-100/90 bg-white/70"
+          : "border-emerald-200/90 bg-gradient-to-br from-white via-[#f1fff8] to-[#dffbee]",
+        orb: "from-emerald-400 to-teal-600 shadow-emerald-400/35",
+        dot: "bg-emerald-500",
+        Icon: Check,
+      };
+    }
+    if (key.includes("BROADCAST") || key.includes("WHATSAPP") || key.includes("MESSAG")) {
+      return {
+        card: n.isRead
+          ? "border-sky-100/90 bg-white/70"
+          : "border-sky-200/90 bg-gradient-to-br from-white via-[#f2f9ff] to-[#deeffe]",
+        orb: "from-sky-400 to-blue-600 shadow-sky-400/35",
+        dot: "bg-sky-500",
+        Icon: Send,
+      };
+    }
+    if (key.includes("LOYALTY") || key.includes("SPIN") || key.includes("REWARD")) {
+      return {
+        card: n.isRead
+          ? "border-amber-100/90 bg-white/70"
+          : "border-amber-200/90 bg-gradient-to-br from-white via-[#fffbeb] to-[#fef0c7]",
+        orb: "from-amber-400 to-orange-500 shadow-amber-400/35",
+        dot: "bg-amber-500",
+        Icon: Gift,
+      };
+    }
+    if (key.includes("BILL") || key.includes("PLAN") || key.includes("SUBSCR") || key.includes("WALLET")) {
+      return {
+        card: n.isRead
+          ? "border-rose-100/90 bg-white/70"
+          : "border-pink-200/90 bg-gradient-to-br from-white via-[#fff4fa] to-[#ffe4f2]",
+        orb: "from-pink-400 to-rose-600 shadow-pink-400/35",
+        dot: "bg-rose-500",
+        Icon: CreditCard,
+      };
+    }
+    return {
+      card: n.isRead
+        ? "border-violet-100/80 bg-white/70"
+        : "border-violet-200/90 bg-gradient-to-br from-white via-[#f9f5ff] to-[#efe7ff]",
+      orb: "from-fuchsia-500 to-violet-700 shadow-violet-400/35",
+      dot: "bg-fuchsia-500",
+      Icon: Bell,
+    };
   };
 
   const handleLogout = async () => {
@@ -341,18 +437,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="relative h-5 overflow-hidden px-2.5">
               <p
                 aria-hidden={collapsed}
-                className={`text-[10px] font-bold uppercase tracking-[0.14em] text-[#7C69A6] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`text-[10px] font-bold uppercase tracking-[0.14em] text-[#7C69A6] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   collapsed
                     ? "-translate-x-2 opacity-0"
-                    : "translate-x-0 opacity-100"
+                    : "translate-x-0 opacity-100 delay-75"
                 }`}
               >
                 Overview
               </p>
               <div
                 aria-hidden="true"
-                className={`absolute inset-x-0 top-1/2 mx-auto h-px w-8 -translate-y-1/2 bg-violet-200/80 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                  collapsed ? "scale-x-100 opacity-100" : "scale-x-50 opacity-0"
+                className={`absolute inset-x-0 top-1/2 mx-auto h-px w-8 -translate-y-1/2 bg-violet-200/80 transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  collapsed ? "scale-x-100 opacity-100 delay-75" : "scale-x-50 opacity-0"
                 }`}
               />
             </div>
@@ -377,41 +473,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           title={collapsed ? item.label : undefined}
                           aria-label={item.label}
                           onClick={() => setMobileNavOpen(false)}
-                          className={`flex min-w-0 flex-1 items-center whitespace-nowrap transition-[gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                            collapsed ? "justify-center gap-0" : "gap-2.5"
-                          }`}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 whitespace-nowrap"
                         >
                           <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={2} />
-                          <span
-                            className={`overflow-hidden whitespace-nowrap transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                              collapsed
-                                ? "max-w-0 -translate-x-1 opacity-0"
-                                : "max-w-[165px] translate-x-0 opacity-100"
-                            }`}
-                          >
+                          <span className="cielora-sidebar-label">
                             {item.label}
                           </span>
                         </Link>
-                        {!collapsed && (
-                          <button
-                            type="button"
-                            aria-label={`Toggle ${item.label} menu`}
-                            onClick={() =>
-                              setExpandedMenus((prev) => ({
-                                ...prev,
-                                [item.href]: !prev[item.href],
-                              }))
-                            }
-                            className="max-w-7 shrink-0 overflow-hidden p-0.5 opacity-85 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-100"
-                          >
-                            <ChevronRight
-                              className={`h-4 w-4 transition-transform duration-200 ${
-                                expandedMenus[item.href] ? "rotate-90" : ""
-                              }`}
-                              strokeWidth={2.2}
-                            />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          aria-label={`Toggle ${item.label} menu`}
+                          aria-hidden={collapsed}
+                          tabIndex={collapsed ? -1 : 0}
+                          onClick={() =>
+                            setExpandedMenus((prev) => ({
+                              ...prev,
+                              [item.href]: !prev[item.href],
+                            }))
+                          }
+                          className={`shrink-0 overflow-hidden transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                            collapsed
+                              ? "pointer-events-none max-w-0 p-0 opacity-0"
+                              : "max-w-7 p-0.5 opacity-85 hover:opacity-100"
+                          }`}
+                        >
+                          <ChevronRight
+                            className={`h-4 w-4 transition-transform duration-200 ${
+                              expandedMenus[item.href] ? "rotate-90" : ""
+                            }`}
+                            strokeWidth={2.2}
+                          />
+                        </button>
                       </div>
                       <div
                         aria-hidden={collapsed || !expandedMenus[item.href]}
@@ -466,13 +558,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     }`}
                   >
                     <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={2} />
-                    <span
-                      className={`overflow-hidden whitespace-nowrap transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                        collapsed
-                          ? "max-w-0 -translate-x-1 opacity-0"
-                          : "max-w-[165px] translate-x-0 opacity-100"
-                      }`}
-                    >
+                    <span className="cielora-sidebar-label">
                       {item.label}
                     </span>
                   </Link>
@@ -485,18 +571,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="relative h-5 overflow-hidden px-2.5">
               <p
                 aria-hidden={collapsed}
-                className={`text-[10px] font-bold uppercase tracking-[0.14em] text-[#7C69A6] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`text-[10px] font-bold uppercase tracking-[0.14em] text-[#7C69A6] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   collapsed
                     ? "-translate-x-2 opacity-0"
-                    : "translate-x-0 opacity-100"
+                    : "translate-x-0 opacity-100 delay-75"
                 }`}
               >
                 Setup
               </p>
               <div
                 aria-hidden="true"
-                className={`absolute inset-x-0 top-1/2 mx-auto h-px w-8 -translate-y-1/2 bg-violet-200/80 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                  collapsed ? "scale-x-100 opacity-100" : "scale-x-50 opacity-0"
+                className={`absolute inset-x-0 top-1/2 mx-auto h-px w-8 -translate-y-1/2 bg-violet-200/80 transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  collapsed ? "scale-x-100 opacity-100 delay-75" : "scale-x-50 opacity-0"
                 }`}
               />
             </div>
@@ -518,13 +604,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     }`}
                   >
                     <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={2} />
-                    <span
-                      className={`overflow-hidden whitespace-nowrap transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                        collapsed
-                          ? "max-w-0 -translate-x-1 opacity-0"
-                          : "max-w-[165px] translate-x-0 opacity-100"
-                      }`}
-                    >
+                    <span className="cielora-sidebar-label">
                       {item.label}
                     </span>
                   </Link>
@@ -536,10 +616,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Bottom Upgrade Card (smoothly morphs between full card and crown icon button) */}
         <div
-          className={`relative shrink-0 overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            collapsed ? "max-h-[46px]" : "max-h-[180px]"
+          className={`cielora-sidebar-plan-wrap grid shrink-0 overflow-hidden transition-[grid-template-rows] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            collapsed ? "grid-rows-[46px]" : "grid-rows-[1fr]"
           }`}
         >
+          <div className="relative min-h-0">
           <button
             type="button"
             onClick={() => setUpgradeOpen(true)}
@@ -604,6 +685,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </span>
               <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
             </button>
+          </div>
           </div>
         </div>
       </div>
@@ -692,7 +774,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div ref={headerMenusRef} className="flex shrink-0 items-center gap-2">
                 {/* 3D Candy Jelly Quick Loyalty Gift Icon Button */}
                 <button
                   type="button"
@@ -758,58 +840,139 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <button
                     type="button"
                     aria-label="Workspace notifications"
+                    aria-expanded={notifOpen}
                     onClick={() => {
                       setNotifOpen((v) => !v);
                       setProfileMenuOpen(false);
                     }}
-                    className="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white bg-gradient-to-b from-white to-violet-50/90 text-violet-700 shadow-[inset_0_2px_0_rgba(255,255,255,0.98),0_8px_18px_-8px_rgba(91,33,182,0.28)] transition duration-200 hover:-translate-y-0.5 hover:scale-105 hover:text-violet-900"
+                    className="jelly-bell-btn relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full"
                   >
-                    <Bell className="h-[19px] w-[19px]" strokeWidth={2.1} />
+                    <Bell className="h-[19px] w-[19px]" strokeWidth={2.2} />
                     {unreadCount > 0 && (
-                      <span className="absolute top-2 right-2.5 h-2 w-2 rounded-full bg-gradient-to-r from-[#FF4CA6] to-[#E11D48] ring-2 ring-white shadow-[0_0_8px_rgba(244,63,94,0.65)]" />
+                      <span className="jelly-wallet-badge-pop absolute -top-0.5 -right-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-gradient-to-r from-[#FF4CA6] to-[#E11D48] px-1 text-[9.5px] font-black leading-[18px] text-white ring-2 ring-white shadow-[0_3px_10px_rgba(244,63,94,0.62)] tabular-nums">
+                        {unreadCount > 9 ? "9+" : unreadCount}
+                      </span>
                     )}
                   </button>
                   {notifOpen && (
-                    <div className="fixed inset-x-3 top-18 z-40 w-auto rounded-2xl border border-white bg-white/95 p-4 shadow-[0_20px_40px_-14px_rgba(91,33,182,0.28)] backdrop-blur-xl sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2.5 sm:w-80">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-900">
-                          Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
-                        </span>
-                        {unreadCount > 0 && (
+                    <div
+                      role="dialog"
+                      aria-label="Notifications"
+                      className="jelly-dropdown-panel jelly-dropdown-pop fixed inset-x-3 top-18 z-40 w-auto p-3.5 sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-3 sm:w-[356px]"
+                    >
+                      <div className="flex items-center justify-between gap-2 pb-3">
+                        <div className="flex items-center gap-2.5">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl border-2 border-white bg-gradient-to-br from-fuchsia-500 via-violet-600 to-indigo-600 text-white shadow-[inset_0_2px_2px_rgba(255,255,255,0.5),0_6px_14px_-4px_rgba(124,58,237,0.5)]">
+                            <Bell className="h-4 w-4" strokeWidth={2.4} />
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="jelly-text-display text-[15px] leading-none text-[#1E103D]">
+                              Notifications
+                            </span>
+                            {unreadCount > 0 && (
+                              <span className="inline-flex min-w-[22px] items-center justify-center rounded-full bg-gradient-to-r from-fuchsia-500 to-pink-500 px-1.5 py-0.5 text-[10px] font-black text-white shadow-sm tabular-nums">
+                                {unreadCount}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {unreadCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={handleMarkAllRead}
+                              className="cursor-pointer rounded-full border-2 border-white bg-gradient-to-b from-[#ffeef6] to-[#ffd8e9] px-2.5 py-1 text-[10.5px] font-extrabold text-[#2B1056] shadow-[inset_0_1.5px_0_rgba(255,255,255,0.95),0_4px_10px_-4px_rgba(219,39,119,0.28)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-0 active:scale-95"
+                            >
+                              Mark all read
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={handleMarkAllRead}
-                            className="text-[11px] font-semibold text-violet-600 hover:underline"
+                            aria-label="Close notifications"
+                            onClick={() => setNotifOpen(false)}
+                            className="jelly-btn-icon flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-violet-700 sm:hidden"
                           >
-                            Mark all read
+                            <X className="h-3.5 w-3.5" />
                           </button>
+                        </div>
+                      </div>
+
+                      <div className="jelly-scrollbar max-h-[340px] space-y-2.5 overflow-y-auto pr-1.5 pb-0.5">
+                        {notifications.length === 0 ? (
+                          <div className="rounded-[22px] border-2 border-dashed border-violet-200/80 bg-white/65 px-4 py-8 text-center">
+                            <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-100 to-pink-100 text-violet-600 shadow-inner">
+                              <Bell className="h-5 w-5" />
+                            </span>
+                            <p className="mt-2.5 text-xs font-extrabold text-[#240B52]">
+                              You&apos;re all caught up
+                            </p>
+                            <p className="mt-0.5 text-[11px] font-medium text-[#6B5799]">
+                              New campaign, Meta &amp; loyalty alerts will pop in here.
+                            </p>
+                          </div>
+                        ) : (
+                          notifications.map((n) => {
+                            const theme = getNotificationTheme(n);
+                            const NotifIcon = theme.Icon;
+                            return (
+                              <button
+                                key={n.id}
+                                type="button"
+                                onClick={() => void handleNotificationClick(n)}
+                                className={`group flex w-full cursor-pointer items-start gap-3 rounded-[20px] border-2 p-3 text-left shadow-[inset_0_2px_0_rgba(255,255,255,0.96),0_8px_18px_-12px_rgba(91,33,182,0.22)] transition-transform duration-150 ease-[cubic-bezier(0.22,1.3,0.36,1)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.985] ${theme.card}`}
+                              >
+                                <span
+                                  className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl border-2 border-white bg-gradient-to-br text-white shadow-md ${theme.orb}`}
+                                >
+                                  <NotifIcon className="h-3.5 w-3.5" strokeWidth={2.4} />
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <span className="text-xs font-extrabold leading-snug text-[#1E103D]">
+                                      {n.title}
+                                    </span>
+                                    {!n.isRead && (
+                                      <span
+                                        aria-label="Unread"
+                                        className={`mt-1 h-2 w-2 shrink-0 rounded-full ring-2 ring-white shadow-xs ${theme.dot}`}
+                                      />
+                                    )}
+                                  </div>
+                                  <p className="mt-0.5 text-[11px] font-medium leading-relaxed text-[#524179]">
+                                    {n.message}
+                                  </p>
+                                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] font-bold text-[#7C69A6]">
+                                    <span>
+                                      {formatDate(n.createdAt, user.timezone, user.locale)}
+                                    </span>
+                                    {n.actionUrl && (
+                                      <span className="inline-flex items-center gap-0.5 text-violet-700 opacity-80 transition group-hover:opacity-100">
+                                        <span>Open</span>
+                                        <ArrowRight className="h-2.5 w-2.5" />
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })
                         )}
                       </div>
-                      <div className="mt-3 max-h-72 space-y-2 overflow-y-auto">
-                        {notifications.length === 0 ? (
-                          <p className="py-6 text-center text-xs text-slate-400">
-                            No notifications yet.
-                          </p>
-                        ) : (
-                          notifications.map((n) => (
-                            <div
-                              key={n.id}
-                              className={`rounded-xl border p-2.5 text-xs ${
-                                n.isRead
-                                  ? "border-slate-100 bg-slate-50/50 text-slate-600"
-                                  : "border-violet-100 bg-violet-50/60 text-slate-800"
-                              }`}
-                            >
-                              <div className="font-semibold">{n.title}</div>
-                              <div className="mt-0.5 text-[11px] text-slate-500">
-                                {n.message}
-                              </div>
-                              <div className="mt-1 text-[10px] text-slate-400">
-                                {formatDate(n.createdAt, user.timezone, user.locale)}
-                              </div>
-                            </div>
-                          ))
-                        )}
+
+                      <div className="mt-3 flex items-center justify-between border-t border-white/90 pt-2.5">
+                        <span className="text-[10.5px] font-bold text-[#7C69A6]">
+                          {unreadCount > 0
+                            ? `${unreadCount} unread alert${unreadCount === 1 ? "" : "s"}`
+                            : "All alerts read"}
+                        </span>
+                        <Link
+                          href="/settings"
+                          onClick={() => setNotifOpen(false)}
+                          className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2.5 py-1 text-[10.5px] font-extrabold text-violet-700 ring-1 ring-violet-200/80 transition hover:bg-violet-600 hover:text-white"
+                        >
+                          <Settings className="h-3 w-3" />
+                          <span>Alert Settings</span>
+                        </Link>
                       </div>
                     </div>
                   )}
@@ -819,63 +982,124 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <div className="relative">
                   <button
                     type="button"
+                    aria-expanded={profileMenuOpen}
+                    aria-label="Account menu"
                     onClick={() => {
                       setProfileMenuOpen((v) => !v);
                       setNotifOpen(false);
                     }}
-                    className="flex h-10 cursor-pointer items-center gap-2 rounded-full border border-white bg-gradient-to-b from-white to-violet-50/90 py-1 pl-1 pr-3 shadow-[inset_0_2px_0_rgba(255,255,255,0.98),0_8px_18px_-8px_rgba(91,33,182,0.26)] transition duration-200 hover:-translate-y-0.5 hover:border-violet-200"
+                    className="jelly-profile-pill flex h-10 cursor-pointer items-center gap-2 rounded-full py-1 pl-1 pr-3"
                   >
-                    <span className="relative flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#FF4CA6] via-[#9333EA] to-[#6D28D9] text-[11px] font-extrabold text-white shadow-[inset_0_2px_2px_rgba(255,255,255,0.55),0_4px_10px_-2px_rgba(147,51,234,0.55)] ring-2 ring-white">
-                      {initials}
+                    <span className="relative flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#FF4CA6] via-[#9333EA] to-[#6D28D9] text-[11px] font-extrabold text-white shadow-[inset_0_2px_2px_rgba(255,255,255,0.6),0_5px_12px_-3px_rgba(147,51,234,0.58)] ring-2 ring-white">
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-1 left-2 h-1.5 w-3 rounded-full bg-white/45"
+                      />
+                      <span className="relative">{initials}</span>
                     </span>
                     <div className="hidden text-left leading-tight sm:block">
-                      <div className="max-w-[120px] truncate text-[12px] font-bold text-slate-900">
+                      <div className="max-w-[120px] truncate text-[12px] font-extrabold text-[#1E103D]">
                         {user.fullName}
                       </div>
-                      <div className="max-w-[120px] truncate text-[10px] font-semibold text-violet-600/85">
+                      <div className="max-w-[120px] truncate text-[10px] font-semibold text-violet-600/90">
                         {user.email}
                       </div>
                     </div>
                     <ChevronDown
-                      className={`h-4 w-4 text-violet-500 transition-transform duration-200 ${
+                      className={`h-4 w-4 text-violet-600 transition-transform duration-200 ease-[cubic-bezier(0.22,1.3,0.36,1)] ${
                         profileMenuOpen ? "rotate-180" : ""
                       }`}
-                      strokeWidth={2.3}
+                      strokeWidth={2.5}
                     />
                   </button>
 
                   {profileMenuOpen && (
-                    <div className="fixed right-3 top-18 z-40 w-64 max-w-[calc(100vw-24px)] rounded-2xl border border-slate-200 bg-white p-2 shadow-xl sm:absolute sm:right-0 sm:top-auto sm:mt-2.5">
-                      <div className="border-b border-slate-100 px-3 py-2">
-                        <p className="text-xs font-bold text-slate-900">
-                          {user.fullName}
-                        </p>
-                        <p className="truncate text-[11px] text-slate-500">
-                          {user.email}
-                        </p>
-                        <div className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
-                          <Globe className="h-3.5 w-3.5" />
-                          <span>
-                            {user.currency} · {user.locale} · {user.timezone}
+                    <div
+                      role="menu"
+                      aria-label="Account options"
+                      className="jelly-dropdown-panel jelly-dropdown-pop fixed right-3 top-18 z-40 w-[280px] max-w-[calc(100vw-24px)] p-3 sm:absolute sm:right-0 sm:top-auto sm:mt-3"
+                    >
+                      <div className="rounded-[20px] border-2 border-white bg-[radial-gradient(ellipse_82%_46%_at_18%_0%,rgba(255,255,255,0.98)_0%,rgba(255,255,255,0)_70%),linear-gradient(148deg,#f7f1ff_0%,#ffedf7_100%)] p-3 shadow-[inset_0_2px_0_rgba(255,255,255,0.96),0_8px_18px_-12px_rgba(124,58,237,0.28)]">
+                        <div className="flex items-center gap-3">
+                          <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#FF4CA6] via-[#9333EA] to-[#6D28D9] text-sm font-black text-white shadow-[inset_0_2.5px_3px_rgba(255,255,255,0.6),0_8px_18px_-5px_rgba(147,51,234,0.55)] ring-2 ring-white">
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute top-1.5 left-2.5 h-2 w-4 rounded-full bg-white/45"
+                            />
+                            <span className="relative">{initials}</span>
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="jelly-text-display truncate text-[15px] leading-tight text-[#1E103D]">
+                              {user.fullName}
+                            </p>
+                            <p
+                              title={user.email}
+                              className="truncate text-[11px] font-semibold text-[#5B438E]"
+                            >
+                              {user.email}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-white bg-gradient-to-r from-[#2D1563] to-[#6D28D9] px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-sm">
+                            <Sparkles className="h-2.5 w-2.5 text-amber-300" />
+                            <span>
+                              {user.planTier === "ENTERPRISE"
+                                ? "Enterprise Plan"
+                                : user.planTier === "PRO"
+                                  ? "Pro Plan"
+                                  : "Starter Plan"}
+                            </span>
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-full border border-white bg-white/90 px-2.5 py-0.5 text-[10px] font-bold text-violet-700 shadow-xs">
+                            <Globe className="h-3 w-3 text-violet-500" />
+                            <span>
+                              {user.currency} · {user.locale} · {user.timezone}
+                            </span>
                           </span>
                         </div>
                       </div>
-                      <Link
-                        href="/settings"
-                        onClick={() => setProfileMenuOpen(false)}
-                        className="mt-1 flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        <Settings className="h-4 w-4 text-slate-500" />
-                        <span>Global Settings &amp; Security</span>
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={handleLogout}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50"
-                      >
-                        <LogOut className="h-4 w-4" />
-                        <span>Sign Out</span>
-                      </button>
+
+                      <div className="mt-2.5 space-y-1.5">
+                        <Link
+                          href="/subscription"
+                          role="menuitem"
+                          onClick={() => setProfileMenuOpen(false)}
+                          className="group flex items-center gap-2.5 rounded-[18px] border-2 border-white bg-white/80 px-3 py-2 text-xs font-extrabold text-[#240B52] shadow-[inset_0_1.5px_0_#fff,0_6px_14px_-10px_rgba(124,58,237,0.22)] transition-transform duration-150 ease-[cubic-bezier(0.22,1.3,0.36,1)] hover:-translate-y-0.5 hover:bg-gradient-to-r hover:from-[#fffbeb] hover:to-[#ffeef7] active:translate-y-0 active:scale-[0.98]"
+                        >
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-white bg-gradient-to-br from-amber-400 to-pink-500 text-white shadow-sm">
+                            <CreditCard className="h-3.5 w-3.5" strokeWidth={2.3} />
+                          </span>
+                          <span className="flex-1">Subscription &amp; Plans</span>
+                          <ChevronRight className="h-3.5 w-3.5 text-violet-400 transition-transform group-hover:translate-x-0.5" />
+                        </Link>
+
+                        <Link
+                          href="/settings"
+                          role="menuitem"
+                          onClick={() => setProfileMenuOpen(false)}
+                          className="group flex items-center gap-2.5 rounded-[18px] border-2 border-white bg-white/80 px-3 py-2 text-xs font-extrabold text-[#240B52] shadow-[inset_0_1.5px_0_#fff,0_6px_14px_-10px_rgba(124,58,237,0.22)] transition-transform duration-150 ease-[cubic-bezier(0.22,1.3,0.36,1)] hover:-translate-y-0.5 hover:bg-gradient-to-r hover:from-[#f6f1ff] hover:to-[#ffeef7] active:translate-y-0 active:scale-[0.98]"
+                        >
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-white bg-gradient-to-br from-violet-500 to-indigo-600 text-white shadow-sm">
+                            <Settings className="h-3.5 w-3.5" strokeWidth={2.3} />
+                          </span>
+                          <span className="flex-1">Global Settings &amp; Security</span>
+                          <ChevronRight className="h-3.5 w-3.5 text-violet-400 transition-transform group-hover:translate-x-0.5" />
+                        </Link>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={handleLogout}
+                          className="group flex w-full cursor-pointer items-center gap-2.5 rounded-[18px] border-2 border-white bg-gradient-to-r from-[#fff1f4] to-[#ffe4eb] px-3 py-2 text-xs font-extrabold text-rose-700 shadow-[inset_0_1.5px_0_#fff,0_6px_14px_-10px_rgba(225,29,72,0.26)] transition-transform duration-150 ease-[cubic-bezier(0.22,1.3,0.36,1)] hover:-translate-y-0.5 hover:brightness-[1.02] active:translate-y-0 active:scale-[0.98]"
+                        >
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-white bg-gradient-to-br from-rose-500 to-pink-600 text-white shadow-sm">
+                            <LogOut className="h-3.5 w-3.5" strokeWidth={2.3} />
+                          </span>
+                          <span className="flex-1 text-left">Sign Out</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>

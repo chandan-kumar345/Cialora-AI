@@ -270,7 +270,6 @@ export default function SocialMarketingPage() {
         if (warnings.length > 0) {
           const msg = `Synced ${data.synced ?? 0}/${data.totalChecked ?? 0} live post(s). ${warnings.join(" ")}`;
           setMetricsNote(msg);
-          if (!silent) toast.warning(msg);
         } else if (!silent) {
           const msg =
             (data.totalChecked ?? 0) === 0
@@ -278,7 +277,7 @@ export default function SocialMarketingPage() {
               : `Synced Reach, Likes, Comments & Shares for ${data.synced ?? 0}/${data.totalChecked ?? 0} post(s)${
                   (data.failed ?? 0) > 0 ? ` (${data.failed} restricted)` : ""
                 }.`;
-          setMetricsNote(msg);
+          setMetricsNote(null);
           if ((data.synced ?? 0) > 0) toast.success(msg);
           else toast.info(msg);
         }
@@ -676,7 +675,6 @@ export default function SocialMarketingPage() {
         {/* Top Metadata & Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <PlatformIcon platform={post.platform} size="sm" />
             <ChannelBadge channel={post.platform} />
             <StatusBadge status={post.status} />
             {post.postType && post.postType !== "POST" && (

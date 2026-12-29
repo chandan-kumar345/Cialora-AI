@@ -270,6 +270,15 @@ async function fetchLinkedInMetrics(
   let sharesCount: number | undefined;
   let reachCount: number | undefined;
   let lastStatus = 0;
+  let lastDetail = "";
+
+  const readLiErr = async (res: Response): Promise<string> => {
+    const body = (await res.json().catch(() => ({}))) as {
+      message?: string;
+      error_description?: string;
+    };
+    return (body.message || body.error_description || "").trim();
+  };
 
   // 1. Try modern Member Creator Post Analytics API (supports personal profile posts when r_member_postAnalytics is granted)
   const isShareUrn = externalPostId.startsWith("urn:li:share:");
@@ -296,6 +305,8 @@ async function fetchLinkedInMetrics(
       });
       lastStatus = res.status;
       if (!res.ok) {
+        const msg = await readLiErr(res);
+        if (msg) lastDetail = msg;
         // Stop probing analytics queries if permission or version is rejected
         if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 426) {
           break;
@@ -310,7 +321,47 @@ async function fetchLinkedInMetrics(
     }
   }
 
-  // 2. Fallback/supplement likes + comments via versioned /rest/socialActions, then legacy /v2/socialActions
+  // 2. Try modern Social Metadata API (/rest/socialMetadata) for reactions + comments
+  if (likesCount === undefined || commentsCount === undefined) {
+    const encUrn = encodeURIComponent(externalPostId);
+    const metaRes = await fetch(
+      `https://api.linkedin.com/rest/socialMetadata/${encUrn}`,
+      {
+        headers: restHeaders,
+        cache: "no-store",
+        signal: AbortSignal.timeout(12_000),
+      }
+    );
+    if (metaRes.ok) {
+      const body = (await metaRes.json().catch(() => ({}))) as {
+        reactionSummaries?: Record<string, { count?: unknown }>;
+        commentSummary?: { count?: unknown; topLevelCount?: unknown };
+      };
+      if (likesCount === undefined && body.reactionSummaries && typeof body.reactionSummaries === "object") {
+        let sum = 0;
+        let sawAny = false;
+        for (const entry of Object.values(body.reactionSummaries)) {
+          const c = toSafeInt(entry?.count);
+          if (c !== undefined) {
+            sum += c;
+            sawAny = true;
+          }
+        }
+        if (sawAny) likesCount = sum;
+      }
+      if (commentsCount === undefined) {
+        commentsCount =
+          toSafeInt(body.commentSummary?.count) ??
+          toSafeInt(body.commentSummary?.topLevelCount);
+      }
+    } else {
+      lastStatus = metaRes.status;
+      const msg = await readLiErr(metaRes);
+      if (msg) lastDetail = msg;
+    }
+  }
+
+  // 3. Fallback/supplement likes + comments via versioned /rest/socialActions, then legacy /v2/socialActions
   if (likesCount === undefined || commentsCount === undefined) {
     const encUrn = encodeURIComponent(externalPostId);
     let socialRes = await fetch(
@@ -358,6 +409,8 @@ async function fetchLinkedInMetrics(
       }
     } else {
       lastStatus = socialRes.status;
+      const msg = await readLiErr(socialRes);
+      if (msg) lastDetail = msg;
     }
   }
 
@@ -368,10 +421,16 @@ async function fetchLinkedInMetrics(
     reachCount !== undefined;
 
   if (!hasAnyMetric) {
+    const errSuffix = lastDetail ? ` (HTTP ${lastStatus}: ${lastDetail.slice(0, 120)})` : ` (HTTP ${lastStatus || 403})`;
+    if (lastStatus === 401) {
+      return {
+        warning: `LinkedIn access token expired or invalid${errSuffix}. Reconnect LinkedIn in Integrations.`,
+        error: `LinkedIn token rejected${errSuffix}.`,
+      };
+    }
     return {
-      warning:
-        "LinkedIn restricts automatic post stats without r_member_postAnalytics or Community Management API access. Use Update Stats to record Reach, Likes, Comments & Shares manually.",
-      error: `LinkedIn metrics unavailable (HTTP ${lastStatus || 403}).`,
+      warning: `LinkedIn blocked automatic post stats${errSuffix}. Approve Community Management API (r_member_postAnalytics) in LinkedIn Developer Portal, set LINKEDIN_EXTRA_SCOPES, and reconnect — or use Update Stats manually.`,
+      error: `LinkedIn metrics unavailable${errSuffix}.`,
     };
   }
 
