@@ -266,7 +266,7 @@ export default function WhatsAppChatsPanel({
   }
 
   return (
-    <div className="jelly-surface overflow-hidden p-4 sm:p-5">
+    <div className="jelly-surface min-w-0 overflow-hidden p-4 sm:p-5">
       {/* Top Jelly Status Bar */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -383,7 +383,7 @@ export default function WhatsAppChatsPanel({
         <div className="grid min-h-[460px] grid-cols-1 gap-4 lg:min-h-[500px] lg:grid-cols-12">
           {/* Left Pane: Contact Threads (hidden on mobile when viewing a thread) */}
           <aside
-            className={`flex-col gap-3 rounded-[26px] border border-white/90 bg-white/60 p-3 shadow-inner lg:col-span-4 lg:flex ${
+            className={`min-w-0 flex-col gap-3 rounded-[26px] border border-white/90 bg-white/60 p-3 shadow-inner lg:col-span-4 lg:flex ${
               mobileShowThread && activeChat ? "hidden" : "flex"
             }`}
           >
@@ -398,7 +398,7 @@ export default function WhatsAppChatsPanel({
               />
             </div>
 
-            <div className="no-scrollbar flex max-h-[430px] flex-col gap-2 overflow-y-auto pr-0.5">
+            <div className="jelly-scrollbar flex max-h-[460px] flex-col gap-2 overflow-y-auto pr-1">
               {filteredChats.map((chat, idx) => {
                 const label = displayTitle(chat);
                 const selected = chat.remoteJid === activeJid;
@@ -408,15 +408,15 @@ export default function WhatsAppChatsPanel({
                     key={chat.remoteJid}
                     type="button"
                     onClick={() => handleSelectChat(chat.remoteJid)}
-                    className={`flex w-full cursor-pointer items-center gap-3 rounded-[22px] p-2.5 text-left transition ${
+                    className={`flex w-full shrink-0 cursor-pointer items-center gap-3 rounded-[20px] border p-2.5 text-left transition duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       selected
-                        ? "jelly-pill-active shadow-lg"
-                        : "jelly-pill text-slate-800"
+                        ? "border-violet-400/70 bg-gradient-to-br from-[#230956] via-[#4C1D95] to-[#6D28D9] text-white shadow-[0_12px_24px_-10px_rgba(91,33,182,0.48)]"
+                        : "border-violet-100/90 bg-white/85 text-slate-800 shadow-[0_6px_14px_-10px_rgba(91,33,182,0.16)] hover:-translate-y-0.5 hover:border-violet-200 hover:bg-white hover:shadow-[0_10px_20px_-10px_rgba(124,58,237,0.22)]"
                     }`}
                   >
                     <span
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[16px] bg-gradient-to-br text-xs font-black text-white shadow-md ${
-                        selected ? "bg-white/25 ring-1 ring-white/50" : grad
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[15px] bg-gradient-to-br text-xs font-black text-white shadow-sm ${
+                        selected ? "from-white/25 to-white/10 ring-1 ring-white/40" : grad
                       }`}
                     >
                       {getInitials(label)}
@@ -424,7 +424,7 @@ export default function WhatsAppChatsPanel({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <p
-                          className={`whitespace-normal break-words text-xs font-extrabold sm:truncate ${
+                          className={`min-w-0 truncate text-[12.5px] font-bold leading-snug ${
                             selected ? "text-white" : "text-[#180C3D]"
                           }`}
                         >
@@ -432,7 +432,7 @@ export default function WhatsAppChatsPanel({
                         </p>
                         <span
                           className={`shrink-0 text-[10px] font-semibold tabular-nums ${
-                            selected ? "text-white/80" : "text-slate-400"
+                            selected ? "text-violet-100" : "text-slate-400"
                           }`}
                         >
                           {formatTimeShort(chat.lastMessageAt)}
@@ -440,8 +440,8 @@ export default function WhatsAppChatsPanel({
                       </div>
                       <div className="mt-0.5 flex items-center justify-between gap-2">
                         <p
-                          className={`whitespace-normal break-words text-[11px] sm:truncate ${
-                            selected ? "text-white/85" : "text-slate-500"
+                          className={`min-w-0 truncate text-[11px] font-medium leading-snug ${
+                            selected ? "text-violet-100/90" : "text-slate-500"
                           }`}
                         >
                           {chat.lastDirection === "OUTBOUND" ? "You: " : ""}
@@ -449,7 +449,7 @@ export default function WhatsAppChatsPanel({
                         </p>
                         {chat.unreadCount > 0 && (
                           <span
-                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-black leading-none ${
                               selected
                                 ? "bg-white text-violet-700"
                                 : "bg-fuchsia-500 text-white"
@@ -460,9 +460,9 @@ export default function WhatsAppChatsPanel({
                         )}
                       </div>
                       {chat.deviceLabel && (
-                        <div className="mt-1">
+                        <div className="mt-1.5">
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold ${
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-bold leading-none ${
                               selected
                                 ? "bg-white/20 text-white"
                                 : chat.channel === "CLOUD_API"
@@ -483,7 +483,7 @@ export default function WhatsAppChatsPanel({
 
           {/* Right Pane: Active Chat Thread (full-width on mobile when selected) */}
           <section
-            className={`flex-col overflow-hidden rounded-[26px] border border-white/95 bg-gradient-to-b from-[#FBF8FF]/90 via-white/75 to-[#F3ECFF]/85 shadow-inner lg:col-span-8 lg:flex ${
+            className={`min-w-0 flex-col overflow-hidden rounded-[26px] border border-white/95 bg-gradient-to-b from-[#FBF8FF]/90 via-white/75 to-[#F3ECFF]/85 shadow-inner lg:col-span-8 lg:flex ${
               mobileShowThread && activeChat ? "flex min-h-[460px]" : "hidden"
             }`}
           >
