@@ -9,6 +9,7 @@ import {
   readMetaGraphError,
 } from "@/lib/meta-oauth";
 import { apiError, apiOk } from "@/lib/security";
+import { upsertWhatsAppCloudAccount } from "@/lib/whatsapp-cloud-accounts";
 
 const id = z.string().regex(/^\d{1,32}$/);
 const signup = z.object({
@@ -153,23 +154,12 @@ export async function POST(request: NextRequest) {
       return apiError("Unable to reach Meta. Restart signup and try again.", 502);
     }
     const provider = "WHATSAPP_CLOUD";
-    const claimedByOther = await prisma.integrationConnection.findFirst({
-      where: {
-        provider,
-        providerAccountId: phoneNumberId,
-        NOT: { userId: user.id },
-      },
-      select: { id: true },
-    });
-    if (claimedByOther) {
-      return apiError(
-        "This WhatsApp phone number is already connected to another workspace.",
-        409
-      );
-    }
     const connectedAt = new Date();
-    const data = {
-      providerAccountId: phoneNumberId,
+    const saved = await upsertWhatsAppCloudAccount({
+      userId: user.id,
+      phoneNumberId: phoneNumberId!,
+      wabaId,
+      displayName: displayLabel,
       encryptedConfig: encryptSecret(
         JSON.stringify({
           apiKey: token,
@@ -180,28 +170,10 @@ export async function POST(request: NextRequest) {
         })
       ),
       configPreview: maskSecret(token),
-      lastSyncedAt: connectedAt,
-      status: "CONNECTED",
-    };
-    try {
-      await prisma.integrationConnection.upsert({
-        where: { userId_provider: { userId: user.id, provider } },
-        update: { ...data, displayName: displayLabel },
-        create: { userId: user.id, provider, displayName: displayLabel, ...data },
-      });
-    } catch (error) {
-      if (
-        error &&
-        typeof error === "object" &&
-        "code" in error &&
-        error.code === "P2002"
-      ) {
-        return apiError(
-          "This WhatsApp phone number is already connected to another workspace.",
-          409
-        );
-      }
-      throw error;
+      subscribedAt: connectedAt,
+    });
+    if (!saved.ok) {
+      return apiError(saved.error, saved.status);
     }
     await writeAuditLog({
       userId: user.id,

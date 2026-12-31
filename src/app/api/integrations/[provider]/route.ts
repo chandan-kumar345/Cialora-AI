@@ -185,6 +185,11 @@ export async function DELETE(request: NextRequest, context: RouteParams) {
     await prisma.integrationConnection.delete({
       where: { id: existing.id },
     });
+    if (normalized === "WHATSAPP_CLOUD") {
+      await prisma.whatsAppCloudAccount.deleteMany({
+        where: { userId: user.id },
+      });
+    }
 
     const meta = extractRequestMeta(request);
     await writeAuditLog({

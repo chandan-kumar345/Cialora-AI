@@ -121,7 +121,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [quickLoyaltyOpen, setQuickLoyaltyOpen] = useState(false);
+  const [railTooltip, setRailTooltip] = useState<{
+    label: string;
+    top: number;
+    left: number;
+  } | null>(null);
   const headerMenusRef = useRef<HTMLDivElement | null>(null);
+
+  const showRailTooltip = (e: React.MouseEvent<HTMLElement> | React.FocusEvent<HTMLElement>, label: string, collapsed: boolean) => {
+    if (!collapsed) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    setRailTooltip({ label, top: rect.top + rect.height / 2, left: rect.right + 12 });
+  };
+  const hideRailTooltip = () => setRailTooltip(null);
 
   useEffect(() => {
     if (!profileMenuOpen && !notifOpen) return;
@@ -159,6 +171,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const toggleSidebar = () => {
+    setRailTooltip(null);
     setSidebarCollapsed((prev) => {
       const next = !prev;
       try {
@@ -395,17 +408,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             : "rounded-[26px]"
         }`}
       >
-        <div className="no-scrollbar -mx-1 flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-1">
-          <div className="flex w-full shrink-0 items-center justify-between gap-2 rounded-[22px] border-2 border-white bg-[radial-gradient(ellipse_80%_48%_at_24%_8%,rgba(255,255,255,1)_0%,rgba(255,255,255,0)_70%),linear-gradient(160deg,#fff9fd_0%,#f4ebff_100%)] p-1.5 shadow-[inset_0_2px_0_rgba(255,255,255,1),0_10px_22px_-12px_rgba(124,58,237,0.28)] backdrop-blur-md">
+        <div
+          onScroll={hideRailTooltip}
+          className={`no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto ${
+            collapsed ? "gap-2 px-0.5 py-0.5" : "-mx-1 gap-2.5 px-1"
+          }`}
+        >
+          <div
+            className={`flex shrink-0 items-center border-2 border-white bg-[radial-gradient(ellipse_80%_48%_at_24%_8%,rgba(255,255,255,1)_0%,rgba(255,255,255,0)_70%),linear-gradient(160deg,#fff9fd_0%,#f4ebff_100%)] shadow-[inset_0_2px_0_rgba(255,255,255,1),0_10px_22px_-12px_rgba(124,58,237,0.28)] backdrop-blur-md ${
+              collapsed
+                ? "mx-auto h-[44px] w-[44px] justify-center rounded-[15px] p-0"
+                : "w-full justify-between gap-2 rounded-[22px] p-1.5"
+            }`}
+          >
             {collapsed ? (
               <button
                 type="button"
                 data-sidebar-toggle="true"
                 onClick={() => toggleSidebar()}
+                onMouseEnter={(e) => showRailTooltip(e, "Expand sidebar", true)}
+                onMouseLeave={hideRailTooltip}
+                onFocus={(e) => showRailTooltip(e, "Expand sidebar", true)}
+                onBlur={hideRailTooltip}
                 aria-expanded={false}
                 aria-label="Expand sidebar"
-                title="Expand sidebar"
-                className="mx-auto flex min-w-0 cursor-pointer items-center justify-center rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                className="flex h-full w-full cursor-pointer items-center justify-center rounded-[13px] transition-transform duration-150 hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
               >
                 <CieloraJellyLogo size="sm" showWordmark={false} />
               </button>
@@ -447,7 +474,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </p>
               <div
                 aria-hidden="true"
-                className={`absolute inset-x-0 top-1/2 mx-auto h-px w-8 -translate-y-1/2 bg-violet-200/80 transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`absolute inset-x-0 top-1/2 mx-auto h-1 w-6 -translate-y-1/2 rounded-full bg-gradient-to-r from-violet-200 via-pink-300/80 to-violet-200 transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   collapsed ? "scale-x-100 opacity-100 delay-75" : "scale-x-50 opacity-0"
                 }`}
               />
@@ -470,9 +497,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       >
                         <Link
                           href={item.href}
-                          title={collapsed ? item.label : undefined}
                           aria-label={item.label}
-                          onClick={() => setMobileNavOpen(false)}
+                          onMouseEnter={(e) => showRailTooltip(e, item.label, collapsed)}
+                          onMouseLeave={hideRailTooltip}
+                          onFocus={(e) => showRailTooltip(e, item.label, collapsed)}
+                          onBlur={hideRailTooltip}
+                          onClick={() => {
+                            hideRailTooltip();
+                            setMobileNavOpen(false);
+                          }}
                           className="flex min-w-0 flex-1 items-center gap-2.5 whitespace-nowrap"
                         >
                           <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={2} />
@@ -480,30 +513,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             {item.label}
                           </span>
                         </Link>
-                        <button
-                          type="button"
-                          aria-label={`Toggle ${item.label} menu`}
-                          aria-hidden={collapsed}
-                          tabIndex={collapsed ? -1 : 0}
-                          onClick={() =>
-                            setExpandedMenus((prev) => ({
-                              ...prev,
-                              [item.href]: !prev[item.href],
-                            }))
-                          }
-                          className={`shrink-0 overflow-hidden transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                            collapsed
-                              ? "pointer-events-none max-w-0 p-0 opacity-0"
-                              : "max-w-7 p-0.5 opacity-85 hover:opacity-100"
-                          }`}
-                        >
-                          <ChevronRight
-                            className={`h-4 w-4 transition-transform duration-200 ${
-                              expandedMenus[item.href] ? "rotate-90" : ""
-                            }`}
-                            strokeWidth={2.2}
-                          />
-                        </button>
+                        {!collapsed && (
+                          <button
+                            type="button"
+                            aria-label={`Toggle ${item.label} menu`}
+                            onClick={() =>
+                              setExpandedMenus((prev) => ({
+                                ...prev,
+                                [item.href]: !prev[item.href],
+                              }))
+                            }
+                            className="max-w-7 shrink-0 overflow-hidden p-0.5 opacity-85 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-100"
+                          >
+                            <ChevronRight
+                              className={`h-4 w-4 transition-transform duration-200 ${
+                                expandedMenus[item.href] ? "rotate-90" : ""
+                              }`}
+                              strokeWidth={2.2}
+                            />
+                          </button>
+                        )}
                       </div>
                       <div
                         aria-hidden={collapsed || !expandedMenus[item.href]}
@@ -548,9 +577,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Link
                     key={item.href}
                     href={item.href}
-                    title={collapsed ? item.label : undefined}
                     aria-label={item.label}
-                    onClick={() => setMobileNavOpen(false)}
+                    onMouseEnter={(e) => showRailTooltip(e, item.label, collapsed)}
+                    onMouseLeave={hideRailTooltip}
+                    onFocus={(e) => showRailTooltip(e, item.label, collapsed)}
+                    onBlur={hideRailTooltip}
+                    onClick={() => {
+                      hideRailTooltip();
+                      setMobileNavOpen(false);
+                    }}
                     className={`flex items-center whitespace-nowrap rounded-xl text-[12px] font-medium ${
                       active
                         ? "cielora-nav-active font-semibold"
@@ -581,7 +616,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </p>
               <div
                 aria-hidden="true"
-                className={`absolute inset-x-0 top-1/2 mx-auto h-px w-8 -translate-y-1/2 bg-violet-200/80 transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`absolute inset-x-0 top-1/2 mx-auto h-1 w-6 -translate-y-1/2 rounded-full bg-gradient-to-r from-violet-200 via-pink-300/80 to-violet-200 transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   collapsed ? "scale-x-100 opacity-100 delay-75" : "scale-x-50 opacity-0"
                 }`}
               />
@@ -594,9 +629,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Link
                     key={item.href}
                     href={item.href}
-                    title={collapsed ? item.label : undefined}
                     aria-label={item.label}
-                    onClick={() => setMobileNavOpen(false)}
+                    onMouseEnter={(e) => showRailTooltip(e, item.label, collapsed)}
+                    onMouseLeave={hideRailTooltip}
+                    onFocus={(e) => showRailTooltip(e, item.label, collapsed)}
+                    onBlur={hideRailTooltip}
+                    onClick={() => {
+                      hideRailTooltip();
+                      setMobileNavOpen(false);
+                    }}
                     className={`flex items-center whitespace-nowrap rounded-xl text-[12px] font-medium ${
                       active
                         ? "cielora-nav-active font-semibold"
@@ -617,24 +658,44 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Bottom Upgrade Card (smoothly morphs between full card and crown icon button) */}
         <div
           className={`cielora-sidebar-plan-wrap grid shrink-0 overflow-hidden transition-[grid-template-rows] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            collapsed ? "grid-rows-[46px]" : "grid-rows-[1fr]"
+            collapsed ? "grid-rows-[42px]" : "grid-rows-[1fr]"
           }`}
         >
           <div className="relative min-h-0">
           <button
             type="button"
-            onClick={() => setUpgradeOpen(true)}
+            onClick={() => {
+              hideRailTooltip();
+              setUpgradeOpen(true);
+            }}
+            onMouseEnter={(e) =>
+              showRailTooltip(
+                e,
+                user.planTier === "PRO"
+                  ? "Pro Workspace"
+                  : user.planTier === "ENTERPRISE"
+                    ? "Enterprise Plan"
+                    : "Upgrade to Pro",
+                collapsed
+              )
+            }
+            onMouseLeave={hideRailTooltip}
+            onFocus={(e) =>
+              showRailTooltip(
+                e,
+                user.planTier === "PRO"
+                  ? "Pro Workspace"
+                  : user.planTier === "ENTERPRISE"
+                    ? "Enterprise Plan"
+                    : "Upgrade to Pro",
+                collapsed
+              )
+            }
+            onBlur={hideRailTooltip}
             tabIndex={collapsed ? 0 : -1}
             aria-hidden={!collapsed}
-            title={
-              user.planTier === "PRO"
-                ? "Pro Workspace"
-                : user.planTier === "ENTERPRISE"
-                  ? "Enterprise Plan"
-                  : "Upgrade to Pro"
-            }
             aria-label="Upgrade to Pro"
-            className={`mx-auto flex h-[44px] w-[46px] shrink-0 cursor-pointer items-center justify-center rounded-[17px] border-2 border-white bg-[radial-gradient(ellipse_80%_46%_at_25%_10%,#fff_0%,rgba(255,255,255,0)_68%),linear-gradient(155deg,#fff9ec_0%,#ffeef7_100%)] shadow-[inset_0_2px_0_#fff,0_10px_20px_-8px_rgba(236,72,153,0.28)] backdrop-blur-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-105 ${
+            className={`mx-auto flex h-[42px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[14px] border-2 border-white bg-[radial-gradient(ellipse_80%_46%_at_25%_10%,#fff_0%,rgba(255,255,255,0)_68%),linear-gradient(155deg,#fff9ec_0%,#ffeef7_100%)] shadow-[inset_0_2px_0_#fff,0_10px_20px_-8px_rgba(236,72,153,0.3)] backdrop-blur-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-105 ${
               collapsed
                 ? "relative z-10 scale-100 opacity-100"
                 : "pointer-events-none absolute inset-x-0 top-0 scale-75 opacity-0"
@@ -715,10 +776,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Floating Jelly Dock Desktop Sidebar */}
       <aside
         data-collapsed={sidebarCollapsed ? "true" : "false"}
-        className="relative z-10 hidden lg:block lg:shrink-0 lg:sticky lg:top-0 lg:h-screen lg:p-2.5"
+        className="relative z-20 hidden lg:block lg:shrink-0 lg:sticky lg:top-0 lg:h-screen lg:p-2.5"
       >
         {renderSidebarCard(false)}
+        {sidebarCollapsed && (
+          <button
+            type="button"
+            onClick={() => toggleSidebar()}
+            aria-label="Expand sidebar"
+            title="Expand sidebar"
+            className="jelly-btn-icon absolute top-[32px] -right-1 z-30 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-violet-700"
+          >
+            <ChevronRight className="h-3.5 w-3.5" strokeWidth={2.8} />
+          </button>
+        )}
       </aside>
+
+      {sidebarCollapsed && railTooltip && (
+        <div
+          role="tooltip"
+          style={{ top: railTooltip.top, left: railTooltip.left }}
+          className="jelly-rail-tooltip pointer-events-none fixed z-50 hidden whitespace-nowrap rounded-full px-3 py-1.5 text-[11.5px] font-extrabold text-white lg:block"
+        >
+          {railTooltip.label}
+        </div>
+      )}
 
       {/* Smooth Slide-Over Mobile Navigation Drawer */}
       <div

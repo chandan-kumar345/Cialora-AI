@@ -1,5 +1,6 @@
 import { decryptSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
+import { getWhatsAppCloudCredentialsForPhone } from "@/lib/whatsapp-cloud-accounts";
 
 type StoredRule = {
   id: string;
@@ -926,22 +927,7 @@ export async function suggestReply(input: {
 }
 
 export async function getWhatsAppCredentials(userId: string, phoneNumberId: string) {
-  const connection = await prisma.integrationConnection.findFirst({
-    where: { userId, provider: "WHATSAPP_CLOUD", providerAccountId: phoneNumberId, status: "CONNECTED" },
-    select: { encryptedConfig: true },
-  });
-  if (!connection?.encryptedConfig) return null;
-
-  try {
-    const config = JSON.parse(decryptSecret(connection.encryptedConfig)) as {
-      apiKey?: string;
-      accountId?: string;
-    };
-    if (!config.apiKey || config.accountId !== phoneNumberId) return null;
-    return { accessToken: config.apiKey };
-  } catch {
-    return null;
-  }
+  return getWhatsAppCloudCredentialsForPhone(userId, phoneNumberId);
 }
 
 export async function sendWhatsAppText(input: {

@@ -9,6 +9,7 @@ import {
 } from "@/lib/ai-reply-engine";
 import { makeCloudScopedJid } from "@/lib/whatsapp-link";
 import { handleLoyaltyWhatsAppWebhookStatus } from "@/lib/loyalty";
+import { resolveWhatsAppCloudOwnerByPhoneId } from "@/lib/whatsapp-cloud-accounts";
 
 export const runtime = "nodejs";
 
@@ -306,10 +307,7 @@ async function handleCustomerMessage(
     ? new Date(messageTimestamp * 1000)
     : new Date();
 
-  const integration = await prisma.integrationConnection.findFirst({
-    where: { provider: "WHATSAPP_CLOUD", providerAccountId: phoneNumberId, status: "CONNECTED" },
-    select: { userId: true },
-  });
+  const integration = await resolveWhatsAppCloudOwnerByPhoneId(phoneNumberId);
   if (!integration) return;
 
   const scopedRemoteJid = makeCloudScopedJid(phoneNumberId, contactWaId);

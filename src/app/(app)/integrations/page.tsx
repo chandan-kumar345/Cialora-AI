@@ -38,12 +38,25 @@ import {
   FacebookBrandBadge,
   InstagramBrandBadge,
   LinkedInBrandBadge,
-  MetaBrandEmblem,
 } from "@/components/SocialBrandIcons";
 import WhatsAppSignup from "@/components/WhatsAppSignup";
 import { useToast } from "@/components/ToastProvider";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { formatDate } from "@/lib/format";
+
+interface WhatsAppAccountItem {
+  id: string;
+  phoneNumberId: string;
+  wabaId: string | null;
+  displayName: string;
+  configPreview: string | null;
+  isDefault: boolean;
+  status: string;
+  registeredAt: string | null;
+  subscribedAt: string | null;
+  webhookOverrideUrl: string | null;
+  lastSyncedAt: string | null;
+}
 
 interface IntegrationItem {
   provider: string;
@@ -61,6 +74,7 @@ interface IntegrationItem {
     subscribedAt: string | null;
     webhookOverrideUrl?: string | null;
   } | null;
+  whatsappAccounts?: WhatsAppAccountItem[];
 }
 
 type FilterKey = "all" | "connected" | "social" | "messaging" | "ads" | "dev";
@@ -429,7 +443,8 @@ export default function IntegrationsPage() {
   const [selectedFbPageId, setSelectedFbPageId] = useState<string>("");
   const [selectedIgPageId, setSelectedIgPageId] = useState<string>("");
   const [selectedAdAccountId, setSelectedAdAccountId] = useState<string>("");
-  const [selectedWhatsAppPhoneId, setSelectedWhatsAppPhoneId] = useState<string>("");
+  const [selectedWhatsAppPhoneIds, setSelectedWhatsAppPhoneIds] = useState<string[]>([]);
+  const [waAccountBusyId, setWaAccountBusyId] = useState<string | null>(null);
   const [oauthError, setOauthError] = useState<string | null>(null);
   const [oauthSubmitting, setOauthSubmitting] = useState(false);
 
@@ -548,7 +563,7 @@ export default function IntegrationsPage() {
         setSelectedIgPageId(firstWithIg?.id || "");
         const activeAdAcc = adAccounts.find((a) => a.accountStatus === 1);
         setSelectedAdAccountId(activeAdAcc?.id || adAccounts[0]?.id || "");
-        setSelectedWhatsAppPhoneId(waNums[0]?.phoneNumberId || "");
+        setSelectedWhatsAppPhoneIds(waNums.map((n) => n.phoneNumberId));
       })
       .catch((err) => {
         const msg =
@@ -657,7 +672,7 @@ export default function IntegrationsPage() {
       !selectedFbPageId &&
       !selectedIgPageId &&
       !selectedAdAccountId &&
-      !selectedWhatsAppPhoneId
+      selectedWhatsAppPhoneIds.length === 0
     ) {
       setOauthError(
         "Select at least one Facebook Page, Instagram account, Meta Ad Account, or WhatsApp number."
@@ -675,7 +690,7 @@ export default function IntegrationsPage() {
           facebookPageId: selectedFbPageId || null,
           instagramPageId: selectedIgPageId || null,
           metaAdAccountId: selectedAdAccountId || null,
-          whatsappPhoneNumberId: selectedWhatsAppPhoneId || null,
+          whatsappPhoneNumberIds: selectedWhatsAppPhoneIds,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -685,19 +700,22 @@ export default function IntegrationsPage() {
         toast.error(msg);
         return;
       }
-      const connectedWa = Boolean(selectedWhatsAppPhoneId);
+      const connectedWaCount = selectedWhatsAppPhoneIds.length;
+      const connectedWa = connectedWaCount > 0;
       setOauthPickerOpen(false);
       setOauthSessionId(null);
       setOauthPages([]);
       setOauthAdAccounts([]);
       setOauthWhatsAppNumbers([]);
       setSelectedAdAccountId("");
-      setSelectedWhatsAppPhoneId("");
+      setSelectedWhatsAppPhoneIds([]);
       setMetaDetailOpen(!connectedWa);
       await loadIntegrations();
       toast.success(
         connectedWa
-          ? "WhatsApp Cloud API connected with encrypted credentials."
+          ? connectedWaCount > 1
+            ? `${connectedWaCount} WhatsApp numbers connected with encrypted credentials.`
+            : "WhatsApp Cloud API connected with encrypted credentials."
           : selectedAdAccountId
             ? "Meta Page, Instagram & Ad Account connected with encrypted tokens."
             : "Facebook & Instagram accounts connected with encrypted long-lived tokens."
@@ -943,21 +961,67 @@ export default function IntegrationsPage() {
     setError(null);
   };
 
-  const openWaManageModal = (item: IntegrationItem) => {
+  const [waManageAccountId, setWaManageAccountId] = useState<string | null>(null);
+
+  const openWaManageModal = (
+    item: IntegrationItem,
+    account?: WhatsAppAccountItem
+  ) => {
     setMenuProvider(null);
     setWaManageOpen(true);
     setWaPin("");
     setWaManageError(null);
     setWaManageResults(null);
-    setWaWabaIdInput(item.whatsappMeta?.wabaId || "");
+    setWaManageAccountId(account?.id ?? null);
+    setWaWabaIdInput(account?.wabaId || item.whatsappMeta?.wabaId || "");
     setWaManageMeta({
-      displayName: item.displayName,
-      phoneNumberId: item.whatsappMeta?.phoneNumberId || null,
-      wabaId: item.whatsappMeta?.wabaId || null,
-      registeredAt: item.whatsappMeta?.registeredAt || null,
-      subscribedAt: item.whatsappMeta?.subscribedAt || null,
-      webhookOverrideUrl: item.whatsappMeta?.webhookOverrideUrl || null,
+      displayName: account?.displayName || item.displayName,
+      phoneNumberId: account?.phoneNumberId || item.whatsappMeta?.phoneNumberId || null,
+      wabaId: account?.wabaId || item.whatsappMeta?.wabaId || null,
+      registeredAt: account?.registeredAt || item.whatsappMeta?.registeredAt || null,
+      subscribedAt: account?.subscribedAt || item.whatsappMeta?.subscribedAt || null,
+      webhookOverrideUrl:
+        account?.webhookOverrideUrl || item.whatsappMeta?.webhookOverrideUrl || null,
     });
+  };
+
+  const handleSetDefaultWaAccount = async (accountId: string) => {
+    setWaAccountBusyId(accountId);
+    try {
+      const res = await fetch("/api/integrations/whatsapp/accounts", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: accountId, action: "set_default" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error ?? "Could not switch primary WhatsApp number.");
+        return;
+      }
+      toast.success("Primary WhatsApp number updated.");
+      await loadIntegrations();
+    } finally {
+      setWaAccountBusyId(null);
+    }
+  };
+
+  const handleRemoveWaAccount = async (accountId: string) => {
+    setWaAccountBusyId(accountId);
+    try {
+      const res = await fetch(
+        `/api/integrations/whatsapp/accounts?id=${encodeURIComponent(accountId)}`,
+        { method: "DELETE" }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error ?? "Could not remove WhatsApp number.");
+        return;
+      }
+      toast.success("WhatsApp number removed.");
+      await loadIntegrations();
+    } finally {
+      setWaAccountBusyId(null);
+    }
   };
 
   const handleWaManageAction = async (
@@ -986,6 +1050,10 @@ export default function IntegrationsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action,
+          ...(waManageAccountId ? { accountId: waManageAccountId } : {}),
+          ...(waManageMeta?.phoneNumberId
+            ? { phoneNumberId: waManageMeta.phoneNumberId }
+            : {}),
           ...(action === "register" || action === "register_and_subscribe"
             ? { pin: cleanPin }
             : {}),
@@ -1322,37 +1390,50 @@ export default function IntegrationsPage() {
 
                   {oauthWhatsAppNumbers.length > 0 && (
                     <div className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4">
-                      <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-slate-900">
-                        <MessageCircle className="h-4 w-4 text-emerald-600" />
-                        <span>WhatsApp Business Phone Number</span>
+                      <div className="mb-2.5 flex items-center justify-between gap-2 text-xs font-bold text-slate-900">
+                        <span className="flex items-center gap-2">
+                          <MessageCircle className="h-4 w-4 text-emerald-600" />
+                          <span>WhatsApp Business Phone Numbers</span>
+                        </span>
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                          {selectedWhatsAppPhoneIds.length} selected
+                        </span>
                       </div>
                       <div className="space-y-2">
-                        {oauthWhatsAppNumbers.map((num) => (
-                          <label
-                            key={num.phoneNumberId}
-                            className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs transition ${
-                              selectedWhatsAppPhoneId === num.phoneNumberId
-                                ? "border-emerald-400 bg-white ring-1 ring-emerald-200"
-                                : "border-slate-200 bg-white/80 hover:border-slate-300"
-                            }`}
-                          >
-                            <span className="flex items-center gap-2.5">
-                              <input
-                                type="radio"
-                                name="waNumber"
-                                checked={selectedWhatsAppPhoneId === num.phoneNumberId}
-                                onChange={() => setSelectedWhatsAppPhoneId(num.phoneNumberId)}
-                                className="accent-emerald-600"
-                              />
-                              <span>
-                                <span className="block font-bold text-slate-900">{num.displayLabel}</span>
-                                <span className="block text-[11px] text-slate-500">
-                                  Phone ID: {num.phoneNumberId} · WABA: {num.wabaId}
+                        {oauthWhatsAppNumbers.map((num) => {
+                          const checked = selectedWhatsAppPhoneIds.includes(num.phoneNumberId);
+                          return (
+                            <label
+                              key={num.phoneNumberId}
+                              className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs transition ${
+                                checked
+                                  ? "border-emerald-400 bg-white ring-1 ring-emerald-200"
+                                  : "border-slate-200 bg-white/80 hover:border-slate-300"
+                              }`}
+                            >
+                              <span className="flex items-center gap-2.5">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    setSelectedWhatsAppPhoneIds((prev) =>
+                                      prev.includes(num.phoneNumberId)
+                                        ? prev.filter((id) => id !== num.phoneNumberId)
+                                        : [...prev, num.phoneNumberId]
+                                    )
+                                  }
+                                  className="h-4 w-4 rounded accent-emerald-600"
+                                />
+                                <span>
+                                  <span className="block font-bold text-slate-900">{num.displayLabel}</span>
+                                  <span className="block text-[11px] text-slate-500">
+                                    Phone ID: {num.phoneNumberId} · WABA: {num.wabaId}
+                                  </span>
                                 </span>
                               </span>
-                            </span>
-                          </label>
-                        ))}
+                            </label>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -1395,8 +1476,12 @@ export default function IntegrationsPage() {
 
         <div className="jelly-surface jelly-card-enter rounded-[30px] p-6 sm:p-7">
           <div className="text-center">
-            <div className="jelly-brand-badge mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#EEF4FF] to-[#F5F0FF]">
-              <MetaBrandEmblem className="h-8 w-11" />
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-[20px] border-4 border-white bg-white shadow-[0_0_0_6px_rgba(255,255,255,0.45),0_14px_30px_-10px_rgba(214,36,159,0.38)]">
+              {metaEntryFocus === "INSTAGRAM" ? (
+                <InstagramBrandBadge size="lg" />
+              ) : (
+                <FacebookBrandBadge size="lg" />
+              )}
             </div>
             <h1 className="mt-3 text-xl font-black tracking-tight text-slate-900">
               Connect {metaEntryFocus === "INSTAGRAM" ? "Instagram" : "Facebook"}
@@ -1422,112 +1507,7 @@ export default function IntegrationsPage() {
               <span>Continue with Facebook</span>
               <ArrowRight className="h-4 w-4" />
             </a>
-
-            <div className="mt-3 flex items-center gap-2 rounded-2xl bg-white/85 px-3 py-2 text-[11px]">
-              <code className="flex-1 truncate font-mono text-slate-600">{callbackUrl}</code>
-              <button
-                type="button"
-                onClick={copyCallbackUrl}
-                className="jelly-pill inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-bold text-violet-700"
-              >
-                {copiedCallback ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                <span>{copiedCallback ? "Copied" : "Copy"}</span>
-              </button>
-            </div>
           </div>
-
-          {/* Collapsible manual fallback */}
-          <details className="group mt-3 rounded-[22px] border border-white/80 bg-white/60">
-            <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-[11px] font-bold text-slate-600 hover:text-violet-700">
-              <span>Manual token</span>
-              <ChevronDown className="h-3.5 w-3.5 text-slate-400 transition group-open:rotate-180" />
-            </summary>
-            <form onSubmit={handleCompleteMetaConnect} className="space-y-3 border-t border-slate-100 p-4 text-xs">
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
-                <label className="flex cursor-pointer items-center gap-2 font-bold text-slate-900">
-                  <input
-                    type="checkbox"
-                    checked={connectFb}
-                    onChange={(e) => setConnectFb(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[#7C3AED]"
-                  />
-                  <FacebookBrandBadge size="xs" />
-                  <span>Facebook Page</span>
-                </label>
-                {connectFb && (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <input
-                      type="text"
-                      value={fbPageName}
-                      onChange={(e) => setFbPageName(e.target.value)}
-                      placeholder="Page Name"
-                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-violet-400 focus:outline-none"
-                    />
-                    <input
-                      type="text"
-                      value={fbPageId}
-                      onChange={(e) => setFbPageId(e.target.value)}
-                      placeholder="Numeric Page ID"
-                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-mono text-slate-900 focus:border-violet-400 focus:outline-none"
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
-                <label className="flex cursor-pointer items-center gap-2 font-bold text-slate-900">
-                  <input
-                    type="checkbox"
-                    checked={connectIg}
-                    onChange={(e) => setConnectIg(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[#7C3AED]"
-                  />
-                  <InstagramBrandBadge size="xs" />
-                  <span>Instagram Business Account</span>
-                </label>
-                {connectIg && (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <input
-                      type="text"
-                      value={igHandle}
-                      onChange={(e) => setIgHandle(e.target.value)}
-                      placeholder="@your_handle"
-                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-violet-400 focus:outline-none"
-                    />
-                    <input
-                      type="text"
-                      value={igAccountId}
-                      onChange={(e) => setIgAccountId(e.target.value)}
-                      placeholder="Numeric IG Account ID"
-                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-mono text-slate-900 focus:border-violet-400 focus:outline-none"
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className="mb-1 block font-semibold text-slate-700">
-                  Meta Page Access Token
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={metaAccessToken}
-                  onChange={(e) => setMetaAccessToken(e.target.value)}
-                  placeholder="Paste your long-lived Page Access Token"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-violet-400 focus:outline-none"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={metaSaving}
-                className="cielora-gradient-btn w-full cursor-pointer rounded-xl py-2.5 text-xs font-bold text-white disabled:opacity-60"
-              >
-                {metaSaving ? "Saving Encrypted…" : "Save Manual Connection"}
-              </button>
-            </form>
-          </details>
         </div>
       </div>
     );
@@ -1659,34 +1639,6 @@ export default function IntegrationsPage() {
               </span>
             </div>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={copyCallbackUrl}
-            className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold text-slate-700"
-            title={callbackUrl}
-          >
-            {copiedCallback ? (
-              <Check className="h-3.5 w-3.5 text-emerald-600" />
-            ) : (
-              <Copy className="h-3.5 w-3.5 text-violet-600" />
-            )}
-            <span>{copiedCallback ? "Copied URI" : "Callback URI"}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setGuideOpen(true)}
-            className="jelly-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold text-violet-700"
-          >
-            <HelpCircle className="h-3.5 w-3.5" />
-            <span>Guide</span>
-          </button>
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200/80">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Encrypted</span>
-          </span>
         </div>
       </div>
 
@@ -1861,6 +1813,11 @@ export default function IntegrationsPage() {
                               </div>
                               {item.provider === "WHATSAPP_CLOUD" && (
                                 <div className="mt-1.5 flex flex-wrap gap-1">
+                                  {(item.whatsappAccounts?.length ?? 0) > 1 && (
+                                    <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[9.5px] font-extrabold text-violet-700">
+                                      {item.whatsappAccounts!.length} Numbers
+                                    </span>
+                                  )}
                                   <span
                                     className={`rounded-full px-2 py-0.5 text-[9.5px] font-bold ${
                                       item.whatsappMeta?.registeredAt
@@ -1924,7 +1881,11 @@ export default function IntegrationsPage() {
                                   onClick={() => handleCardAction(item)}
                                   className="jelly-pill cursor-pointer rounded-full px-3 py-1.5 text-[11px] font-bold text-violet-700"
                                 >
-                                  {isMetaSocial ? "Manage" : "Edit"}
+                                  {isMetaSocial
+                                    ? "Manage"
+                                    : item.provider === "WHATSAPP_CLOUD"
+                                      ? "Numbers"
+                                      : "Edit"}
                                 </button>
                                 <button
                                   type="button"
@@ -2326,62 +2287,127 @@ export default function IntegrationsPage() {
               </div>
             )}
 
-            {/* Recommended Meta OAuth section for WhatsApp Cloud API */}
-            {selected.provider === "WHATSAPP_CLOUD" && (
-              <div className="mt-4 space-y-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-slate-900">
-                    Recommended · Official Meta Redirect Login
-                  </span>
-                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                    Auto-subscribes webhook
-                  </span>
-                </div>
+            {/* Multi-Number WhatsApp Cloud API Manager (OAuth only — no callback box or manual token) */}
+            {selected.provider === "WHATSAPP_CLOUD" && (() => {
+              const waItemLive = items.find((i) => i.provider === "WHATSAPP_CLOUD");
+              const waAccounts = waItemLive?.whatsappAccounts ?? [];
+              return (
+                <div className="mt-4 space-y-3.5">
+                  {waAccounts.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between px-0.5 text-[11px] font-extrabold uppercase tracking-wide text-slate-500">
+                        <span>Connected WhatsApp Numbers ({waAccounts.length})</span>
+                      </div>
+                      <div className="jelly-scrollbar max-h-56 space-y-2 overflow-y-auto pr-1">
+                        {waAccounts.map((acc) => (
+                          <div
+                            key={acc.id}
+                            className={`rounded-2xl border-2 p-3 text-xs ${
+                              acc.isDefault
+                                ? "border-emerald-300 bg-emerald-50/70"
+                                : "border-white bg-white/80"
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="truncate font-extrabold text-slate-900">
+                                    {acc.displayName}
+                                  </span>
+                                  {acc.isDefault && (
+                                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[9.5px] font-bold text-white">
+                                      Primary
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-0.5 font-mono text-[10px] text-slate-500">
+                                  ID: {acc.phoneNumberId}
+                                  {acc.wabaId ? ` · WABA: ${acc.wabaId}` : ""}
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {!acc.isDefault && (
+                                  <button
+                                    type="button"
+                                    disabled={waAccountBusyId === acc.id}
+                                    onClick={() => void handleSetDefaultWaAccount(acc.id)}
+                                    className="jelly-pill cursor-pointer rounded-full px-2.5 py-1 text-[10px] font-bold text-violet-700 disabled:opacity-50"
+                                  >
+                                    Set Primary
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelected(null);
+                                    openWaManageModal(waItemLive || selected, acc);
+                                  }}
+                                  className="jelly-pill-mint cursor-pointer rounded-full px-2.5 py-1 text-[10px] font-bold"
+                                >
+                                  PIN
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={waAccountBusyId === acc.id}
+                                  onClick={() => void handleRemoveWaAccount(acc.id)}
+                                  className="jelly-btn-icon cursor-pointer rounded-full p-1 text-rose-600 disabled:opacity-50"
+                                  title="Remove number"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
-                {/* 3 quick visual steps */}
-                <div className="grid grid-cols-3 gap-2 rounded-xl bg-white/80 p-2.5 text-center text-[10.5px] ring-1 ring-emerald-100">
-                  <div>
-                    <span className="font-extrabold text-emerald-700">1.</span> Sign in
-                  </div>
-                  <div>
-                    <span className="font-extrabold text-emerald-700">2.</span> Pick Number
-                  </div>
-                  <div>
-                    <span className="font-extrabold text-emerald-700">3.</span> Ready
+                  <div className="space-y-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-slate-900">
+                        {waAccounts.length > 0
+                          ? "Add Another WhatsApp Number"
+                          : "Official Meta Redirect Login"}
+                      </span>
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                        Auto-subscribes webhook
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-white/80 p-2.5 text-center text-[10.5px] ring-1 ring-emerald-100">
+                      <div>
+                        <span className="font-extrabold text-emerald-700">1.</span> Sign in
+                      </div>
+                      <div>
+                        <span className="font-extrabold text-emerald-700">2.</span> Pick Numbers
+                      </div>
+                      <div>
+                        <span className="font-extrabold text-emerald-700">3.</span> Ready
+                      </div>
+                    </div>
+
+                    <WhatsAppSignup
+                      onConnected={() => {
+                        setSelected(null);
+                        void loadIntegrations();
+                        toast.success("WhatsApp Cloud API number connected.");
+                      }}
+                      onNeedsSelection={() => {
+                        setSelected(null);
+                        openOAuthPicker();
+                      }}
+                    />
                   </div>
                 </div>
-
-                <WhatsAppSignup
-                  onConnected={() => {
-                    setSelected(null);
-                    void loadIntegrations();
-                    toast.success("WhatsApp Cloud API connected successfully.");
-                  }}
-                  onNeedsSelection={() => {
-                    setSelected(null);
-                    openOAuthPicker();
-                  }}
-                />
-
-                <div className="flex items-center gap-2 rounded-xl border border-emerald-200/70 bg-white px-3 py-2 text-[11px]">
-                  <code className="flex-1 truncate font-mono text-slate-600">{callbackUrl}</code>
-                  <button
-                    type="button"
-                    onClick={copyCallbackUrl}
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 font-bold text-emerald-700 hover:bg-emerald-100"
-                  >
-                    {copiedCallback ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                    <span>{copiedCallback ? "Copied" : "Copy"}</span>
-                  </button>
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Recommended OAuth shortcut for Meta Ads Manager */}
             {selected.provider === "META_MARKETING" && (
               <div className="mt-4 rounded-2xl border border-sky-200 bg-sky-50/50 p-4">
                 <div className="text-xs font-bold text-slate-900">
-                  Recommended · Connect via Facebook OAuth
+                  Connect via Facebook OAuth
                 </div>
                 <p className="mt-0.5 text-[11px] text-slate-600">
                   Automatically discovers your Ad Accounts, Page ID &amp; Instagram ID with zero manual token copy-paste.
@@ -2393,6 +2419,15 @@ export default function IntegrationsPage() {
                   <span>Continue with Facebook (Ads)</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </a>
+                <div className="mt-3 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setSelected(null)}
+                    className="jelly-pill cursor-pointer rounded-full px-4 py-1.5 text-xs font-bold text-slate-600"
+                  >
+                    Close
+                  </button>
+                </div>
               </div>
             )}
 
@@ -2443,17 +2478,13 @@ export default function IntegrationsPage() {
               </div>
             )}
 
-            {/* Credentials Form (hidden for OAuth-only LinkedIn; collapsible when OAuth is recommended) */}
-            {selected.provider !== "LINKEDIN" && (
+            {/* Credentials Form (hidden for OAuth-only LinkedIn, WhatsApp Cloud API, and Meta Ads Manager) */}
+            {selected.provider !== "LINKEDIN" &&
+              selected.provider !== "WHATSAPP_CLOUD" &&
+              selected.provider !== "META_MARKETING" && (
             <details
-              open={
-                selected.provider !== "WHATSAPP_CLOUD" &&
-                selected.provider !== "META_MARKETING" &&
-                selected.provider !== "GOOGLE_ADS"
-              }
+              open={selected.provider !== "GOOGLE_ADS"}
               className={
-                selected.provider === "WHATSAPP_CLOUD" ||
-                selected.provider === "META_MARKETING" ||
                 selected.provider === "GOOGLE_ADS"
                   ? "group mt-4 rounded-2xl border border-slate-200"
                   : "mt-4"
@@ -2461,8 +2492,6 @@ export default function IntegrationsPage() {
             >
               <summary
                 className={
-                  selected.provider === "WHATSAPP_CLOUD" ||
-                  selected.provider === "META_MARKETING" ||
                   selected.provider === "GOOGLE_ADS"
                     ? "flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                     : "hidden"
@@ -2475,8 +2504,6 @@ export default function IntegrationsPage() {
               <form
                 onSubmit={handleSave}
                 className={`space-y-3.5 text-xs ${
-                  selected.provider === "WHATSAPP_CLOUD" ||
-                  selected.provider === "META_MARKETING" ||
                   selected.provider === "GOOGLE_ADS"
                     ? "border-t border-slate-100 p-4"
                     : ""

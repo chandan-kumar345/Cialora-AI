@@ -46,7 +46,8 @@ model User {
   whatsappLinkSessions WhatsAppLinkSession[]
   whatsappChats        WhatsAppChat[]
   whatsappChatMessages WhatsAppChatMessage[]
-  integrations         IntegrationConnection[]
+  integrations           IntegrationConnection[]
+  whatsAppCloudAccounts  WhatsAppCloudAccount[]
   walletAccount        WalletAccount?
   walletTransactions   WalletTransaction[]
   notifications        Notification[]
@@ -370,6 +371,28 @@ model IntegrationConnection {
   // Indexed (not @@unique) because MongoDB treats multiple null providerAccountId values as duplicates;
   // WhatsApp account uniqueness is enforced in the signup handler via findFirst.
   @@index([provider, providerAccountId])
+}
+
+model WhatsAppCloudAccount {
+  id                 String    @id @default(cuid()) @map("_id")
+  userId             String
+  phoneNumberId      String    @unique
+  wabaId             String?
+  displayName        String
+  encryptedConfig    String
+  configPreview      String?
+  isDefault          Boolean   @default(false)
+  status             String    @default("CONNECTED")
+  registeredAt       DateTime?
+  subscribedAt       DateTime?
+  webhookOverrideUrl String?
+  lastSyncedAt       DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isDefault])
 }
 
 model AiReplySettings {

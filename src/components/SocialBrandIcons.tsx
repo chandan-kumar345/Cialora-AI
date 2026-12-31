@@ -11,30 +11,57 @@ export function InstagramBrandBadge({
 }) {
   const dim =
     size === "xs"
-      ? "h-5 w-5 rounded-md p-1"
+      ? "h-5 w-5 rounded-[6px]"
       : size === "sm"
-        ? "h-7 w-7 rounded-lg p-1.5"
+        ? "h-7 w-7 rounded-[9px]"
         : size === "lg"
-          ? "h-14 w-14 rounded-2xl p-3"
-          : "h-9 w-9 rounded-xl p-1.5";
+          ? "h-14 w-14 rounded-[18px]"
+          : "h-9 w-9 rounded-[11px]";
+
+  const gradId = `igGrad_${size}`;
+  const topGradId = `igTopGrad_${size}`;
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center bg-gradient-to-tr from-[#F59E0B] via-[#EC4899] to-[#7C3AED] text-white shadow-xs ${dim} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden shadow-sm ${dim} ${className}`}
       aria-hidden="true"
     >
-      <svg viewBox="0 0 24 24" fill="none" className="h-full w-full">
+      <svg viewBox="0 0 64 64" className="h-full w-full">
+        <defs>
+          <radialGradient id={gradId} cx="30%" cy="107%" r="150%">
+            <stop offset="0%" stopColor="#FDF497" />
+            <stop offset="5%" stopColor="#FDF497" />
+            <stop offset="45%" stopColor="#FD5949" />
+            <stop offset="60%" stopColor="#D6249F" />
+            <stop offset="90%" stopColor="#285AEB" />
+          </radialGradient>
+          <radialGradient id={topGradId} cx="28%" cy="-10%" r="72%">
+            <stop offset="0%" stopColor="#4E60D3" stopOpacity="0.88" />
+            <stop offset="55%" stopColor="#8F39CE" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#D6249F" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <rect width="64" height="64" fill={`url(#${gradId})`} />
+        <rect width="64" height="64" fill={`url(#${topGradId})`} />
         <rect
-          x="3"
-          y="3"
-          width="18"
-          height="18"
-          rx="5.2"
-          stroke="currentColor"
-          strokeWidth="2.1"
+          x="13.5"
+          y="13.5"
+          width="37"
+          height="37"
+          rx="11"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="4.6"
         />
-        <circle cx="12" cy="12" r="4.1" stroke="currentColor" strokeWidth="2.1" />
-        <circle cx="17.3" cy="6.7" r="1.25" fill="currentColor" />
+        <circle
+          cx="32"
+          cy="32"
+          r="9.2"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="4.6"
+        />
+        <circle cx="42.4" cy="21.6" r="2.6" fill="#FFFFFF" />
       </svg>
     </span>
   );

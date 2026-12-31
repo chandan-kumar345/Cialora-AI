@@ -14,6 +14,7 @@ import {
   type MetaDiscoveredWhatsAppNumber,
 } from "@/lib/meta-oauth";
 import { apiError, apiOk } from "@/lib/security";
+import { upsertWhatsAppCloudAccount } from "@/lib/whatsapp-cloud-accounts";
 
 export const runtime = "nodejs";
 
@@ -23,16 +24,24 @@ const completeSchema = z.object({
   instagramPageId: z.string().trim().min(1).max(64).optional().nullable(),
   metaAdAccountId: z.string().trim().min(1).max(64).optional().nullable(),
   whatsappPhoneNumberId: z.string().trim().min(1).max(64).optional().nullable(),
+  whatsappPhoneNumberIds: z.array(z.string().trim().min(1).max(64)).max(25).optional(),
 });
 
 export async function POST(request: NextRequest) {
   return withProtectedRoute(request, async ({ user }) => {
     const body = completeSchema.parse(await request.json());
+    const selectedWaIds = Array.from(
+      new Set([
+        ...(body.whatsappPhoneNumberIds ?? []),
+        ...(body.whatsappPhoneNumberId ? [body.whatsappPhoneNumberId] : []),
+      ])
+    );
+
     if (
       !body.facebookPageId &&
       !body.instagramPageId &&
       !body.metaAdAccountId &&
-      !body.whatsappPhoneNumberId
+      selectedWaIds.length === 0
     ) {
       return apiError(
         "Select at least one Facebook Page, Instagram Business account, Meta Ad Account, or WhatsApp number.",
@@ -301,78 +310,61 @@ export async function POST(request: NextRequest) {
       connectedProviders.push("META_MARKETING");
     }
 
-    if (body.whatsappPhoneNumberId) {
-      const waNum = whatsappNumbers.find(
-        (n) => n.phoneNumberId === body.whatsappPhoneNumberId
-      );
-      if (!waNum) {
-        return apiError(
-          "Selected WhatsApp phone number was not returned by Meta.",
-          400
-        );
-      }
-
-      const claimedByOther = await prisma.integrationConnection.findFirst({
-        where: {
-          provider: "WHATSAPP_CLOUD",
-          providerAccountId: waNum.phoneNumberId,
-          NOT: { userId: user.id },
-        },
-        select: { id: true },
-      });
-      if (claimedByOther) {
-        return apiError(
-          "This WhatsApp phone number is already connected to another workspace.",
-          409
-        );
-      }
-
+    if (selectedWaIds.length > 0) {
       const versionRaw = process.env.META_GRAPH_VERSION?.trim() || "v27.0";
       const version = /^v\d+\.\d+$/.test(versionRaw) ? versionRaw : "v27.0";
-      const subscribe = await fetch(
-        `https://graph.facebook.com/${version}/${waNum.wabaId}/subscribed_apps`,
-        {
-          method: "POST",
-          headers: { Authorization: `Bearer ${waNum.accessToken}` },
-          cache: "no-store",
-          signal: AbortSignal.timeout(15_000),
-        }
-      );
-      if (!subscribe.ok) {
-        const detail = await readMetaGraphError(subscribe, waNum.accessToken);
-        return apiError(
-          `Meta could not subscribe this WhatsApp account to webhooks${detail ? ` (${detail})` : ""}.`,
-          502
-        );
-      }
+      const subscribedWabas = new Set<string>();
 
-      const waData = {
-        providerAccountId: waNum.phoneNumberId,
-        encryptedConfig: encryptSecret(
-          JSON.stringify({
-            apiKey: waNum.accessToken,
-            accountId: waNum.phoneNumberId,
-            wabaId: waNum.wabaId,
-            subscribedAt: now.toISOString(),
-            source: "META_OAUTH_REDIRECT",
-          })
-        ),
-        configPreview: maskSecret(waNum.accessToken),
-        lastSyncedAt: now,
-        status: "CONNECTED",
-      };
-      await prisma.integrationConnection.upsert({
-        where: {
-          userId_provider: { userId: user.id, provider: "WHATSAPP_CLOUD" },
-        },
-        update: { ...waData, displayName: waNum.displayLabel },
-        create: {
+      for (const phoneId of selectedWaIds) {
+        const waNum = whatsappNumbers.find((n) => n.phoneNumberId === phoneId);
+        if (!waNum) {
+          return apiError(
+            "One of the selected WhatsApp phone numbers was not returned by Meta.",
+            400
+          );
+        }
+
+        if (!subscribedWabas.has(waNum.wabaId)) {
+          const subscribe = await fetch(
+            `https://graph.facebook.com/${version}/${waNum.wabaId}/subscribed_apps`,
+            {
+              method: "POST",
+              headers: { Authorization: `Bearer ${waNum.accessToken}` },
+              cache: "no-store",
+              signal: AbortSignal.timeout(15_000),
+            }
+          );
+          if (!subscribe.ok) {
+            const detail = await readMetaGraphError(subscribe, waNum.accessToken);
+            return apiError(
+              `Meta could not subscribe WhatsApp account ${waNum.wabaId} to webhooks${detail ? ` (${detail})` : ""}.`,
+              502
+            );
+          }
+          subscribedWabas.add(waNum.wabaId);
+        }
+
+        const saved = await upsertWhatsAppCloudAccount({
           userId: user.id,
-          provider: "WHATSAPP_CLOUD",
+          phoneNumberId: waNum.phoneNumberId,
+          wabaId: waNum.wabaId,
           displayName: waNum.displayLabel,
-          ...waData,
-        },
-      });
+          encryptedConfig: encryptSecret(
+            JSON.stringify({
+              apiKey: waNum.accessToken,
+              accountId: waNum.phoneNumberId,
+              wabaId: waNum.wabaId,
+              subscribedAt: now.toISOString(),
+              source: "META_OAUTH_REDIRECT",
+            })
+          ),
+          configPreview: maskSecret(waNum.accessToken),
+          subscribedAt: now,
+        });
+        if (!saved.ok) {
+          return apiError(saved.error, saved.status);
+        }
+      }
       connectedProviders.push("WHATSAPP_CLOUD");
     }
 

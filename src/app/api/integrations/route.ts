@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { withProtectedRoute } from "@/lib/auth";
 import { apiOk } from "@/lib/security";
 import { INTEGRATION_PROVIDERS } from "@/lib/validation";
+import { listUserWhatsAppAccounts } from "@/lib/whatsapp-cloud-accounts";
 
 const PROVIDER_CATALOG: Record<
   (typeof INTEGRATION_PROVIDERS)[number],
@@ -58,22 +59,27 @@ const PROVIDER_CATALOG: Record<
 
 export async function GET(request: NextRequest) {
   return withProtectedRoute(request, async ({ user }) => {
-    const saved = await prisma.integrationConnection.findMany({
-      where: { userId: user.id },
-      select: {
-        id: true,
-        provider: true,
-        providerAccountId: true,
-        displayName: true,
-        status: true,
-        encryptedConfig: true,
-        configPreview: true,
-        lastSyncedAt: true,
-        updatedAt: true,
-      },
-    });
+    const [saved, whatsappAccounts] = await Promise.all([
+      prisma.integrationConnection.findMany({
+        where: { userId: user.id },
+        select: {
+          id: true,
+          provider: true,
+          providerAccountId: true,
+          displayName: true,
+          status: true,
+          encryptedConfig: true,
+          configPreview: true,
+          lastSyncedAt: true,
+          updatedAt: true,
+        },
+      }),
+      listUserWhatsAppAccounts(user.id),
+    ]);
 
     const savedMap = new Map(saved.map((item) => [item.provider, item]));
+    const defaultWa =
+      whatsappAccounts.find((a) => a.isDefault) ?? whatsappAccounts[0] ?? null;
     const integrations = INTEGRATION_PROVIDERS.map((provider) => {
       const meta = PROVIDER_CATALOG[provider];
       const conn = savedMap.get(provider);
@@ -85,7 +91,7 @@ export async function GET(request: NextRequest) {
         webhookOverrideUrl: string | null;
       } | null = null;
 
-      if (provider === "WHATSAPP_CLOUD" && conn?.status === "CONNECTED") {
+      if (provider === "WHATSAPP_CLOUD" && (conn?.status === "CONNECTED" || defaultWa)) {
         let cfg: {
           accountId?: string | null;
           wabaId?: string | null;
@@ -93,7 +99,7 @@ export async function GET(request: NextRequest) {
           subscribedAt?: string | null;
           webhookOverrideUrl?: string | null;
         } = {};
-        if (conn.encryptedConfig) {
+        if (conn?.encryptedConfig) {
           try {
             const parsed = JSON.parse(decryptSecret(conn.encryptedConfig)) as unknown;
             if (parsed && typeof parsed === "object") {
@@ -104,12 +110,17 @@ export async function GET(request: NextRequest) {
           }
         }
         whatsappMeta = {
-          phoneNumberId: conn.providerAccountId || cfg.accountId || null,
-          wabaId: typeof cfg.wabaId === "string" ? cfg.wabaId : null,
-          registeredAt: typeof cfg.registeredAt === "string" ? cfg.registeredAt : null,
-          subscribedAt: typeof cfg.subscribedAt === "string" ? cfg.subscribedAt : null,
+          phoneNumberId: defaultWa?.phoneNumberId || conn?.providerAccountId || cfg.accountId || null,
+          wabaId: defaultWa?.wabaId ?? (typeof cfg.wabaId === "string" ? cfg.wabaId : null),
+          registeredAt:
+            defaultWa?.registeredAt ??
+            (typeof cfg.registeredAt === "string" ? cfg.registeredAt : null),
+          subscribedAt:
+            defaultWa?.subscribedAt ??
+            (typeof cfg.subscribedAt === "string" ? cfg.subscribedAt : null),
           webhookOverrideUrl:
-            typeof cfg.webhookOverrideUrl === "string" ? cfg.webhookOverrideUrl : null,
+            defaultWa?.webhookOverrideUrl ??
+            (typeof cfg.webhookOverrideUrl === "string" ? cfg.webhookOverrideUrl : null),
         };
       }
 
@@ -118,11 +129,24 @@ export async function GET(request: NextRequest) {
         name: meta.name,
         description: meta.description,
         category: meta.category,
-        status: conn?.status ?? "DISCONNECTED",
-        displayName: conn?.displayName ?? meta.name,
-        configPreview: conn?.configPreview ?? null,
-        lastSyncedAt: conn?.lastSyncedAt ?? null,
+        status:
+          provider === "WHATSAPP_CLOUD" && whatsappAccounts.length > 0
+            ? "CONNECTED"
+            : (conn?.status ?? "DISCONNECTED"),
+        displayName:
+          provider === "WHATSAPP_CLOUD" && defaultWa
+            ? defaultWa.displayName
+            : (conn?.displayName ?? meta.name),
+        configPreview:
+          provider === "WHATSAPP_CLOUD" && defaultWa
+            ? defaultWa.configPreview
+            : (conn?.configPreview ?? null),
+        lastSyncedAt:
+          provider === "WHATSAPP_CLOUD" && defaultWa
+            ? defaultWa.lastSyncedAt
+            : (conn?.lastSyncedAt ?? null),
         ...(whatsappMeta ? { whatsappMeta } : {}),
+        ...(provider === "WHATSAPP_CLOUD" ? { whatsappAccounts } : {}),
       };
     });
 

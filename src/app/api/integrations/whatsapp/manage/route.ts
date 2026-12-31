@@ -9,12 +9,15 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 import { discoverWhatsAppNumbers, readMetaGraphError } from "@/lib/meta-oauth";
 import { apiError, apiOk } from "@/lib/security";
+import { syncAccountUpdateToDefaultIfNeeded } from "@/lib/whatsapp-cloud-accounts";
 
 export const runtime = "nodejs";
 
 const actionSchema = z
   .object({
     action: z.enum(["register", "subscribe", "register_and_subscribe"]),
+    accountId: z.string().trim().min(1).max(64).optional(),
+    phoneNumberId: z.string().trim().min(1).max(64).optional(),
     pin: z
       .string()
       .trim()
@@ -156,19 +159,39 @@ export async function POST(request: NextRequest) {
       return apiError(msg, 400);
     }
 
-    const { action, pin, wabaId: suppliedWabaId } = parsed.data;
+    const { action, pin, wabaId: suppliedWabaId, accountId, phoneNumberId: targetPhoneId } = parsed.data;
 
-    const conn = await prisma.integrationConnection.findUnique({
-      where: {
-        userId_provider: { userId: user.id, provider: "WHATSAPP_CLOUD" },
-      },
-      select: {
-        id: true,
-        status: true,
-        providerAccountId: true,
-        encryptedConfig: true,
-      },
-    });
+    const multiConn = accountId
+      ? await prisma.whatsAppCloudAccount.findFirst({
+          where: { id: accountId, userId: user.id, status: "CONNECTED" },
+        })
+      : targetPhoneId
+        ? await prisma.whatsAppCloudAccount.findFirst({
+            where: { phoneNumberId: targetPhoneId, userId: user.id, status: "CONNECTED" },
+          })
+        : null;
+
+    const conn = multiConn
+      ? {
+          id: multiConn.id,
+          isMulti: true as const,
+          status: multiConn.status,
+          providerAccountId: multiConn.phoneNumberId,
+          encryptedConfig: multiConn.encryptedConfig,
+        }
+      : await prisma.integrationConnection
+          .findUnique({
+            where: {
+              userId_provider: { userId: user.id, provider: "WHATSAPP_CLOUD" },
+            },
+            select: {
+              id: true,
+              status: true,
+              providerAccountId: true,
+              encryptedConfig: true,
+            },
+          })
+          .then((row) => (row ? { ...row, isMulti: false as const } : null));
 
     if (!conn || conn.status !== "CONNECTED") {
       return apiError("Connect WhatsApp Cloud API first before registering or subscribing.", 409);
@@ -444,13 +467,39 @@ export async function POST(request: NextRequest) {
       (!overrideResult || overrideResult.ok);
 
     if (anySucceeded) {
-      await prisma.integrationConnection.update({
-        where: { id: conn.id },
-        data: {
-          encryptedConfig: encryptSecret(JSON.stringify(nextConfig)),
-          lastSyncedAt: new Date(),
-        },
-      });
+      const nextEncrypted = encryptSecret(JSON.stringify(nextConfig));
+      const now = new Date();
+      if (conn.isMulti) {
+        await syncAccountUpdateToDefaultIfNeeded(user.id, conn.id, {
+          wabaId: wabaId || null,
+          encryptedConfig: nextEncrypted,
+          registeredAt: newRegisteredAt ? new Date(newRegisteredAt) : null,
+          subscribedAt: newSubscribedAt ? new Date(newSubscribedAt) : null,
+          webhookOverrideUrl: newWebhookOverrideUrl,
+          lastSyncedAt: now,
+        });
+      } else {
+        await prisma.integrationConnection.update({
+          where: { id: conn.id },
+          data: {
+            encryptedConfig: nextEncrypted,
+            lastSyncedAt: now,
+          },
+        });
+        if (phoneNumberId) {
+          await prisma.whatsAppCloudAccount.updateMany({
+            where: { userId: user.id, phoneNumberId },
+            data: {
+              wabaId: wabaId || null,
+              encryptedConfig: nextEncrypted,
+              registeredAt: newRegisteredAt ? new Date(newRegisteredAt) : null,
+              subscribedAt: newSubscribedAt ? new Date(newSubscribedAt) : null,
+              webhookOverrideUrl: newWebhookOverrideUrl,
+              lastSyncedAt: now,
+            },
+          });
+        }
+      }
 
       const auditAction =
         registerResult?.ok && subscribeResult?.ok
