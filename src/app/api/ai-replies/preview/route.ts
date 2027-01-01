@@ -2,10 +2,15 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { withProtectedRoute } from "@/lib/auth";
 import { suggestReply } from "@/lib/ai-reply-engine";
-import { isAiReplySchemaReady, prisma } from "@/lib/db";
+import {
+  resolveAiReplyContext,
+  WORKSPACE_DEFAULT_CHANNEL_KEY,
+} from "@/lib/ai-reply-channels";
+import { isAiReplySchemaReady } from "@/lib/db";
 import { apiError, apiOk } from "@/lib/security";
 
 const previewSchema = z.object({
+  channelKey: z.string().trim().max(120).optional(),
   customerMessage: z.string().trim().min(1).max(2000),
   settings: z.object({
     confidenceThreshold: z.number().min(0.5).max(1),
@@ -49,11 +54,10 @@ export async function POST(request: NextRequest) {
       );
     }
     const input = previewSchema.parse(await request.json());
-    const [storedSettings, storedRules, storedExamples] = await Promise.all([
-      prisma.aiReplySettings.findUnique({ where: { userId: user.id } }),
-      prisma.aiReplyRule.findMany({ where: { userId: user.id }, orderBy: { priority: "asc" } }),
-      prisma.aiReplyExample.findMany({ where: { userId: user.id, isActive: true }, orderBy: { createdAt: "desc" }, take: 12 }),
-    ]);
+    const resolved = await resolveAiReplyContext(
+      user.id,
+      input.channelKey || WORKSPACE_DEFAULT_CHANNEL_KEY
+    );
 
     const result = await suggestReply({
       customerMessage: input.customerMessage,
@@ -61,21 +65,13 @@ export async function POST(request: NextRequest) {
         ...input.settings,
         mode: "REVIEW",
         handoffKeywordsJson: JSON.stringify(input.settings.handoffKeywords),
-      } : storedSettings ?? {
-        mode: "REVIEW",
-        confidenceThreshold: 0.78,
-        businessDescription: "",
-        tone: "FRIENDLY",
-        instructions: "",
-        handoffKeywordsJson: "[\"human\",\"agent\",\"complaint\",\"refund\"]",
-        handoffMessage: "I’m bringing a team member into this conversation.",
-      },
+      } : resolved.settings,
       rules: input.rules
         ? input.rules.map((rule) => ({ ...rule, id: "", title: "", termsJson: JSON.stringify(rule.terms) }))
-        : storedRules,
+        : resolved.rules,
       examples: input.examples
         ? input.examples.filter((example) => example.isActive)
-        : storedExamples,
+        : resolved.examples,
       conversationHistory: input.conversationHistory,
     });
     return apiOk(result);

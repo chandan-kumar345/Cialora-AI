@@ -82,8 +82,23 @@ export interface AiReplySettings {
 
 export type RuleMediaType = "NONE" | "IMAGE" | "LOCATION" | "VOICE";
 
+export interface AiReplyChannelSummary {
+  channelKey: string;
+  channelType: "CLOUD_API" | "QR_DEVICE";
+  id: string;
+  label: string;
+  phoneLabel: string | null;
+  isDefault: boolean;
+  useWorkspaceDefault: boolean;
+  enabled: boolean;
+  mode: string;
+  ruleCount: number;
+  exampleCount: number;
+}
+
 export interface AiReplyRule {
   id?: string;
+  channelKey?: string | null;
   title: string;
   terms: string[];
   replyText: string;
@@ -100,6 +115,7 @@ export interface AiReplyRule {
 
 export interface AiReplyExample {
   id?: string;
+  channelKey?: string | null;
   customerMessage: string;
   approvedReply: string;
   isActive: boolean;
@@ -107,6 +123,9 @@ export interface AiReplyExample {
 
 export interface AiReplyEvent {
   id: string;
+  phoneNumberId?: string;
+  channelKey?: string;
+  channelLabel?: string;
   contactWaId: string;
   customerMessage: string;
   suggestedReply: string | null;
@@ -119,9 +138,15 @@ export interface AiReplyEvent {
 }
 
 export interface AiStudioState {
+  selectedChannelKey?: string;
+  useWorkspaceDefault?: boolean;
+  channels?: AiReplyChannelSummary[];
   settings: AiReplySettings;
+  workspaceDefaultSettings?: AiReplySettings;
   rules: AiReplyRule[];
+  sharedRules?: AiReplyRule[];
   examples: AiReplyExample[];
+  sharedExamples?: AiReplyExample[];
   events: AiReplyEvent[];
   connection: { displayName: string; providerAccountId: string | null } | null;
   linkSession: SerializedWhatsAppLinkSession | null;

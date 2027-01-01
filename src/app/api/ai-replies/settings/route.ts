@@ -1,6 +1,18 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { withProtectedRoute, writeAuditLog } from "@/lib/auth";
+import {
+  buildChannelLabelMap,
+  channelKeyFromEventPhoneId,
+  CLOUD_CHANNEL_PREFIX,
+  inferChannelType,
+  LINKED_CHANNEL_PREFIX,
+  listUserWhatsAppChannels,
+  normalizeChannelKeyParam,
+  phoneIdFilterForChannelKey,
+  resolveAiReplyContext,
+  WORKSPACE_DEFAULT_CHANNEL_KEY,
+} from "@/lib/ai-reply-channels";
 import { isAiReplySchemaReady, prisma } from "@/lib/db";
 import { apiError, apiOk } from "@/lib/security";
 import {
@@ -75,6 +87,8 @@ const ruleItemSchema = z
   });
 
 const settingsSchema = z.object({
+  channelKey: z.string().trim().max(120).optional(),
+  useWorkspaceDefault: z.boolean().optional(),
   enabled: z.boolean(),
   mode: z.enum(["REVIEW", "AUTO"]),
   confidenceThreshold: z.number().min(0.5).max(1),
@@ -117,6 +131,84 @@ function prismaCode(error: unknown): string | undefined {
   return typeof error.code === "string" ? error.code : undefined;
 }
 
+function serializeRule(rule: {
+  id: string;
+  channelKey: string | null;
+  title: string;
+  termsJson: string;
+  replyText: string;
+  mediaType: string;
+  mediaUrl: string | null;
+  mediaMimeType: string | null;
+  locationLat: number | null;
+  locationLng: number | null;
+  locationName: string | null;
+  locationAddress: string | null;
+  priority: number;
+  isActive: boolean;
+}) {
+  return {
+    id: rule.id,
+    channelKey: rule.channelKey ?? null,
+    title: rule.title,
+    terms: parseList(rule.termsJson),
+    replyText: rule.replyText,
+    mediaType: (rule.mediaType || "NONE") as "NONE" | "IMAGE" | "LOCATION" | "VOICE",
+    mediaUrl: rule.mediaUrl ?? null,
+    mediaMimeType: rule.mediaMimeType ?? null,
+    locationLat: rule.locationLat ?? null,
+    locationLng: rule.locationLng ?? null,
+    locationName: rule.locationName ?? null,
+    locationAddress: rule.locationAddress ?? null,
+    priority: rule.priority,
+    isActive: rule.isActive,
+  };
+}
+
+function serializeExample(example: {
+  id: string;
+  channelKey: string | null;
+  customerMessage: string;
+  approvedReply: string;
+  isActive: boolean;
+}) {
+  return {
+    id: example.id,
+    channelKey: example.channelKey ?? null,
+    customerMessage: example.customerMessage,
+    approvedReply: example.approvedReply,
+    isActive: example.isActive,
+  };
+}
+
+function serializeSettingsObject(settings: {
+  enabled: boolean;
+  mode: string;
+  confidenceThreshold: number;
+  businessDescription: string;
+  tone: string;
+  instructions: string;
+  handoffKeywordsJson: string;
+  handoffMessage: string;
+}) {
+  return {
+    enabled: settings.enabled,
+    mode: settings.mode,
+    confidenceThreshold: settings.confidenceThreshold,
+    businessDescription: settings.businessDescription,
+    tone: settings.tone,
+    instructions: settings.instructions,
+    handoffKeywords: parseList(settings.handoffKeywordsJson),
+    handoffMessage: settings.handoffMessage,
+  };
+}
+
+function fallbackEventChannelLabel(phoneNumberId: string): string {
+  if (phoneNumberId === "LINKED_DEVICES") return "QR · Legacy Linked";
+  if (phoneNumberId.startsWith(LINKED_CHANNEL_PREFIX)) return "QR · Disconnected";
+  return `Cloud · ${phoneNumberId}`;
+}
+
 export async function GET(request: NextRequest) {
   return withProtectedRoute(request, async ({ user }) => {
     if (!isAiReplySchemaReady()) {
@@ -128,11 +220,61 @@ export async function GET(request: NextRequest) {
 
     try {
       await syncExpiredQrSessions(user.id);
-      const [settings, rules, examples, events, connection, linkSessions] = await Promise.all([
+      const selectedChannelKey = normalizeChannelKeyParam(
+        request.nextUrl.searchParams.get("channelKey")
+      );
+      const isSpecific = selectedChannelKey !== WORKSPACE_DEFAULT_CHANNEL_KEY;
+      const phoneFilter = phoneIdFilterForChannelKey(selectedChannelKey);
+
+      const [
+        channels,
+        resolved,
+        workspaceDefaultRow,
+        scopedRules,
+        sharedRules,
+        scopedExamples,
+        sharedExamples,
+        events,
+        connection,
+        linkSessions,
+      ] = await Promise.all([
+        listUserWhatsAppChannels(user.id),
+        resolveAiReplyContext(user.id, selectedChannelKey),
         prisma.aiReplySettings.findUnique({ where: { userId: user.id } }),
-        prisma.aiReplyRule.findMany({ where: { userId: user.id }, orderBy: [{ priority: "asc" }, { createdAt: "asc" }] }),
-        prisma.aiReplyExample.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" } }),
-        prisma.aiReplyEvent.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 40 }),
+        prisma.aiReplyRule.findMany({
+          where: {
+            userId: user.id,
+            channelKey: isSpecific ? selectedChannelKey : null,
+          },
+          orderBy: [{ priority: "asc" }, { createdAt: "asc" }],
+        }),
+        isSpecific
+          ? prisma.aiReplyRule.findMany({
+              where: { userId: user.id, channelKey: null },
+              orderBy: [{ priority: "asc" }, { createdAt: "asc" }],
+            })
+          : Promise.resolve([]),
+        prisma.aiReplyExample.findMany({
+          where: {
+            userId: user.id,
+            channelKey: isSpecific ? selectedChannelKey : null,
+          },
+          orderBy: { createdAt: "desc" },
+        }),
+        isSpecific
+          ? prisma.aiReplyExample.findMany({
+              where: { userId: user.id, channelKey: null },
+              orderBy: { createdAt: "desc" },
+            })
+          : Promise.resolve([]),
+        prisma.aiReplyEvent.findMany({
+          where: {
+            userId: user.id,
+            ...(phoneFilter ? { phoneNumberId: phoneFilter } : {}),
+          },
+          orderBy: { createdAt: "desc" },
+          take: 40,
+        }),
         prisma.integrationConnection.findFirst({
           where: { userId: user.id, provider: "WHATSAPP_CLOUD", status: "CONNECTED" },
           select: { displayName: true, providerAccountId: true, lastSyncedAt: true },
@@ -144,40 +286,30 @@ export async function GET(request: NextRequest) {
       ]);
 
       const serializedSessions = linkSessions.map((s) => serializeLinkSession(s)).filter(Boolean);
+      const labelMap = buildChannelLabelMap(channels);
+
+      const enrichedEvents = events.map((ev) => {
+        const ck = channelKeyFromEventPhoneId(ev.phoneNumberId);
+        return {
+          ...ev,
+          channelKey: ck,
+          channelLabel: labelMap.get(ck) ?? fallbackEventChannelLabel(ev.phoneNumberId),
+        };
+      });
 
       return apiOk({
-        settings: settings ? {
-          enabled: settings.enabled,
-          mode: settings.mode,
-          confidenceThreshold: settings.confidenceThreshold,
-          businessDescription: settings.businessDescription,
-          tone: settings.tone,
-          instructions: settings.instructions,
-          handoffKeywords: parseList(settings.handoffKeywordsJson),
-          handoffMessage: settings.handoffMessage,
-        } : DEFAULT_SETTINGS,
-        rules: rules.map((rule) => ({
-          id: rule.id,
-          title: rule.title,
-          terms: parseList(rule.termsJson),
-          replyText: rule.replyText,
-          mediaType: (rule.mediaType || "NONE") as "NONE" | "IMAGE" | "LOCATION" | "VOICE",
-          mediaUrl: rule.mediaUrl ?? null,
-          mediaMimeType: rule.mediaMimeType ?? null,
-          locationLat: rule.locationLat ?? null,
-          locationLng: rule.locationLng ?? null,
-          locationName: rule.locationName ?? null,
-          locationAddress: rule.locationAddress ?? null,
-          priority: rule.priority,
-          isActive: rule.isActive,
-        })),
-        examples: examples.map((example) => ({
-          id: example.id,
-          customerMessage: example.customerMessage,
-          approvedReply: example.approvedReply,
-          isActive: example.isActive,
-        })),
-        events,
+        selectedChannelKey,
+        useWorkspaceDefault: isSpecific ? resolved.useWorkspaceDefault : true,
+        channels,
+        settings: serializeSettingsObject(resolved.settings),
+        workspaceDefaultSettings: workspaceDefaultRow
+          ? serializeSettingsObject(workspaceDefaultRow)
+          : DEFAULT_SETTINGS,
+        rules: scopedRules.map(serializeRule),
+        sharedRules: sharedRules.map(serializeRule),
+        examples: scopedExamples.map(serializeExample),
+        sharedExamples: sharedExamples.map(serializeExample),
+        events: enrichedEvents,
         connection,
         linkSession: serializedSessions[0] ?? null,
         linkSessions: serializedSessions,
@@ -229,8 +361,88 @@ export async function PUT(request: NextRequest) {
     }
     const data = settingsSchema.parse(await request.json());
 
-    if (data.enabled) {
-      const [cloudConnected, linkConnected] = await Promise.all([
+    const rawChannelKey = data.channelKey?.trim() || WORKSPACE_DEFAULT_CHANNEL_KEY;
+    const targetChannelKey = normalizeChannelKeyParam(rawChannelKey);
+    if (
+      rawChannelKey !== WORKSPACE_DEFAULT_CHANNEL_KEY &&
+      targetChannelKey === WORKSPACE_DEFAULT_CHANNEL_KEY
+    ) {
+      return apiError("Invalid WhatsApp channel key.", 400);
+    }
+    const isSpecific = targetChannelKey !== WORKSPACE_DEFAULT_CHANNEL_KEY;
+    const useWorkspaceDefault = isSpecific ? Boolean(data.useWorkspaceDefault) : true;
+
+    if (isSpecific) {
+      const isCloud = targetChannelKey.startsWith(CLOUD_CHANNEL_PREFIX);
+      const isQr = targetChannelKey.startsWith(LINKED_CHANNEL_PREFIX);
+
+      let ownedConnected = false;
+      let ownedAny = false;
+
+      if (isCloud) {
+        const phoneId = targetChannelKey.slice(CLOUD_CHANNEL_PREFIX.length).trim();
+        if (!phoneId) return apiError("Invalid Cloud API phone number ID.", 400);
+        const [acc, legacy, existingCfg] = await Promise.all([
+          prisma.whatsAppCloudAccount.findFirst({
+            where: { userId: user.id, phoneNumberId: phoneId },
+            select: { status: true },
+          }),
+          prisma.integrationConnection.findFirst({
+            where: { userId: user.id, provider: "WHATSAPP_CLOUD", providerAccountId: phoneId },
+            select: { status: true },
+          }),
+          prisma.aiReplyChannelConfig.findUnique({
+            where: { userId_channelKey: { userId: user.id, channelKey: targetChannelKey } },
+            select: { id: true },
+          }),
+        ]);
+        ownedConnected = acc?.status === "CONNECTED" || legacy?.status === "CONNECTED";
+        ownedAny = Boolean(acc || legacy || existingCfg);
+        if (
+          !useWorkspaceDefault &&
+          data.enabled &&
+          ownedConnected &&
+          (!process.env.META_APP_SECRET?.trim() || !process.env.META_WEBHOOK_VERIFY_TOKEN?.trim())
+        ) {
+          return apiError("Configure the Meta webhook before enabling Cloud API replies for this number.", 409);
+        }
+      } else if (isQr) {
+        const sessionId = targetChannelKey.slice(LINKED_CHANNEL_PREFIX.length).trim();
+        if (!sessionId) return apiError("Invalid Linked Device session ID.", 400);
+        const [sess, existingCfg] = await Promise.all([
+          prisma.whatsAppLinkSession.findFirst({
+            where: { userId: user.id, id: sessionId },
+            select: { status: true, revokedAt: true },
+          }),
+          prisma.aiReplyChannelConfig.findUnique({
+            where: { userId_channelKey: { userId: user.id, channelKey: targetChannelKey } },
+            select: { id: true },
+          }),
+        ]);
+        ownedConnected = Boolean(sess && sess.status === "CONNECTED" && !sess.revokedAt);
+        ownedAny = Boolean(sess || existingCfg);
+      } else {
+        // Legacy aggregate "LINKED_DEVICES" key
+        const sess = await prisma.whatsAppLinkSession.findFirst({
+          where: { userId: user.id, status: "CONNECTED", revokedAt: null },
+          select: { id: true },
+        });
+        ownedConnected = Boolean(sess);
+        ownedAny = ownedConnected;
+      }
+
+      if (!ownedAny) {
+        return apiError("Selected WhatsApp number was not found in this workspace.", 404);
+      }
+      if (!useWorkspaceDefault && data.enabled && !ownedConnected) {
+        return apiError("Reconnect this WhatsApp number before enabling AI replies on it.", 409);
+      }
+    } else if (data.enabled) {
+      const [cloudAccountConnected, cloudConnected, linkConnected] = await Promise.all([
+        prisma.whatsAppCloudAccount.findFirst({
+          where: { userId: user.id, status: "CONNECTED" },
+          select: { id: true },
+        }),
         prisma.integrationConnection.findFirst({
           where: { userId: user.id, provider: "WHATSAPP_CLOUD", status: "CONNECTED", providerAccountId: { not: null } },
           select: { id: true },
@@ -240,65 +452,96 @@ export async function PUT(request: NextRequest) {
           select: { id: true },
         }),
       ]);
-      if (!cloudConnected && !linkConnected) {
+      const hasCloud = Boolean(cloudAccountConnected || cloudConnected);
+      if (!hasCloud && !linkConnected) {
         return apiError("Connect WhatsApp via Linked Devices QR or Meta Cloud API before enabling AI automation.", 409);
       }
-      if (cloudConnected && !linkConnected && (!process.env.META_APP_SECRET?.trim() || !process.env.META_WEBHOOK_VERIFY_TOKEN?.trim())) {
+      if (hasCloud && !linkConnected && (!process.env.META_APP_SECRET?.trim() || !process.env.META_WEBHOOK_VERIFY_TOKEN?.trim())) {
         return apiError("Configure the Meta webhook before enabling Cloud API replies.", 409);
       }
     }
 
+    const scopeChannelKey = isSpecific ? targetChannelKey : null;
+    const baseFields = {
+      enabled: data.enabled,
+      mode: data.mode,
+      confidenceThreshold: data.confidenceThreshold,
+      businessDescription: data.businessDescription,
+      tone: data.tone,
+      instructions: data.instructions,
+      handoffKeywordsJson: JSON.stringify(data.handoffKeywords),
+      handoffMessage: data.handoffMessage,
+    };
+
     await prisma.$transaction(async (tx) => {
-      await tx.aiReplySettings.upsert({
-        where: { userId: user.id },
-        update: {
-          enabled: data.enabled,
-          mode: data.mode,
-          confidenceThreshold: data.confidenceThreshold,
-          businessDescription: data.businessDescription,
-          tone: data.tone,
-          instructions: data.instructions,
-          handoffKeywordsJson: JSON.stringify(data.handoffKeywords),
-          handoffMessage: data.handoffMessage,
-        },
-        create: {
-          userId: user.id,
-          enabled: data.enabled,
-          mode: data.mode,
-          confidenceThreshold: data.confidenceThreshold,
-          businessDescription: data.businessDescription,
-          tone: data.tone,
-          instructions: data.instructions,
-          handoffKeywordsJson: JSON.stringify(data.handoffKeywords),
-          handoffMessage: data.handoffMessage,
-        },
-      });
-      await tx.aiReplyRule.deleteMany({ where: { userId: user.id } });
-      if (data.rules.length) {
-        await tx.aiReplyRule.createMany({ data: data.rules.map((rule) => ({
-          userId: user.id,
-          title: rule.title,
-          termsJson: JSON.stringify(rule.terms),
-          replyText: rule.replyText || "",
-          mediaType: rule.mediaType || "NONE",
-          mediaUrl: rule.mediaUrl || null,
-          mediaMimeType: rule.mediaMimeType || null,
-          locationLat: rule.mediaType === "LOCATION" ? rule.locationLat ?? null : null,
-          locationLng: rule.mediaType === "LOCATION" ? rule.locationLng ?? null : null,
-          locationName: rule.mediaType === "LOCATION" ? rule.locationName || null : null,
-          locationAddress: rule.mediaType === "LOCATION" ? rule.locationAddress || null : null,
-          priority: rule.priority,
-          isActive: rule.isActive,
-        })) });
+      if (isSpecific) {
+        await tx.aiReplyChannelConfig.upsert({
+          where: {
+            userId_channelKey: { userId: user.id, channelKey: targetChannelKey },
+          },
+          update: {
+            channelType: inferChannelType(targetChannelKey),
+            useWorkspaceDefault,
+            ...baseFields,
+          },
+          create: {
+            userId: user.id,
+            channelKey: targetChannelKey,
+            channelType: inferChannelType(targetChannelKey),
+            useWorkspaceDefault,
+            ...baseFields,
+          },
+        });
+      } else {
+        await tx.aiReplySettings.upsert({
+          where: { userId: user.id },
+          update: baseFields,
+          create: {
+            userId: user.id,
+            ...baseFields,
+          },
+        });
       }
-      await tx.aiReplyExample.deleteMany({ where: { userId: user.id } });
+
+      // Replace only the rules/examples belonging to the selected scope so other
+      // connected WhatsApp numbers and shared global rules are never wiped.
+      await tx.aiReplyRule.deleteMany({
+        where: { userId: user.id, channelKey: scopeChannelKey },
+      });
+      if (data.rules.length) {
+        await tx.aiReplyRule.createMany({
+          data: data.rules.map((rule) => ({
+            userId: user.id,
+            channelKey: scopeChannelKey,
+            title: rule.title,
+            termsJson: JSON.stringify(rule.terms),
+            replyText: rule.replyText || "",
+            mediaType: rule.mediaType || "NONE",
+            mediaUrl: rule.mediaUrl || null,
+            mediaMimeType: rule.mediaMimeType || null,
+            locationLat: rule.mediaType === "LOCATION" ? rule.locationLat ?? null : null,
+            locationLng: rule.mediaType === "LOCATION" ? rule.locationLng ?? null : null,
+            locationName: rule.mediaType === "LOCATION" ? rule.locationName || null : null,
+            locationAddress: rule.mediaType === "LOCATION" ? rule.locationAddress || null : null,
+            priority: rule.priority,
+            isActive: rule.isActive,
+          })),
+        });
+      }
+
+      await tx.aiReplyExample.deleteMany({
+        where: { userId: user.id, channelKey: scopeChannelKey },
+      });
       if (data.examples.length) {
-        await tx.aiReplyExample.createMany({ data: data.examples.map((example) => ({
-          userId: user.id,
-          customerMessage: example.customerMessage,
-          approvedReply: example.approvedReply,
-          isActive: example.isActive,
-        })) });
+        await tx.aiReplyExample.createMany({
+          data: data.examples.map((example) => ({
+            userId: user.id,
+            channelKey: scopeChannelKey,
+            customerMessage: example.customerMessage,
+            approvedReply: example.approvedReply,
+            isActive: example.isActive,
+          })),
+        });
       }
     });
 
@@ -306,10 +549,20 @@ export async function PUT(request: NextRequest) {
       userId: user.id,
       actorEmail: user.email,
       action: data.enabled ? "AI_REPLY_AUTOMATION_UPDATED" : "AI_REPLY_AUTOMATION_DISABLED",
-      entityType: "AiReplySettings",
-      metadata: { mode: data.mode, ruleCount: data.rules.length, exampleCount: data.examples.length },
+      entityType: isSpecific ? "AiReplyChannelConfig" : "AiReplySettings",
+      metadata: {
+        channelKey: targetChannelKey,
+        useWorkspaceDefault,
+        mode: data.mode,
+        ruleCount: data.rules.length,
+        exampleCount: data.examples.length,
+      },
     });
 
-    return apiOk({ saved: true });
+    return apiOk({
+      saved: true,
+      channelKey: targetChannelKey,
+      useWorkspaceDefault,
+    });
   });
 }

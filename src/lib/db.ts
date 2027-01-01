@@ -22,6 +22,8 @@ function hasAiReplyDelegates(client: PrismaClient | undefined): boolean {
     delegates.aiReplyExample !== null &&
     typeof delegates.aiReplyEvent === "object" &&
     delegates.aiReplyEvent !== null &&
+    typeof delegates.aiReplyChannelConfig === "object" &&
+    delegates.aiReplyChannelConfig !== null &&
     typeof delegates.whatsAppLinkSession === "object" &&
     delegates.whatsAppLinkSession !== null
   );

@@ -1,4 +1,5 @@
 import { suggestReply } from "@/lib/ai-reply-engine";
+import { makeLinkedChannelKey, resolveAiReplyContext } from "@/lib/ai-reply-channels";
 import { prisma } from "@/lib/db";
 
 export const LINKED_DEVICES_PHONE_ID = "LINKED_DEVICES";
@@ -48,7 +49,7 @@ export async function sendLinkedReplyDecision(input: {
   const now = new Date();
   const phoneId = makeLinkedDevicePhoneId(sessionId);
 
-  const [, settings, rules, examples, recentMessages] = await Promise.all([
+  const [, aiContext, recentMessages] = await Promise.all([
     prisma.whatsAppLinkSession
       .updateMany({
         where: {
@@ -60,16 +61,7 @@ export async function sendLinkedReplyDecision(input: {
         data: { lastActiveAt: now },
       })
       .catch(() => undefined),
-    prisma.aiReplySettings.findUnique({ where: { userId } }),
-    prisma.aiReplyRule.findMany({
-      where: { userId, isActive: true },
-      orderBy: { priority: "asc" },
-    }),
-    prisma.aiReplyExample.findMany({
-      where: { userId, isActive: true },
-      orderBy: { createdAt: "desc" },
-      take: 12,
-    }),
+    resolveAiReplyContext(userId, makeLinkedChannelKey(sessionId)),
     prisma.whatsAppChatMessage.findMany({
       where: {
         userId,
@@ -82,6 +74,10 @@ export async function sendLinkedReplyDecision(input: {
       select: { direction: true, sender: true, text: true, timestamp: true },
     }),
   ]);
+
+  const settings = aiContext.settings;
+  const rules = aiContext.rules;
+  const examples = aiContext.examples;
 
   if (!settings?.enabled) return { eventId: null, sendReply: null };
 

@@ -85,6 +85,8 @@ const HERO_SCENES: Array<{
 export default function AutomationPage() {
   const [activeTab, setActiveTab] = useState<AutomationTab>("overview");
   const [waStep, setWaStep] = useState<WhatsAppSubStep>("chats");
+  const [selectedChannelKey, setSelectedChannelKey] = useState<string>("__DEFAULT__");
+  const [channelLoading, setChannelLoading] = useState(false);
   const [sceneIdx, setSceneIdx] = useState(0);
   const [morphSignal, setMorphSignal] = useState(0);
 
@@ -93,12 +95,19 @@ export default function AutomationPage() {
   const [posts, setPosts] = useState<SocialPostItem[]>([]);
   const [integrations, setIntegrations] = useState<IntegrationBrief[]>([]);
   const [aiState, setAiState] = useState<AiStudioState>({
+    selectedChannelKey: "__DEFAULT__",
+    useWorkspaceDefault: true,
+    channels: [],
     settings: DEFAULT_AI_SETTINGS,
+    workspaceDefaultSettings: DEFAULT_AI_SETTINGS,
     rules: [],
+    sharedRules: [],
     examples: [],
+    sharedExamples: [],
     events: [],
     connection: null,
     linkSession: null,
+    linkSessions: [],
     capabilities: {
       webhookConfigured: false,
       aiServiceConfigured: false,
@@ -134,48 +143,101 @@ export default function AutomationPage() {
     [toast]
   );
 
-  const loadAll = useCallback(async (opts?: { silent?: boolean }) => {
-    if (!opts?.silent) setLoading(true);
-    try {
-      const [wfRes, socialRes, intRes, aiRes] = await Promise.all([
-        fetch("/api/automation", { cache: "no-store" }),
-        fetch("/api/social", { cache: "no-store" }),
-        fetch("/api/integrations", { cache: "no-store" }),
-        fetch("/api/ai-replies/settings", { cache: "no-store" }),
-      ]);
-      if (wfRes.ok) {
-        const d = await wfRes.json();
-        setWorkflows(d.workflows ?? []);
-      }
-      if (socialRes.ok) {
-        const s = await socialRes.json();
-        setPosts(s.posts ?? []);
-      }
-      if (intRes.ok) {
-        const i = await intRes.json();
-        setIntegrations(i.integrations ?? []);
-      }
-      if (aiRes.ok) {
-        const a = await aiRes.json();
-        setAiState({
-          settings: a.settings ?? DEFAULT_AI_SETTINGS,
-          rules: a.rules ?? [],
-          examples: a.examples ?? [],
-          events: a.events ?? [],
-          connection: a.connection ?? null,
-          linkSession: a.linkSession ?? null,
-          capabilities: a.capabilities ?? {
-            webhookConfigured: false,
-            aiServiceConfigured: false,
-            bridgeConfigured: false,
-            qrSupported: true,
-          },
-        });
-      }
-    } finally {
-      if (!opts?.silent) setLoading(false);
-    }
+  const applyAiPayload = useCallback((a: Record<string, unknown>) => {
+    setAiState({
+      selectedChannelKey:
+        typeof a.selectedChannelKey === "string" ? a.selectedChannelKey : "__DEFAULT__",
+      useWorkspaceDefault:
+        typeof a.useWorkspaceDefault === "boolean" ? a.useWorkspaceDefault : true,
+      channels: Array.isArray(a.channels) ? (a.channels as AiStudioState["channels"]) : [],
+      settings: (a.settings as AiStudioState["settings"]) ?? DEFAULT_AI_SETTINGS,
+      workspaceDefaultSettings:
+        (a.workspaceDefaultSettings as AiStudioState["settings"]) ?? DEFAULT_AI_SETTINGS,
+      rules: Array.isArray(a.rules) ? (a.rules as AiStudioState["rules"]) : [],
+      sharedRules: Array.isArray(a.sharedRules)
+        ? (a.sharedRules as AiStudioState["rules"])
+        : [],
+      examples: Array.isArray(a.examples) ? (a.examples as AiStudioState["examples"]) : [],
+      sharedExamples: Array.isArray(a.sharedExamples)
+        ? (a.sharedExamples as AiStudioState["examples"])
+        : [],
+      events: Array.isArray(a.events) ? (a.events as AiStudioState["events"]) : [],
+      connection: (a.connection as AiStudioState["connection"]) ?? null,
+      linkSession: (a.linkSession as AiStudioState["linkSession"]) ?? null,
+      linkSessions: Array.isArray(a.linkSessions)
+        ? (a.linkSessions as AiStudioState["linkSessions"])
+        : [],
+      maxLinkedDevices:
+        typeof a.maxLinkedDevices === "number" ? a.maxLinkedDevices : undefined,
+      capabilities: (a.capabilities as AiStudioState["capabilities"]) ?? {
+        webhookConfigured: false,
+        aiServiceConfigured: false,
+        bridgeConfigured: false,
+        qrSupported: true,
+      },
+    });
   }, []);
+
+  const loadAll = useCallback(
+    async (opts?: { silent?: boolean; channelKey?: string }) => {
+      if (!opts?.silent) setLoading(true);
+      const ck = opts?.channelKey ?? selectedChannelKey;
+      const aiUrl =
+        ck && ck !== "__DEFAULT__"
+          ? `/api/ai-replies/settings?channelKey=${encodeURIComponent(ck)}`
+          : "/api/ai-replies/settings";
+      try {
+        const [wfRes, socialRes, intRes, aiRes] = await Promise.all([
+          fetch("/api/automation", { cache: "no-store" }),
+          fetch("/api/social", { cache: "no-store" }),
+          fetch("/api/integrations", { cache: "no-store" }),
+          fetch(aiUrl, { cache: "no-store" }),
+        ]);
+        if (wfRes.ok) {
+          const d = await wfRes.json();
+          setWorkflows(d.workflows ?? []);
+        }
+        if (socialRes.ok) {
+          const s = await socialRes.json();
+          setPosts(s.posts ?? []);
+        }
+        if (intRes.ok) {
+          const i = await intRes.json();
+          setIntegrations(i.integrations ?? []);
+        }
+        if (aiRes.ok) {
+          const a = (await aiRes.json()) as Record<string, unknown>;
+          applyAiPayload(a);
+        }
+      } finally {
+        if (!opts?.silent) setLoading(false);
+      }
+    },
+    [selectedChannelKey, applyAiPayload]
+  );
+
+  const handleSelectChannel = useCallback(
+    async (nextChannelKey: string) => {
+      setSelectedChannelKey(nextChannelKey);
+      setChannelLoading(true);
+      const aiUrl =
+        nextChannelKey && nextChannelKey !== "__DEFAULT__"
+          ? `/api/ai-replies/settings?channelKey=${encodeURIComponent(nextChannelKey)}`
+          : "/api/ai-replies/settings";
+      try {
+        const res = await fetch(aiUrl, { cache: "no-store" });
+        if (res.ok) {
+          const a = (await res.json()) as Record<string, unknown>;
+          applyAiPayload(a);
+        } else {
+          showNotice("err", "Unable to load AI settings for that WhatsApp number.");
+        }
+      } finally {
+        setChannelLoading(false);
+      }
+    },
+    [applyAiPayload, showNotice]
+  );
 
   useEffect(() => {
     void loadAll();
@@ -190,6 +252,8 @@ export default function AutomationPage() {
     const scheduledPosts = posts.filter((p) => p.status === "SCHEDULED");
     const publishedPosts = posts.filter((p) => p.status === "PUBLISHED");
     const waConnected =
+      (aiState.channels?.length ?? 0) > 0 ||
+      Boolean(aiState.linkSessions?.some((s) => s.status === "CONNECTED")) ||
       aiState.linkSession?.status === "CONNECTED" ||
       Boolean(aiState.connection?.providerAccountId);
     const pendingReviews = aiState.events.filter(
@@ -651,7 +715,9 @@ export default function AutomationPage() {
         <WhatsAppAiStudio
           data={aiState}
           activeStep={waStep}
+          channelLoading={channelLoading}
           onStepChange={setWaStep}
+          onSelectChannel={handleSelectChannel}
           onReload={loadAll}
           onNotify={showNotice}
         />

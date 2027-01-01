@@ -10,6 +10,7 @@ import {
 import { makeCloudScopedJid } from "@/lib/whatsapp-link";
 import { handleLoyaltyWhatsAppWebhookStatus } from "@/lib/loyalty";
 import { resolveWhatsAppCloudOwnerByPhoneId } from "@/lib/whatsapp-cloud-accounts";
+import { makeCloudChannelKey, resolveAiReplyContext } from "@/lib/ai-reply-channels";
 
 export const runtime = "nodejs";
 
@@ -315,7 +316,7 @@ async function handleCustomerMessage(
   const canProcessAi = Boolean(body && body.length <= 4000);
   const chatReady = hasChatDelegates();
 
-  const [, , settings, rules, examples, recentChatMessages, recentEvents] = await Promise.all([
+  const [, , aiContext, recentChatMessages, recentEvents] = await Promise.all([
     captureLeadFromCloudWebhook({
       userId: integration.userId,
       contactWaId,
@@ -341,21 +342,8 @@ async function handleCustomerMessage(
         })
       : Promise.resolve(),
     canProcessAi
-      ? prisma.aiReplySettings.findUnique({ where: { userId: integration.userId } })
+      ? resolveAiReplyContext(integration.userId, makeCloudChannelKey(phoneNumberId))
       : Promise.resolve(null),
-    canProcessAi
-      ? prisma.aiReplyRule.findMany({
-          where: { userId: integration.userId, isActive: true },
-          orderBy: { priority: "asc" },
-        })
-      : Promise.resolve([]),
-    canProcessAi
-      ? prisma.aiReplyExample.findMany({
-          where: { userId: integration.userId, isActive: true },
-          orderBy: { createdAt: "desc" },
-          take: 12,
-        })
-      : Promise.resolve([]),
     canProcessAi && chatReady
       ? prisma.whatsAppChatMessage
           .findMany({
@@ -392,6 +380,10 @@ async function handleCustomerMessage(
         })
       : Promise.resolve([]),
   ]);
+
+  const settings = aiContext?.settings ?? null;
+  const rules = aiContext?.rules ?? [];
+  const examples = aiContext?.examples ?? [];
 
   if (!canProcessAi || !settings?.enabled) return;
 

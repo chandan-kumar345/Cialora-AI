@@ -7,7 +7,10 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  Cloud,
+  Globe,
   Image as ImageIcon,
+  Lock,
   MapPin,
   MessageCircle,
   MessagesSquare,
@@ -18,6 +21,7 @@ import {
   Save,
   Send,
   Settings2,
+  Smartphone,
   Sparkles,
   Square,
   Trash2,
@@ -131,16 +135,33 @@ const TONES: Array<{ id: AiReplySettings["tone"]; label: string; desc: string }>
 export default function WhatsAppAiStudio({
   data,
   activeStep,
+  channelLoading = false,
   onStepChange,
+  onSelectChannel,
   onReload,
   onNotify,
 }: {
   data: AiStudioState;
   activeStep: WhatsAppSubStep;
+  channelLoading?: boolean;
   onStepChange: (step: WhatsAppSubStep) => void;
-  onReload: (opts?: { silent?: boolean }) => Promise<void> | void;
+  onSelectChannel?: (channelKey: string) => Promise<void> | void;
+  onReload: (opts?: { silent?: boolean; channelKey?: string }) => Promise<void> | void;
   onNotify: (tone: "ok" | "err", text: string) => void;
 }) {
+  const selectedChannelKey = data.selectedChannelKey ?? "__DEFAULT__";
+  const isSpecificChannel = selectedChannelKey !== "__DEFAULT__";
+  const channels = useMemo(() => data.channels ?? [], [data.channels]);
+  const sharedRules = useMemo(() => data.sharedRules ?? [], [data.sharedRules]);
+  const sharedExamples = useMemo(() => data.sharedExamples ?? [], [data.sharedExamples]);
+  const activeChannel = useMemo(
+    () => channels.find((c) => c.channelKey === selectedChannelKey) ?? null,
+    [channels, selectedChannelKey]
+  );
+
+  const [useWorkspaceDefault, setUseWorkspaceDefault] = useState<boolean>(
+    data.useWorkspaceDefault ?? true
+  );
   const [settings, setSettings] = useState<AiReplySettings>(data.settings);
   const [rules, setRules] = useState<AiReplyRule[]>(data.rules);
   const [examples, setExamples] = useState<AiReplyExample[]>(data.examples);
@@ -189,11 +210,16 @@ export default function WhatsAppAiStudio({
   const [busyEventId, setBusyEventId] = useState<string | null>(null);
 
   useEffect(() => {
+    setUseWorkspaceDefault(data.useWorkspaceDefault ?? true);
     setSettings(data.settings);
     setRules(data.rules);
     setExamples(data.examples);
     setKeywordsText(data.settings.handoffKeywords.join(", "));
   }, [data]);
+
+  const scopeLabel = activeChannel
+    ? `${activeChannel.channelType === "CLOUD_API" ? "Cloud API" : "QR"} · ${activeChannel.label}`
+    : "All Numbers (Default)";
 
   const checkAiHealth = useCallback(async () => {
     setCheckingHealth(true);
@@ -231,18 +257,26 @@ export default function WhatsAppAiStudio({
       .filter(Boolean)
       .slice(0, 20);
 
-  const saveAll = async (overrideSettings?: Partial<AiReplySettings>) => {
+  const saveAll = async (
+    overrideSettings?: Partial<AiReplySettings>,
+    opts?: { useWorkspaceDefault?: boolean; toastMessage?: string }
+  ) => {
     const merged: AiReplySettings = {
       ...settings,
       handoffKeywords: parsedKeywords(),
       ...overrideSettings,
     };
+    const nextUseDefault = isSpecificChannel
+      ? (opts?.useWorkspaceDefault ?? useWorkspaceDefault)
+      : true;
     setSaving(true);
     try {
       const res = await fetch("/api/ai-replies/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          channelKey: selectedChannelKey,
+          useWorkspaceDefault: nextUseDefault,
           ...merged,
           rules: rules.map((r, idx) => ({
             ...(r.id ? { id: r.id } : {}),
@@ -269,9 +303,16 @@ export default function WhatsAppAiStudio({
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Unable to save AI settings.");
+      setUseWorkspaceDefault(nextUseDefault);
       setSettings(merged);
-      onNotify("ok", "AI Reply settings and training data saved.");
-      await onReload({ silent: true });
+      onNotify(
+        "ok",
+        opts?.toastMessage ??
+          (isSpecificChannel
+            ? `Saved AI Reply settings for ${activeChannel?.label ?? "this number"}.`
+            : "Workspace Default AI Reply settings and training data saved.")
+      );
+      await onReload({ silent: true, channelKey: selectedChannelKey });
       return true;
     } catch (err) {
       onNotify("err", err instanceof Error ? err.message : "Save failed.");
@@ -285,7 +326,15 @@ export default function WhatsAppAiStudio({
     const next = !settings.enabled;
     setToggling(true);
     try {
-      await saveAll({ enabled: next });
+      await saveAll(
+        { enabled: next },
+        isSpecificChannel
+          ? {
+              useWorkspaceDefault: false,
+              toastMessage: `AI Reply turned ${next ? "ON" : "OFF"} for ${activeChannel?.label ?? "this number"}.`,
+            }
+          : undefined
+      );
     } finally {
       setToggling(false);
     }
@@ -294,8 +343,18 @@ export default function WhatsAppAiStudio({
   const handleSwitchToAuto = async () => {
     setToggling(true);
     try {
-      const ok = await saveAll({ enabled: true, mode: "AUTO" });
-      if (ok) {
+      const ok = await saveAll(
+        { enabled: true, mode: "AUTO" },
+        isSpecificChannel
+          ? {
+              useWorkspaceDefault: false,
+              toastMessage: `Switched ${activeChannel?.label ?? "this number"} to AUTO Live!`,
+            }
+          : {
+              toastMessage: "Switched to AUTO Live — FAQ rules now reply instantly on WhatsApp!",
+            }
+      );
+      if (ok && !isSpecificChannel) {
         onNotify("ok", "Switched to AUTO Live — FAQ rules now reply instantly on WhatsApp!");
       }
     } finally {
@@ -534,11 +593,18 @@ export default function WhatsAppAiStudio({
     if (simMsg.trim().length < 2) return;
     setSimLoading(true);
     setSimResult(null);
+    const effectiveRules = isSpecificChannel
+      ? [...rules, ...sharedRules.filter((r) => r.isActive)]
+      : rules;
+    const effectiveExamples = isSpecificChannel
+      ? [...examples, ...sharedExamples.filter((ex) => ex.isActive)]
+      : examples;
     try {
       const res = await fetch("/api/ai-replies/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          channelKey: selectedChannelKey,
           customerMessage: simMsg.trim(),
           settings: {
             confidenceThreshold: settings.confidenceThreshold,
@@ -548,7 +614,7 @@ export default function WhatsAppAiStudio({
             handoffKeywords: parsedKeywords(),
             handoffMessage: settings.handoffMessage,
           },
-          rules: rules.map((r) => ({
+          rules: effectiveRules.slice(0, 50).map((r) => ({
             terms: r.terms,
             replyText: r.replyText || "",
             mediaType: r.mediaType || "NONE",
@@ -561,7 +627,7 @@ export default function WhatsAppAiStudio({
             priority: r.priority,
             isActive: r.isActive,
           })),
-          examples: examples.map((ex) => ({
+          examples: effectiveExamples.slice(0, 30).map((ex) => ({
             customerMessage: ex.customerMessage,
             approvedReply: ex.approvedReply,
             isActive: ex.isActive,
@@ -691,6 +757,84 @@ export default function WhatsAppAiStudio({
         </div>
       </div>
 
+      {/* Per-Number WhatsApp AI Switcher Pill Bar */}
+      {(activeStep === "configure" || activeStep === "train" || activeStep === "logs") &&
+        onSelectChannel && (
+          <div className="jelly-surface flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 sm:px-4">
+            <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-0.5">
+              <button
+                type="button"
+                disabled={channelLoading}
+                onClick={() => void onSelectChannel("__DEFAULT__")}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition-transform duration-150 ${
+                  selectedChannelKey === "__DEFAULT__"
+                    ? "jelly-pill-active"
+                    : "jelly-pill text-[#26164D]"
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5" />
+                <span>All Numbers (Default)</span>
+              </button>
+
+              {channels.map((ch) => {
+                const selected = selectedChannelKey === ch.channelKey;
+                const Icon = ch.channelType === "CLOUD_API" ? Cloud : Smartphone;
+                return (
+                  <button
+                    key={ch.channelKey}
+                    type="button"
+                    disabled={channelLoading}
+                    onClick={() => void onSelectChannel(ch.channelKey)}
+                    className={`inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition-transform duration-150 ${
+                      selected ? "jelly-pill-active" : "jelly-pill text-[#26164D]"
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        ch.enabled
+                          ? selected
+                            ? "bg-emerald-300"
+                            : "bg-emerald-500"
+                          : selected
+                            ? "bg-white/50"
+                            : "bg-slate-400"
+                      }`}
+                    />
+                    <Icon className="h-3.5 w-3.5" />
+                    <span className="max-w-[160px] truncate">{ch.label}</span>
+                    {ch.phoneLabel && (
+                      <span
+                        className={`hidden text-[10px] font-bold sm:inline ${
+                          selected ? "text-white/80" : "text-slate-500"
+                        }`}
+                      >
+                        {ch.phoneLabel}
+                      </span>
+                    )}
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-black uppercase ${
+                        selected
+                          ? "bg-white/25 text-white"
+                          : ch.useWorkspaceDefault
+                            ? "bg-violet-100 text-violet-700"
+                            : "bg-emerald-100 text-emerald-700"
+                      }`}
+                    >
+                      {ch.useWorkspaceDefault ? "Default" : "Custom"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {channelLoading && (
+              <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-violet-700">
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                Loading…
+              </span>
+            )}
+          </div>
+        )}
+
       {/* Prominent Auto-Reply Diagnostic Banner */}
       {isConnected && settings.enabled && settings.mode === "REVIEW" && (
         <div className="jelly-card-amber flex flex-wrap items-center justify-between gap-3 rounded-[26px] px-5 py-3.5 text-xs text-amber-950">
@@ -769,14 +913,105 @@ export default function WhatsAppAiStudio({
       {activeStep === "configure" && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
           <div className="jelly-surface space-y-5 p-5 sm:p-6 xl:col-span-7">
-            <div>
-              <h3 className="jelly-text-display text-[22px] text-[#240B52]">
-                Enable &amp; Configure AI Reply Engine
-              </h3>
-              <p className="text-xs font-semibold text-[#4C2C82]">
-                Choose instant 24/7 AUTO replies or human-approved REVIEW drafts.
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="jelly-text-display text-[22px] text-[#240B52]">
+                  {isSpecificChannel
+                    ? `AI Reply · ${activeChannel?.label ?? "Selected Number"}`
+                    : "Enable & Configure AI Reply Engine"}
+                </h3>
+                <p className="text-xs font-semibold text-[#4C2C82]">
+                  {isSpecificChannel
+                    ? useWorkspaceDefault
+                      ? "Currently inheriting Workspace Default. Switch to Custom to give this number its own personality, rules & ON/OFF switch."
+                      : "Custom profile active — changes here affect only this connected WhatsApp number."
+                    : "Workspace Default applies to every connected WhatsApp number that isn't customized."}
+                </p>
+              </div>
+              <span
+                className={`rounded-full px-3 py-1 text-[10.5px] font-black uppercase ${
+                  isSpecificChannel && !useWorkspaceDefault
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-violet-100 text-violet-800"
+                }`}
+              >
+                {isSpecificChannel
+                  ? useWorkspaceDefault
+                    ? "Inheriting Default"
+                    : "Custom Profile"
+                  : "Global Default"}
+              </span>
             </div>
+
+            {isSpecificChannel && (
+              <div className="flex flex-wrap items-center gap-2 rounded-[22px] border border-white/90 bg-white/75 p-2 shadow-inner">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => {
+                    if (useWorkspaceDefault) return;
+                    setUseWorkspaceDefault(true);
+                    void saveAll(undefined, {
+                      useWorkspaceDefault: true,
+                      toastMessage: `${activeChannel?.label ?? "This number"} now inherits Workspace Default.`,
+                    });
+                  }}
+                  className={`flex-1 cursor-pointer rounded-full px-3.5 py-2 text-xs font-extrabold transition ${
+                    useWorkspaceDefault
+                      ? "jelly-pill-active"
+                      : "text-[#26164D] hover:bg-violet-50"
+                  }`}
+                >
+                  Use Workspace Default
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => {
+                    if (!useWorkspaceDefault) return;
+                    setUseWorkspaceDefault(false);
+                    onNotify(
+                      "ok",
+                      "Custom mode unlocked — adjust settings below and click Save Configuration."
+                    );
+                  }}
+                  className={`flex-1 cursor-pointer rounded-full px-3.5 py-2 text-xs font-extrabold transition ${
+                    !useWorkspaceDefault
+                      ? "jelly-pill-active"
+                      : "text-[#26164D] hover:bg-violet-50"
+                  }`}
+                >
+                  Custom for this Number
+                </button>
+              </div>
+            )}
+
+            {isSpecificChannel && useWorkspaceDefault && (
+              <div className="jelly-card-violet flex flex-wrap items-center justify-between gap-2 rounded-[20px] px-4 py-3 text-xs text-[#26164D]">
+                <span className="flex items-center gap-2 font-semibold">
+                  <Lock className="h-3.5 w-3.5 shrink-0 text-violet-700" />
+                  Showing inherited settings from <strong>All Numbers (Default)</strong>.
+                </span>
+                {onSelectChannel && (
+                  <button
+                    type="button"
+                    onClick={() => void onSelectChannel("__DEFAULT__")}
+                    className="cursor-pointer text-[11px] font-extrabold text-violet-700 underline"
+                  >
+                    Edit Default →
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div
+              className={`space-y-5 ${
+                isSpecificChannel && useWorkspaceDefault
+                  ? "pointer-events-none select-none opacity-65"
+                  : ""
+              }`}
+              aria-disabled={isSpecificChannel && useWorkspaceDefault}
+            >
 
             {!isConnected && (
               <div className="jelly-card-amber flex flex-wrap items-center justify-between gap-3 rounded-[22px] px-4 py-3 text-xs text-amber-950">
@@ -917,6 +1152,8 @@ export default function WhatsAppAiStudio({
               </label>
             </div>
 
+            </div>
+
             <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
               <button
                 type="button"
@@ -936,7 +1173,9 @@ export default function WhatsAppAiStudio({
                 ) : (
                   <Save className="h-3.5 w-3.5" />
                 )}
-                Save Configuration
+                {isSpecificChannel
+                  ? `Save for ${activeChannel?.label ?? "Number"}`
+                  : "Save Configuration"}
               </button>
             </div>
           </div>
@@ -1042,16 +1281,25 @@ export default function WhatsAppAiStudio({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="jelly-text-display text-[21px] text-[#240B52]">
-                    Business Knowledge &amp; Instructions
+                    {isSpecificChannel
+                      ? `Knowledge & Rules · ${activeChannel?.label ?? "Number"}`
+                      : "Business Knowledge & Instructions"}
                   </h3>
                   <p className="text-xs font-semibold text-[#4C2C82]">
-                    Teach Cielora your pricing, hours, policies, and reply boundaries.
+                    {isSpecificChannel
+                      ? `Rules added here apply strictly to ${scopeLabel} and override matching Default rules.`
+                      : "Teach Cielora your pricing, hours, policies, and reply boundaries for all default numbers."}
                   </p>
                 </div>
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => void saveAll()}
+                  onClick={() =>
+                    void saveAll(
+                      undefined,
+                      isSpecificChannel ? { useWorkspaceDefault: false } : undefined
+                    )
+                  }
                   className="jelly-pill-active inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold disabled:opacity-60"
                 >
                   {saving ? (
@@ -1417,6 +1665,45 @@ export default function WhatsAppAiStudio({
                   ))}
                 </div>
               )}
+              {isSpecificChannel && sharedRules.length > 0 && (
+                <div className="mt-3 space-y-2 rounded-[22px] border border-violet-200/70 bg-violet-50/55 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-[11px] font-extrabold text-violet-900">
+                      <Lock className="h-3 w-3" />
+                      Inherited from All Numbers (Default) · {sharedRules.length}
+                    </span>
+                    {onSelectChannel && (
+                      <button
+                        type="button"
+                        onClick={() => void onSelectChannel("__DEFAULT__")}
+                        className="cursor-pointer text-[10.5px] font-extrabold text-violet-700 underline"
+                      >
+                        Edit in Default →
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    {sharedRules.map((rule, idx) => (
+                      <div
+                        key={rule.id ?? `shared-${idx}`}
+                        className="rounded-2xl bg-white/80 px-3 py-2 text-[11.5px] text-slate-700"
+                      >
+                        <p className="font-extrabold text-[#180C3D]">
+                          {rule.title}{" "}
+                          <span className="font-semibold text-violet-600/80">
+                            · {rule.terms.join(", ")}
+                          </span>
+                        </p>
+                        {rule.replyText && (
+                          <p className="mt-0.5 truncate text-slate-600">
+                            {rule.replyText}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </section>
 
             {/* Approved Examples */}
@@ -1475,6 +1762,40 @@ export default function WhatsAppAiStudio({
                       </button>
                     </div>
                   ))}
+                </div>
+              )}
+              {isSpecificChannel && sharedExamples.length > 0 && (
+                <div className="mt-3 space-y-2 rounded-[22px] border border-pink-200/70 bg-pink-50/55 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-[11px] font-extrabold text-pink-900">
+                      <Lock className="h-3 w-3" />
+                      Inherited Examples from Default · {sharedExamples.length}
+                    </span>
+                    {onSelectChannel && (
+                      <button
+                        type="button"
+                        onClick={() => void onSelectChannel("__DEFAULT__")}
+                        className="cursor-pointer text-[10.5px] font-extrabold text-pink-700 underline"
+                      >
+                        Edit in Default →
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    {sharedExamples.map((ex, idx) => (
+                      <div
+                        key={ex.id ?? `shared-ex-${idx}`}
+                        className="rounded-2xl bg-white/80 px-3 py-2 text-[11.5px]"
+                      >
+                        <p className="font-bold text-slate-600">
+                          Q: <span className="text-[#180C3D]">{ex.customerMessage}</span>
+                        </p>
+                        <p className="font-bold text-fuchsia-700">
+                          A: <span className="text-slate-700">{ex.approvedReply}</span>
+                        </p>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </section>
@@ -1587,10 +1908,14 @@ export default function WhatsAppAiStudio({
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="jelly-text-display text-[22px] text-[#240B52]">
-                Conversation Logs &amp; Review Queue ({data.events.length})
+                {isSpecificChannel
+                  ? `Logs & Review · ${activeChannel?.label ?? "Number"} (${data.events.length})`
+                  : `Conversation Logs & Review Queue (${data.events.length})`}
               </h3>
               <p className="text-xs text-slate-600">
-                Inspect why each message queued, edit drafts, and send real replies over WhatsApp.
+                {isSpecificChannel
+                  ? `Showing messages strictly for ${scopeLabel}.`
+                  : "Showing inbound & AI replies across all connected WhatsApp numbers."}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -1644,6 +1969,11 @@ export default function WhatsAppAiStudio({
                         <span className="font-extrabold text-[#180C3D]">
                           {ev.contactWaId.replace(/@.*/, "")}
                         </span>
+                        {ev.channelLabel && (
+                          <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[10px] font-extrabold text-[#4C1D95] shadow-xs">
+                            {ev.channelLabel}
+                          </span>
+                        )}
                         <span className="rounded-full bg-white/80 px-2.5 py-0.5 text-[10px] font-black text-violet-700">
                           {ev.source}
                         </span>
